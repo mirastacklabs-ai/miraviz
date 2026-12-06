@@ -32,8 +32,8 @@ export interface Deps {
   openUrl?: (url: string) => void;
   /** serve --live: resolves when the server should stop (default: SIGINT or SIGTERM). */
   untilShutdown?: () => Promise<void>;
-  /** serve --live: adjusts the concrete PipelineDeps (tests swap in fake stages). */
-  pipelineDeps?: (deps: PipelineDeps) => PipelineDeps;
+  /** Replaces individual pipeline stages (tests only). */
+  stages?: Partial<PipelineDeps>;
 }
 
 export const OUT_CAP = 16384;

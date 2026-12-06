@@ -108,9 +108,7 @@ export async function serveCommand(
       ]);
     }
     const cwd = deps.cwd ?? process.cwd();
-    const base = createDeps(cwd, deps);
-    const pipelineDeps = deps.pipelineDeps ? deps.pipelineDeps(base) : base;
-    const session = await createPipeline(pipelineDeps).live(parsed.target);
+    const session = await createPipeline(createDeps(cwd, deps)).live(parsed.target);
     // Listen for signals before printing the URL, so a signal right after startup is not missed.
     const shutdown = (deps.untilShutdown ?? waitForSignal)();
     const server = await startLiveServer({

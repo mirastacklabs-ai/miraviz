@@ -40,5 +40,6 @@ export function createDeps(cwd: string, deps: Deps): PipelineDeps {
     html: { renderPage, tableSvg: renderTableSvg, logTable: logTableData },
     raster: notImplemented(),
     themes,
+    ...deps.stages,
   };
 }

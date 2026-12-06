@@ -71,9 +71,8 @@ const promConnector: Connector = {
   },
 };
 
-/** Fake stages that have not landed yet (transform, echarts); html and themes stay real. */
-const withFakeStages = (d: PipelineDeps): PipelineDeps => ({
-  ...d,
+/** Fake stages that are not wired in the CLI yet (transform, echarts); html and themes stay real. */
+const fakeStages: Partial<PipelineDeps> = {
   transform: {
     apply: (input) => ({ ok: true, output: input, steps: [] }),
     shapeOf: () => {
@@ -92,7 +91,7 @@ const withFakeStages = (d: PipelineDeps): PipelineDeps => ({
     }),
     renderSvg: () => "",
   },
-});
+};
 
 interface Started {
   code: Promise<number>;
@@ -121,7 +120,7 @@ function start(argv: string[], opts: { fetch?: typeof globalThis.fetch } = {}): 
       clock: { nowMs: () => Date.parse("2026-12-06T12:00:00.000Z") },
       openUrl: (u) => opened.push(u),
       untilShutdown: () => shutdown,
-      pipelineDeps: withFakeStages,
+      stages: fakeStages,
     },
   );
   return { code, out: () => out, err: () => err, stop: () => stop(), opened };
@@ -173,7 +172,9 @@ describe("serve --live --json", () => {
 
     const page = await http(j.url);
     expect(page.status).toBe(200);
-    expect(page.text).toContain(`<meta http-equiv="Content-Security-Policy" content="${CSP_LIVE}">`);
+    expect(page.text).toContain(
+      `<meta http-equiv="Content-Security-Policy" content="${CSP_LIVE}">`,
+    );
     expect(page.text).toContain('"apiBase":"/api"');
     expect(page.text).not.toContain(SECRET);
     expect(page.text).not.toContain("prom.test");
