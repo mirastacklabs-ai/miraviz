@@ -63,6 +63,8 @@ async function fails(p: Promise<unknown>): Promise<FetchError> {
   throw new Error("expected FetchError");
 }
 const ns = (ms: number, extra = 0): string => `${ms}${String(extra).padStart(6, "0")}`;
+/** The `end` of the page after one whose oldest entry is at `ms`: Loki's end is exclusive, so oldest + 1 ns. */
+const endAfter = (ms: number): string => (BigInt(ns(ms)) + 1n).toString();
 
 describe("loki fetch", () => {
   it("is registered, not timeless", () => {
@@ -79,7 +81,7 @@ describe("loki fetch", () => {
           [ns(1_700_000_040_000), "ok"],
         ]),
       ),
-      get(qr({ end: ns(1_700_000_040_000) }), page([])),
+      get(qr({ end: endAfter(1_700_000_040_000) }), page([])),
     ]);
     const r = await run(x);
     x.fake.assertDone();
@@ -95,7 +97,7 @@ describe("loki fetch", () => {
     expect(x.fake.calls[0]?.method).toBe("GET");
   });
 
-  it("keeps paging with end = oldest ns, drops repeats at that timestamp, stops on an empty page", async () => {
+  it("keeps paging with end = oldest ns + 1, drops repeats at that timestamp, stops on an empty page", async () => {
     const t1 = 1_700_000_100_000;
     const t2 = 1_700_000_090_000;
     const x = h([
@@ -107,13 +109,13 @@ describe("loki fetch", () => {
         ]),
       ),
       get(
-        qr({ limit: "2", end: ns(t2) }),
+        qr({ limit: "2", end: endAfter(t2) }),
         page([
           [ns(t2), "b"],
           [ns(t2), "b2"],
         ]),
       ),
-      get(qr({ limit: "1", end: ns(t2) }), page([])),
+      get(qr({ limit: "1", end: endAfter(t2) }), page([])),
     ]);
     const r = await run(x, { limits: { maxLogLines: 4 } });
     x.fake.assertDone();
@@ -159,7 +161,7 @@ describe("loki fetch", () => {
     expect((r.dataset as { entries: unknown[] }).entries).toHaveLength(2);
   });
 
-  it("stops when a page brings nothing new (no infinite loop)", async () => {
+  it("stops and flags truncation when a full page brings nothing new (no infinite loop)", async () => {
     const t = 1_700_000_100_000;
     const x = h([
       get(
@@ -170,7 +172,7 @@ describe("loki fetch", () => {
         ]),
       ),
       get(
-        qr({ limit: "2", end: ns(t) }),
+        qr({ limit: "2", end: endAfter(t) }),
         page([
           [ns(t), "a"],
           [ns(t), "b"],
@@ -180,6 +182,90 @@ describe("loki fetch", () => {
     const r = await run(x, { limits: { maxLogLines: 4 } });
     x.fake.assertDone();
     expect((r.dataset as { entries: unknown[] }).entries).toHaveLength(2);
+    expect(r.truncation).toEqual({ truncated: true, hits: [{ limit: "maxLogLines", max: 4 }] });
+  });
+
+  it("a short page of only repeats ends silently (normal end of data)", async () => {
+    const t = 1_700_000_100_000;
+    const x = h([
+      get(qr({ limit: "4" }), page([[ns(t), "a"]])),
+      get(qr({ limit: "3", end: endAfter(t) }), page([[ns(t), "a"]])),
+    ]);
+    const r = await run(x, { limits: { maxLogLines: 4 } });
+    x.fake.assertDone();
+    expect((r.dataset as { entries: unknown[] }).entries).toHaveLength(1);
+    expect(r.truncation.truncated).toBe(false);
+  });
+
+  it("[start,end) backend: a page boundary inside entries sharing one ns loses and duplicates nothing (Q01)", async () => {
+    const t1 = 1_700_000_100_000;
+    const t2 = 1_700_000_090_000;
+    const t3 = 1_700_000_080_000;
+    // Fake Loki data, newest first; x,y,z share one ns. The backend returns at most `cap` entries per page.
+    const all: Array<[string, string]> = [
+      [ns(t1), "a"],
+      [ns(t2), "x"],
+      [ns(t2), "y"],
+      [ns(t2), "z"],
+      [ns(t3), "w"],
+    ];
+    const lokiPage = (end: bigint, limit: number, cap: number) =>
+      page(
+        all
+          .filter(([t]) => BigInt(t) < end && BigInt(t) >= BigInt(START))
+          .slice(0, Math.min(limit, cap)),
+      );
+    const t2n = BigInt(ns(t2));
+    const t3n = BigInt(ns(t3));
+    const x = h([
+      get(qr({ limit: "10" }), lokiPage(BigInt(END), 10, 3)), // a, x, y: boundary inside the group
+      get(qr({ limit: "7", end: endAfter(t2) }), lokiPage(t2n + 1n, 7, 4)), // x, y, z, w
+      get(qr({ limit: "5", end: endAfter(t3) }), lokiPage(t3n + 1n, 5, 4)), // w only: end
+    ]);
+    const r = await run(x, { limits: { maxLogLines: 10 } });
+    x.fake.assertDone();
+    const d = r.dataset as { entries: Array<{ message: string }> };
+    expect(d.entries.map((e) => e.message).sort()).toEqual(["a", "w", "x", "y", "z"]);
+    expect(r.truncation.truncated).toBe(false);
+  });
+
+  it("stops the sum of page bodies at maxResponseBytes, keeps the newest lines and flags truncation (Q05)", async () => {
+    const t1 = 1_700_000_100_000;
+    const t2 = 1_700_000_090_000;
+    const p1 = page([
+      [ns(t1), "a"],
+      [ns(t2), "b"],
+    ]);
+    const bodyLen = JSON.stringify((p1 as { bodyJson: unknown }).bodyJson).length;
+    const x = h([
+      get(qr({ limit: "10" }), p1),
+      get(
+        qr({ limit: "8", end: endAfter(t2) }),
+        page([
+          [ns(t2), "b"],
+          [ns(t2 - 1000), "c"],
+        ]),
+      ),
+    ]);
+    const r = await run(x, { limits: { maxLogLines: 10, maxResponseBytes: bodyLen + 10 } });
+    x.fake.assertDone();
+    const d = r.dataset as { entries: Array<{ message: string }> };
+    expect(d.entries.map((e) => e.message)).toEqual(["a", "b"]);
+    expect(r.truncation).toEqual({ truncated: true, hits: [{ limit: "maxLogLines", max: 10 }] });
+  });
+
+  it("a 200 body with status error is F_QUERY, or F_LIMIT on a size refusal (Q10)", async () => {
+    const a = h([get(qr(), { status: 200, bodyJson: { status: "error", error: "parse error" } })]);
+    const ea = await fails(run(a));
+    expect(ea.code).toBe("F_QUERY");
+    expect(ea.message).toContain("parse error");
+    const b = h([
+      get(qr(), {
+        status: 200,
+        bodyJson: { status: "error", error: "max entries limit per query exceeded" },
+      }),
+    ]);
+    expect((await fails(run(b))).code).toBe("F_LIMIT");
   });
 
   it("takes the metric branch on resultType matrix (prometheus-matrix)", async () => {

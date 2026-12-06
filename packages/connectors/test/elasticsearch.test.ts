@@ -116,21 +116,29 @@ describe("elasticsearch fetch", () => {
     expect(r.truncation.truncated).toBe(false);
   });
 
-  it("stops at maxLogLines, requests min(remaining, size), and flags truncation", async () => {
-    const p1 = [hit(3), hit(2)];
-    const x = h([post(body(2), hits(p1))]);
+  it("requests size+1 on the final page and flags truncation exactly (Q09)", async () => {
+    const x = h([post(body(3), hits([hit(3), hit(2), hit(1)]))]);
     const r = await run(x, { limits: { maxLogLines: 2 } });
     x.fake.assertDone();
     expect(r.truncation).toEqual({ truncated: true, hits: [{ limit: "maxLogLines", max: 2 }] });
+    expect((r.dataset as { entries: unknown[] }).entries).toHaveLength(2);
   });
 
-  it("second page asks for the remaining count only", async () => {
+  it("exactly maxLogLines hits and no more is not truncated (Q09)", async () => {
+    const x = h([post(body(3), hits([hit(3), hit(2)]))]);
+    const r = await run(x, { limits: { maxLogLines: 2 } });
+    x.fake.assertDone();
+    expect(r.truncation.truncated).toBe(false);
+    expect((r.dataset as { entries: unknown[] }).entries).toHaveLength(2);
+  });
+
+  it("second page asks for remaining + 1", async () => {
     const p1 = Array.from({ length: 10000 }, (_, i) => hit(i + 1, 1_700_000_100_000 - i));
     const last = p1[p1.length - 1] as { sort: unknown[] };
     const x = h([
       post(body(10000), hits(p1)),
       post(
-        body(3, last.sort),
+        body(4, last.sort),
         hits([
           hit(20001, 1_700_000_000_900),
           hit(20002, 1_700_000_000_800),
@@ -140,7 +148,52 @@ describe("elasticsearch fetch", () => {
     ]);
     const r = await run(x, { limits: { maxLogLines: 10003 } });
     x.fake.assertDone();
-    expect(r.truncation).toEqual({ truncated: true, hits: [{ limit: "maxLogLines", max: 10003 }] });
+    expect(r.truncation.truncated).toBe(false);
+    expect((r.dataset as { entries: unknown[] }).entries).toHaveLength(10003);
+  });
+
+  it("stops the sum of page bodies at maxResponseBytes, keeps what it has and flags truncation (Q05)", async () => {
+    const p1 = Array.from({ length: 10000 }, (_, i) => hit(i + 1, 1_700_000_100_000 - i));
+    const last = p1[p1.length - 1] as { sort: unknown[] };
+    const r1 = hits(p1);
+    const len = JSON.stringify((r1 as { bodyJson: unknown }).bodyJson).length;
+    const x = h([
+      post(body(10000), r1),
+      post(body(10000, last.sort), hits(p1.slice(0, 2))), // fetched, then dropped: sum would exceed the cap
+    ]);
+    const r = await run(x, { limits: { maxResponseBytes: len + 100 } });
+    x.fake.assertDone();
+    expect((r.dataset as { entries: unknown[] }).entries).toHaveLength(10000);
+    expect(r.truncation.truncated).toBe(true);
+  });
+
+  it("timed_out or failed shards is F_QUERY with the first failure reason (Q03)", async () => {
+    const a = h([
+      post(body(10000), {
+        status: 200,
+        bodyJson: { timed_out: true, hits: { hits: [hit(1)] } },
+      }),
+    ]);
+    expect((await fails(run(a))).code).toBe("F_QUERY");
+    const reason = `shard blew up ${"r".repeat(900)}`;
+    const b = h([
+      post(body(10000), {
+        status: 200,
+        bodyJson: {
+          timed_out: false,
+          _shards: {
+            total: 3,
+            failed: 1,
+            failures: [{ shard: 0, reason: { type: "query_shard_exception", reason } }],
+          },
+          hits: { hits: [hit(1)] },
+        },
+      }),
+    ]);
+    const e = await fails(run(b));
+    expect(e.code).toBe("F_QUERY");
+    expect(e.message).toContain("query_shard_exception: shard blew up");
+    expect(e.message.length).toBeLessThanOrEqual(300);
   });
 
   it("OpenSearch flavor sends the same request", async () => {
@@ -162,6 +215,13 @@ describe("elasticsearch fetch", () => {
     expect((await fails(run(x, { range: { ...range, stepMs: 0 } }))).code).toBe("F_QUERY");
     expect((await fails(run(x, { q: { ...query, index: "" } }))).code).toBe("F_QUERY");
     expect((await fails(run(x, { q: { ...query, fields: {} } }))).code).toBe("F_QUERY");
+    for (const index of ["_hidden", "a/b", "a?b", "a#b", "x".repeat(257)]) {
+      expect((await fails(run(x, { q: { ...query, index } }))).code).toBe("F_QUERY");
+    }
+    const f = (fields: unknown) => run(x, { q: { ...query, fields } });
+    expect((await fails(f({ message: "m", labels: "host" }))).code).toBe("F_QUERY");
+    expect((await fails(f({ message: "m", labels: ["a", 1] }))).code).toBe("F_QUERY");
+    expect((await fails(f({ message: "m", level: 5 }))).code).toBe("F_QUERY");
     expect(x.fake.calls).toHaveLength(0);
   });
 

@@ -1,7 +1,7 @@
 // contracts §5.2.3 / §5.2.1: the `loki` connector.
 // GET /loki/api/v1/query_range (query, limit, direction=backward, start/end in ns, step in s). A `streams` result is
-// paged backward (page = min(remaining, 5000), next `end` = oldest ns timestamp, duplicates at that timestamp
-// dropped) and parsed as `loki-streams`; a `matrix` result (LogQL metric query) is parsed as `prometheus-matrix`.
+// paged backward (page = min(remaining, 5000), next `end` = oldest ns + 1 because Loki's `end` is exclusive, repeats at the
+// boundary timestamp dropped) and parsed as `loki-streams`; a `matrix` result (LogQL metric query) is parsed as `prometheus-matrix`.
 import { parseStream } from "@miraviz/adapters";
 import type {
   Connector,
@@ -11,7 +11,7 @@ import type {
   ProbeResult,
   ResolvedSource,
 } from "@miraviz/core";
-import { fetchError, wrapAdapterError } from "./errors.js";
+import { backendError, backendMessage, fetchError, wrapAdapterError } from "./errors.js";
 import {
   flagLineLimit,
   formatSeconds,
@@ -69,19 +69,33 @@ export const lokiConnector: Connector = {
     const kept: Stream[] = [];
     let keptCount = 0;
     let endNs = BigInt(msToNs(range.toMs));
+    // Entries at the oldest timestamp seen so far; the next page re-fetches that timestamp (D-54), repeats are dropped.
     let boundary: bigint | undefined;
     let boundaryKeys = new Set<string>();
+    // Flagged as truncated (maxLogLines) whenever paging stops with more data possibly left. For Loki this is the
+    // conservative flag: a full final page may also be the exact end of the data (D-54). Elasticsearch flags exactly.
     let limitHit = false;
+    let totalBytes = 0;
 
     for (let first = true; ; first = false) {
       const remaining = maxLines - keptCount;
       const size = Math.min(remaining, PAGE_MAX);
       const res = await request(endNs, size);
+      // D-56: maxResponseBytes caps the SUM of all page bodies; the first page is already capped by the HTTP client.
+      if (!first && totalBytes + res.body.byteLength > limits.maxResponseBytes) {
+        limitHit = true;
+        break;
+      }
+      totalBytes += res.body.byteLength;
       let doc: unknown;
       try {
         doc = parseJsonBody(res.body);
       } catch (e) {
         throw wrapAdapterError(source, e);
+      }
+      if (isObj(doc) && doc["status"] === "error") {
+        const msg = backendMessage(res.body);
+        throw backendError(source, msg === "" ? "backend returned status error" : msg);
       }
       const data = isObj(doc) && isObj(doc["data"]) ? doc["data"] : undefined;
       const type = data?.["resultType"];
@@ -108,6 +122,7 @@ export const lokiConnector: Connector = {
       }
       let pageRaw = 0;
       let oldest: bigint | undefined;
+      let oldestKeys = new Set<string>(); // every entry of this page at `oldest`, tracked while scanning (O(page))
       let fresh = 0;
       for (const s of data["result"] as unknown[]) {
         if (!isObj(s) || !isObj(s["stream"]) || !Array.isArray(s["values"])) {
@@ -126,9 +141,13 @@ export const lokiConnector: Connector = {
           }
           pageRaw++;
           const ts = BigInt(v[0]);
-          if (oldest === undefined || ts < oldest) oldest = ts;
-          if (ts === boundary && boundaryKeys.has(`${v[0]}\u0000${labelKey}\u0000${v[1]}`))
-            continue;
+          const key = `${v[0]}\u0000${labelKey}\u0000${v[1]}`;
+          if (oldest === undefined || ts < oldest) {
+            oldest = ts;
+            oldestKeys = new Set<string>();
+          }
+          if (ts === oldest) oldestKeys.add(key);
+          if (ts === boundary && boundaryKeys.has(key)) continue;
           if (keptCount + fresh >= maxLines) continue;
           values.push([v[0], v[1]]);
           fresh++;
@@ -136,22 +155,26 @@ export const lokiConnector: Connector = {
         if (values.length > 0) kept.push({ stream: s["stream"], values });
       }
       keptCount += fresh;
-      if (oldest === undefined || fresh === 0) break; // empty page, or no progress
+      if (oldest === undefined) break; // empty page: exhausted
       if (keptCount >= maxLines) {
         limitHit = pageRaw >= size;
         break;
       }
-      if (oldest <= startNs) break;
-      // Remember what sits at the new boundary so the next page can drop repeats of it.
-      boundary = oldest;
-      boundaryKeys = new Set<string>();
-      for (const s of kept) {
-        const labelKey = JSON.stringify(Object.entries(s.stream).sort());
-        for (const [t, line] of s.values) {
-          if (BigInt(t) === boundary) boundaryKeys.add(`${t}\u0000${labelKey}\u0000${line}`);
-        }
+      if (oldest <= startNs) break; // reached the start of the range
+      if (fresh === 0) {
+        // Nothing new. A short page of only repeats is the normal end (the re-fetched boundary); a full page means no
+        // progress (more than a page of entries at one ns, or a backend ignoring `end`): stop and flag (D-54).
+        if (pageRaw >= size) limitHit = true;
+        break;
       }
-      endNs = oldest;
+      if (oldest === boundary) for (const k of oldestKeys) boundaryKeys.add(k);
+      else {
+        boundary = oldest;
+        boundaryKeys = oldestKeys;
+      }
+      // Loki's `end` is exclusive ([start, end)): +1 ns re-fetches the entries sharing the oldest timestamp (D-54).
+      // `start` is inclusive, so entries at the start ns are returned; `oldest <= start` above ends paging.
+      endNs = oldest + 1n;
     }
 
     const body = new TextEncoder().encode(

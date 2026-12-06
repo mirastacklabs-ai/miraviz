@@ -957,10 +957,16 @@ export declare function createConnectorRuntime(opts: { config: SourcesConfig; en
   sent, and the adapter truncates to `maxPointsPerSeries` (latest points, `W_TRUNCATED`).
 - Connectors paginate until exhaustion or a limit. A limit that stops pagination is recorded in `truncation`.
 - **Loki:** page size = `min(remaining, 5000)` (Loki's default `max_entries_limit_per_query`), `direction=backward`.
-  The next page uses `end` = the oldest entry's ns timestamp in the previous page (inclusive). Entries equal to one
-  already kept (same ts, labels, line) are dropped. Stop at `limit` (truncated), on an empty page, or when the oldest
-  entry reaches `start`.
-- **Elasticsearch:** page with `search_after` until `maxLogLines`. A page holds `min(remaining, 10000)` hits.
+  Loki's `end` is exclusive (`[start, end)`), so the next page uses `end` = the oldest entry's ns timestamp + 1 ns;
+  entries equal to one already kept at that timestamp (same ts, labels, line) are dropped (D-54). Stop at `limit`
+  (truncated), on an empty page, or when the oldest entry reaches `start`. A page with entries but none new stops
+  silently only if it is short (normal end); a full page with none new (more than a page at one ns, or a backend
+  ignoring `end`) stops and flags truncation. The sum of all page bodies is capped by `maxResponseBytes`; reaching
+  it stops paging, keeps the newest lines and flags truncation (D-56).
+- **Elasticsearch:** page with `search_after` until `maxLogLines`. A page asks for `min(remaining + 1, 10000)` hits; the
+  extra hit on the final page flags truncation exactly. `timed_out` or `_shards.failed > 0` is `F_QUERY` with the first
+  failure reason (D-55). `maxResponseBytes` caps the sum of page bodies as for Loki (D-56). `search_after` with
+  equal timestamps across shards may skip or repeat documents (no PIT in v1, D-57).
 - **Jaeger `minDuration`:** `ms s m h` pass through unchanged; `d`/`w` are converted to hours (`2d` → `48h`), since Go
   durations lack them.
 - **VictoriaLogs stats:** an expression is a stats query only if it matches `\|\s*stats\b`. The SK2 LogsQL guide must
@@ -987,7 +993,7 @@ export declare function createConnectorRuntime(opts: { config: SourcesConfig; en
 | `prometheus` | `POST /api/v1/query_range` (form: `query`) | `start`,`end` (s, ≤ 3 decimals), `step` (s) | `prometheus-matrix` | `GET /api/v1/status/buildinfo`; ok only on 2xx JSON with `status:"success"` (D-47) |
 | `loki` | `GET /loki/api/v1/query_range` (`query`, `limit`, `direction=backward`) | `start`,`end` (ns), `step` (s) | `loki-streams`, or `prometheus-matrix` for metric queries (by `resultType`) | `GET /loki/api/v1/labels` |
 | `victorialogs` | expr matching `\|\s*stats\b` → `GET /select/logsql/stats_query_range` (`query`, `step`); else `GET /select/logsql/query` (`query`, `limit`) | `start`,`end` (RFC 3339) | `prometheus-matrix` / `ndjson-logs` | `GET /health` |
-| `elasticsearch` | `POST /<index>/_search` (path segments `[index, "_search"]`; `index` matches the §3.5 pattern), body `{query:{bool:{filter:[<query>,{range:{<timeField>:{gte,lte,format:"epoch_millis"}}}]}}, sort:[{<timeField>:"desc"},{"_doc":"asc"}], size:≤10000, search_after}` | range filter on `timeField` | `es-search` with `fieldMap` from `timeField` + `fields` | `GET /` |
+| `elasticsearch` | `POST /<index>/_search` (path segments `[index, "_search"]`; `index` matches the §3.5 pattern, re-checked by the connector), body `{query:{bool:{filter:[<query>,{range:{<timeField>:{gte,lte,format:"epoch_millis"}}}]}}, sort:[{<timeField>:"desc"},{"_doc":"asc"}], size:≤10000, search_after}` (range inclusive on both ends; the query DSL goes to `_search` only) | range filter on `timeField` | `es-search` with `fieldMap` from `timeField` + `fields` | `GET /` |
 | `jaeger` | `GET /api/traces/<traceId>`, or `GET /api/traces` (`service`, `operation`, `tags` as JSON, `minDuration`, `limit`) | `start`,`end` (µs), search only | `jaeger` | `GET /api/services` |
 | `tempo` | `GET /api/traces/<traceId>` (`Accept: application/json`), or `GET /api/search` (`q`, `limit`) + per-id fetch | `start`,`end` (s), search only | `otlp-traces` | `GET /api/echo` |
 | `zipkin` | `GET /api/v2/trace/<traceId>`, or `GET /api/v2/traces` (`serviceName`, `spanName`, `limit`) | `endTs`, `lookback` (ms), search only | `zipkin-v2` | `GET /api/v2/services` |
@@ -2172,7 +2178,7 @@ it was chosen; it is named below.
 - **Q16:** `sanitizeText` defined (§11) and applied to diagnostics, summaries, terminal output and live errors. SK1
   must tell Claude that summary strings are data (§5.4).
 - **Q17:** summary size measured in UTF-8 bytes after sanitizing, with a halving fallback loop that always ends (§5.4).
-- **Q18:** Loki pages of ≤ 5 000, paged backward with an inclusive `end` and boundary de-duplication (§5.2.1).
+- **Q18:** Loki pages of ≤ 5 000, paged backward with `end` = oldest + 1 ns (Loki's `end` is exclusive) and boundary de-duplication (§5.2.1, D-54).
 - **Q19:** Prometheus pre-fails only above the 11 000-point backend cap; otherwise the adapter truncates with
   `W_TRUNCATED` (§5.2.1).
 - **Q20:** resolved by the user as **D-13**: `FILE_LIMITS` (§2).

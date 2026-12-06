@@ -14,10 +14,28 @@ import type {
   ResolvedSource,
 } from "@miraviz/core";
 import { canonicalJson } from "@miraviz/core";
-import { fetchError, wrapAdapterError } from "./errors.js";
+import { backendMessage, fetchError, wrapAdapterError } from "./errors.js";
 import { flagLineLimit, once, parseJsonBody, requireRange, runProbe } from "./shared.js";
 
 const PAGE_MAX = 10000;
+/** contracts §3.5 `index` pattern, re-checked here (defence in depth: the index becomes a URL path segment). */
+const INDEX_RE = /^(?!_)[A-Za-z0-9.*,:+-]{1,256}$/;
+
+/** `timed_out` or failed shards mean partial data: F_QUERY with the first failure reason, never shown as complete (D-55). */
+function checkComplete(source: ResolvedSource, doc: unknown): void {
+  if (!isObj(doc)) return;
+  const shards = isObj(doc["_shards"]) ? doc["_shards"] : undefined;
+  const failed = typeof shards?.["failed"] === "number" ? shards["failed"] : 0;
+  if (doc["timed_out"] !== true && !(failed > 0)) return;
+  const failures = Array.isArray(shards?.["failures"]) ? shards["failures"] : [];
+  const first = failures[0];
+  let reason = "";
+  if (isObj(first) && first["reason"] !== undefined) {
+    reason = backendMessage(JSON.stringify({ error: first["reason"] }));
+  }
+  if (reason === "") reason = doc["timed_out"] === true ? "search timed out" : "shard failures";
+  throw fetchError(source, "F_QUERY", `${source.name}: query failed: ${reason}`);
+}
 
 function isObj(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
@@ -37,18 +55,21 @@ export const elasticsearchConnector: Connector = {
     };
     if (
       typeof q.index !== "string" ||
-      q.index === "" ||
+      !(INDEX_RE.test(q.index) || q.index === "_all") ||
       !isObj(q.query) ||
       typeof q.timeField !== "string" ||
       q.timeField === "" ||
       !isObj(q.fields) ||
       typeof q.fields.message !== "string" ||
-      q.fields.message === ""
+      q.fields.message === "" ||
+      (q.fields.level !== undefined && typeof q.fields.level !== "string") ||
+      (q.fields.labels !== undefined &&
+        !(Array.isArray(q.fields.labels) && q.fields.labels.every((l) => typeof l === "string")))
     ) {
       throw fetchError(
         source,
         "F_QUERY",
-        `${source.name}: elasticsearch query needs index, query, timeField and fields.message`,
+        `${source.name}: elasticsearch query needs a valid index, query, timeField, fields.message and string fields.level/labels`,
       );
     }
     const range = requireRange(source, "elasticsearch", req.range);
@@ -58,6 +79,9 @@ export const elasticsearchConnector: Connector = {
       ...(typeof q.fields.level === "string" ? { level: q.fields.level } : {}),
       ...(Array.isArray(q.fields.labels) ? { labels: q.fields.labels as string[] } : {}),
     };
+    // `q.query` (the user's query DSL) is passed through unchanged, and only to `_search` (D-57). The range is
+    // inclusive on both ends (gte/lte, as contracts §5.2.3 specifies); the Loki `end` is exclusive, VictoriaLogs and
+    // Prometheus are inclusive.
     const filter = [
       q.query,
       { range: { [q.timeField]: { gte: range.fromMs, lte: range.toMs, format: "epoch_millis" } } },
@@ -68,9 +92,12 @@ export const elasticsearchConnector: Connector = {
     const sources: unknown[] = [];
     let searchAfter: unknown[] | undefined;
     let limitHit = false;
-    for (;;) {
+    let totalBytes = 0;
+    for (let first = true; ; first = false) {
       const remaining = maxLines - sources.length;
-      const size = Math.min(remaining, PAGE_MAX);
+      // One extra hit on the final page tells "exactly maxLogLines" from "more": the truncation flag is exact (Q09).
+      // (Loki cannot over-request this way and keeps the conservative flag.)
+      const size = remaining < PAGE_MAX ? remaining + 1 : PAGE_MAX;
       const body = {
         query: { bool: { filter } },
         sort,
@@ -86,16 +113,24 @@ export const elasticsearchConnector: Connector = {
         },
         signal,
       );
+      // D-56: maxResponseBytes caps the SUM of all page bodies; the first page is already capped by the HTTP client.
+      if (!first && totalBytes + res.body.byteLength > limits.maxResponseBytes) {
+        limitHit = true;
+        break;
+      }
+      totalBytes += res.body.byteLength;
       let hits: unknown[];
       try {
         const doc = parseJsonBody(res.body);
+        checkComplete(source, doc);
         const h = isObj(doc) && isObj(doc["hits"]) ? doc["hits"]["hits"] : undefined;
         if (!Array.isArray(h)) throw new Error("missing hits.hits array");
         hits = h;
       } catch (e) {
         throw wrapAdapterError(source, e);
       }
-      for (const h of hits) {
+      const take = Math.min(hits.length, remaining);
+      for (const h of hits.slice(0, take)) {
         if (!isObj(h) || !isObj(h["_source"])) {
           throw fetchError(
             source,
@@ -105,11 +140,11 @@ export const elasticsearchConnector: Connector = {
         }
         sources.push({ _source: h["_source"] });
       }
-      if (hits.length === 0 || hits.length < size) break;
-      if (sources.length >= maxLines) {
-        limitHit = true;
+      if (hits.length > remaining) {
+        limitHit = true; // the extra hit proves there is more
         break;
       }
+      if (hits.length < size) break; // short page: exhausted
       const last = hits[hits.length - 1] as Record<string, unknown>;
       if (!Array.isArray(last["sort"])) {
         throw fetchError(

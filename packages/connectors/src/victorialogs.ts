@@ -14,6 +14,10 @@ import type {
 import { wrapAdapterError } from "./errors.js";
 import { once, requireExpr, requireRange, runProbe } from "./shared.js";
 
+// Known limitation (D-58): detection is a plain regex on the expression text, so a quoted `| stats` inside a string
+// literal (e.g. `"a | stats b"`) is misrouted to the stats endpoint. The expression is never rewritten or parsed.
+// Range: VictoriaLogs treats `start` and `end` as inclusive. With `limit`, which lines come back when the result is
+// larger than the limit is backend-defined (flagged truncated; LG5 checks newest-first against a real backend).
 const STATS = /\|\s*stats\b/;
 
 /** `<n>s` for whole seconds, else `<n>ms` (a LogsQL duration). */
