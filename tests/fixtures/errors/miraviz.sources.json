@@ -1,0 +1,6 @@
+{
+  "sources": {
+    "prom": { "type": "prometheus", "url": "http://127.0.0.1:9" },
+    "logs": { "type": "loki", "url": "http://127.0.0.1:9" }
+  }
+}

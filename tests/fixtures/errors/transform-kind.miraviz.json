@@ -1,0 +1,17 @@
+{
+  "version": "1",
+  "title": "a log-only transform on metric data",
+  "ask": "fixture",
+  "data": { "g": { "file": "data/gauge.json" } },
+  "panels": [
+    {
+      "id": "p",
+      "title": "p",
+      "intent": "trend",
+      "data": "g",
+      "chart": "line",
+      "rationale": "r",
+      "transform": [{ "op": "group_by_level" }]
+    }
+  ]
+}

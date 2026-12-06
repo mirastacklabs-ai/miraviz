@@ -1,0 +1,10 @@
+{
+  "version": "1",
+  "title": "typo in a field name",
+  "ask": "fixture",
+  "titel": "oops",
+  "data": { "g": { "file": "data/gauge.json" } },
+  "panels": [
+    { "id": "p", "title": "p", "intent": "trend", "data": "g", "chart": "line", "rationale": "r" }
+  ]
+}

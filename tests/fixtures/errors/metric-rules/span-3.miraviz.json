@@ -1,0 +1,20 @@
+{
+  "version": "1",
+  "title": "span of exactly 3 orders",
+  "ask": "fixture",
+  "data": {
+    "l": {
+      "file": "data/span3.json"
+    }
+  },
+  "panels": [
+    {
+      "id": "p",
+      "title": "p",
+      "intent": "trend",
+      "data": "l",
+      "chart": "line",
+      "rationale": "fixture"
+    }
+  ]
+}

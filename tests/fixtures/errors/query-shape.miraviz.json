@@ -1,0 +1,10 @@
+{
+  "version": "1",
+  "title": "a prometheus query without expr",
+  "ask": "fixture",
+  "time": { "from": "now-1h", "to": "now" },
+  "data": { "m": { "source": "prom", "query": { "query": "up" } } },
+  "panels": [
+    { "id": "p", "title": "p", "intent": "trend", "data": "m", "chart": "line", "rationale": "r" }
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "version": "1",
+  "title": "a source entry that was never fetched",
+  "ask": "fixture",
+  "time": { "from": "now-1h", "to": "now" },
+  "data": { "m": { "source": "prom", "query": { "expr": "up" } } },
+  "panels": [
+    { "id": "p", "title": "p", "intent": "trend", "data": "m", "chart": "line", "rationale": "r" }
+  ]
+}

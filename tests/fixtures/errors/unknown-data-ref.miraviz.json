@@ -1,0 +1,9 @@
+{
+  "version": "1",
+  "title": "panel points at a missing entry",
+  "ask": "fixture",
+  "data": { "g": { "file": "data/gauge.json" } },
+  "panels": [
+    { "id": "p", "title": "p", "intent": "trend", "data": "gg", "chart": "line", "rationale": "r" }
+  ]
+}
