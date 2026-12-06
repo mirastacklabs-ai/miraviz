@@ -2195,3 +2195,4 @@ it was chosen; it is named below.
   different directories (§7). `specName` for output files is unchanged.
 - **N11:** `CodeInfo.http` is `number | null` (null for `W_*`); `E_REQUEST` is 400 by default and the emitting server
   check picks 405 / 413 / 415 (§8).
+- **LG1:** §5.1 'one record' = one element of the array streamed by `streamJsonArray` (e.g. one `resourceLogs` element, one Loki stream); such an element is held whole.

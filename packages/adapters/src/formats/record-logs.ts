@@ -35,27 +35,47 @@ export function parseStreamField(s: string): Array<[string, string]> | undefined
   }
 }
 
+type Pick = { key: string; value: Scalar };
+
+/** First candidate that is present and passes `ok`. */
 function pick(
   flat: Map<string, Scalar>,
   names: string[],
-): { key: string; value: Scalar } | undefined {
+  ok: (v: Scalar) => boolean = () => true,
+): Pick | undefined {
   for (const k of names) {
     const v = flat.get(k);
-    if (v !== undefined) return { key: k, value: v };
+    if (v !== undefined && ok(v)) return { key: k, value: v };
   }
   return undefined;
 }
 
+const nonEmpty = (v: Scalar): boolean => v !== "";
+
 /** Maps one record. `where` names the record in errors. Returns an error string instead of throwing. */
 export function mapRecord(rec: unknown, fieldMap: LogFieldMap | undefined): LogEntry | string {
   if (!isObject(rec)) return "record is not a JSON object";
-  const flat = flatten(rec);
-  const time = pick(flat, fieldMap ? [fieldMap.time] : TIME);
-  if (time === undefined) return `no time field (${(fieldMap ? [fieldMap.time] : TIME).join("|")})`;
-  const ts = parseLogTime(time.value);
-  if (ts === undefined) return `unusable time in "${time.key}"`;
-  const msg = pick(flat, fieldMap ? [fieldMap.message] : MESSAGE);
-  const lvl = pick(flat, fieldMap ? (fieldMap.level ? [fieldMap.level] : []) : LEVEL);
+  const singles = new Map<string, Scalar>();
+  const flat = flatten(rec, new Map(), "", singles);
+  const timeNames = fieldMap ? [fieldMap.time] : TIME;
+  const time = pick(flat, timeNames, (v) => parseLogTime(v) !== undefined);
+  if (time === undefined) {
+    const present = pick(flat, timeNames);
+    return present === undefined
+      ? `no time field (${timeNames.join("|")})`
+      : `unusable time in "${present.key}"`;
+  }
+  const ts = parseLogTime(time.value) as number;
+  // Empty strings are skipped; a one-element array stands for its element.
+  const pickText = (names: string[]): Pick | undefined => {
+    for (const k of names) {
+      const r = pick(flat, [k], nonEmpty) ?? pick(singles, [k], nonEmpty);
+      if (r !== undefined) return r;
+    }
+    return undefined;
+  };
+  const msg = pickText(fieldMap ? [fieldMap.message] : MESSAGE);
+  const lvl = pickText(fieldMap ? (fieldMap.level ? [fieldMap.level] : []) : LEVEL);
   const message = msg === undefined ? "" : stringify(msg.value);
   const level = lvl === undefined ? undefined : stringify(lvl.value);
 

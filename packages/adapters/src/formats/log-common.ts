@@ -9,10 +9,28 @@ export type Scalar = string | number | boolean;
 /** §5.1.2 epoch magnitude: < 1e11 s, < 1e14 ms, < 1e17 µs, else ns. Returns integer epoch ms. */
 export function epochToMs(n: number): number {
   const a = Math.abs(n);
-  if (a < 1e11) return Math.floor(n * 1000);
+  if (a < 1e11) return Math.round(n * 1000);
   if (a < 1e14) return Math.floor(n);
   if (a < 1e17) return Math.floor(n / 1e3);
   return Math.floor(n / 1e6);
+}
+
+const MAX_MS = 8.64e15; // Date's range
+
+/** A ts that is not a safe integer or lies beyond Date's range is not a usable time. */
+export function inRange(ms: number): number | undefined {
+  return Number.isSafeInteger(ms) && Math.abs(ms) <= MAX_MS ? ms : undefined;
+}
+
+/** Digit-only string of >= 17 digits: exact BigInt division (same rule, no double rounding). */
+function bigDigitsToMs(s: string): number | undefined {
+  const n = BigInt(s);
+  const a = n < 0n ? -n : n;
+  const d = a < 100000000000000000n ? 1000n : 1000000n; // < 1e17 → µs, else ns
+  let q = n / d;
+  if (n < 0n && q * d !== n) q -= 1n; // floor
+  const ms = Number(q);
+  return Number.isFinite(ms) ? inRange(ms) : undefined;
 }
 
 const HAS_ZONE = /(?:Z|[+-]\d\d(?::?\d\d)?)$/i;
@@ -21,16 +39,17 @@ const ISO_LIKE = /^\d{4}-\d\d-\d\d(?:[T ]\d\d:\d\d(?::\d\d(?:[.,]\d+)?)?)?/;
 /** Number (epoch magnitude rule), digits-only string (same), or ISO-8601 string (missing zone = UTC).
  *  Returns integer epoch ms, or undefined when the value is not a usable time. */
 export function parseLogTime(v: unknown): number | undefined {
-  if (typeof v === "number") return Number.isFinite(v) ? epochToMs(v) : undefined;
+  if (typeof v === "number") return Number.isFinite(v) ? inRange(epochToMs(v)) : undefined;
   if (typeof v !== "string") return undefined;
   const s = v.trim();
-  if (/^-?\d+(?:\.\d+)?$/.test(s)) return epochToMs(Number(s));
+  if (/^-?\d{17,}$/.test(s)) return bigDigitsToMs(s);
+  if (/^-?\d+(?:\.\d+)?$/.test(s)) return inRange(epochToMs(Number(s)));
   if (!ISO_LIKE.test(s)) return undefined;
-  let iso = s.replace(" ", "T").replace(",", ".");
+  let iso = s.replace(/^(\d{4}-\d\d-\d\d) /, "$1T").replace(",", ".");
   const hasTime = iso.includes("T");
   if (hasTime && !HAS_ZONE.test(iso)) iso += "Z";
   const ms = Date.parse(iso);
-  return Number.isNaN(ms) ? undefined : Math.floor(ms);
+  return Number.isNaN(ms) ? undefined : inRange(Math.floor(ms));
 }
 
 export function isObject(v: unknown): v is Record<string, unknown> {
@@ -50,17 +69,24 @@ export function stringify(v: unknown): string {
 }
 
 /** Flattens nested objects with dots into `out`; keeps scalars only (arrays and nulls are dropped).
- *  A Map, so keys such as `__proto__` are plain data. */
+ *  A Map, so keys such as `__proto__` are plain data. A one-element array of a scalar is also reported in
+ *  `singles` (never in `out`), so callers can read it as a message or level without making it a label. */
 export function flatten(
   obj: Record<string, unknown>,
   out: Map<string, Scalar> = new Map(),
   prefix = "",
+  singles?: Map<string, Scalar>,
 ): Map<string, Scalar> {
   for (const k of Object.keys(obj)) {
     const v = obj[k];
     const key = prefix === "" ? k : `${prefix}.${k}`;
     if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") out.set(key, v);
-    else if (isObject(v)) flatten(v, out, key);
+    else if (isObject(v)) flatten(v, out, key, singles);
+    else if (Array.isArray(v) && v.length === 1 && singles !== undefined) {
+      const e: unknown = v[0];
+      if (typeof e === "string" || typeof e === "number" || typeof e === "boolean")
+        singles.set(key, e);
+    }
   }
   return out;
 }
@@ -139,13 +165,45 @@ export function topLevelKeys(head: Uint8Array): Set<string> {
 }
 
 export function startsWithObject(head: Uint8Array): boolean {
-  for (const b of head) {
+  let i = 0;
+  if (head[0] === 0xef && head[1] === 0xbb && head[2] === 0xbf) i = 3; // exactly one leading BOM
+  for (; i < head.length; i++) {
+    const b = head[i] as number;
     if (b === 0x20 || b === 0x09 || b === 0x0a || b === 0x0d) continue;
-    if (b === 0xef) continue; // BOM bytes
-    if (b === 0xbb || b === 0xbf) continue;
     return b === 0x7b;
   }
   return false;
+}
+
+/** `streamJsonArray` emits nothing for an empty array, so "array missing" and "array empty" look alike. This
+ *  pass-through counts `"<name>"` followed by `:` (not preceded by a backslash) in the byte stream, which is
+ *  enough to tell a missing key from an empty array. `seen()` is true once `min` occurrences were counted. */
+export function keyWatcher(
+  name: string,
+  min = 1,
+): {
+  wrap: (input: AsyncIterable<Uint8Array>) => AsyncIterable<Uint8Array>;
+  seen: () => boolean;
+} {
+  const re = new RegExp(`(?:^|[^\\\\])"${name}"\\s*:`, "g");
+  let count = 0;
+  async function* wrap(input: AsyncIterable<Uint8Array>): AsyncIterable<Uint8Array> {
+    let tail = "";
+    for await (const chunk of input) {
+      if (count < min) {
+        const text = tail + Buffer.from(chunk).toString("latin1");
+        re.lastIndex = 0;
+        let end = 0;
+        while (re.exec(text) !== null) {
+          end = re.lastIndex;
+          count++;
+        }
+        tail = text.slice(Math.max(end, text.length - (name.length + 64)));
+      }
+      yield chunk;
+    }
+  }
+  return { wrap, seen: () => count >= min };
 }
 
 export function parseFail(format: string, detail: string): MiravizError {

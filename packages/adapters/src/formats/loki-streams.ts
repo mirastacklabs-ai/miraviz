@@ -3,6 +3,7 @@ import { MiravizError, streamJsonArray } from "@miraviz/core";
 import type { Adapter, DetectInput, ParseOptions, ParsedDataset } from "@miraviz/core";
 import {
   LogCollector,
+  keyWatcher,
   buildEntry,
   isObject,
   labelsOf,
@@ -33,7 +34,8 @@ function nsToMs(raw: unknown): number | undefined {
 async function parse(input: AsyncIterable<Uint8Array>, opts: ParseOptions): Promise<ParsedDataset> {
   const out = new LogCollector(opts.limits.maxLogLines);
   let sawType = false;
-  for await (const ev of streamJsonArray(input, [["data", "result"]], {
+  const watch = keyWatcher("result");
+  for await (const ev of streamJsonArray(watch.wrap(input), [["data", "result"]], {
     maxBytes: opts.maxBytes,
   })) {
     const p = ev.path;
@@ -42,16 +44,21 @@ async function parse(input: AsyncIterable<Uint8Array>, opts: ParseOptions): Prom
       if (ev.value !== "streams") throw parseFail(FORMAT, `resultType is ${stringify(ev.value)}`);
       continue;
     }
+    if (p.length === 2 && p[0] === "data" && p[1] === "result") {
+      // streamJsonArray emits the member whole only when it is not an array
+      throw parseFail(FORMAT, "data.result is not an array");
+    }
     if (!(p.length === 3 && p[0] === "data" && p[1] === "result")) continue;
     const s = ev.value;
     if (!isObject(s) || !isObject(s["stream"]) || !Array.isArray(s["values"])) {
       throw parseFail(FORMAT, `result[${String(p[2])}] is not a stream with values`);
     }
     const stream = s["stream"];
+    // Shared by every entry of this stream; never mutated (§11).
     const labels = labelsOf(
       Object.keys(stream).map((k): [string, string] => [k, stringify(stream[k])]),
     );
-    const lv = labels["level"] ?? labels["detected_level"];
+    const lv = labels["level"] ? labels["level"] : labels["detected_level"];
     for (const v of s["values"] as unknown[]) {
       if (!Array.isArray(v) || v.length < 2 || typeof v[1] !== "string") {
         throw parseFail(FORMAT, `result[${String(p[2])}] has a malformed value`);
@@ -62,6 +69,7 @@ async function parse(input: AsyncIterable<Uint8Array>, opts: ParseOptions): Prom
     }
   }
   if (!sawType) throw new MiravizError("E_PARSE", `not valid ${FORMAT}: missing data.resultType`);
+  if (!watch.seen()) throw parseFail(FORMAT, "missing data.result array");
   return { dataset: out.finish(), format: FORMAT };
 }
 

@@ -4,6 +4,7 @@ import type { Adapter, DetectInput, ParseOptions, ParsedDataset } from "@miraviz
 import {
   LogCollector,
   buildEntry,
+  inRange,
   isObject,
   labelsOf,
   parseFail,
@@ -23,8 +24,12 @@ function detect(input: DetectInput): boolean {
   }
 }
 
-/** OTLP AnyValue → plain JS (scalars as-is; arrays and kvlists as arrays and objects). */
-function anyValue(v: unknown): unknown {
+const MAX_DEPTH = 32;
+
+/** OTLP AnyValue → plain JS (scalars as-is; arrays and kvlists as arrays and objects). Nesting deeper than
+ *  MAX_DEPTH is E_PARSE. */
+function anyValue(v: unknown, depth = 0): unknown {
+  if (depth > MAX_DEPTH) throw parseFail(FORMAT, `attribute value nested deeper than ${MAX_DEPTH}`);
   if (!isObject(v)) return "";
   if ("stringValue" in v) return v["stringValue"];
   if ("intValue" in v) return v["intValue"];
@@ -32,15 +37,16 @@ function anyValue(v: unknown): unknown {
   if ("boolValue" in v) return v["boolValue"];
   if ("bytesValue" in v) return v["bytesValue"];
   const arr = v["arrayValue"];
-  if (isObject(arr) && Array.isArray(arr["values"])) return arr["values"].map(anyValue);
+  if (isObject(arr) && Array.isArray(arr["values"]))
+    return arr["values"].map((x) => anyValue(x, depth + 1));
   const kv = v["kvlistValue"];
-  if (isObject(kv) && Array.isArray(kv["values"])) return kvToObject(kv["values"]);
+  if (isObject(kv) && Array.isArray(kv["values"])) return kvToObject(kv["values"], depth + 1);
   return "";
 }
-function kvToObject(list: unknown[]): Record<string, unknown> {
+function kvToObject(list: unknown[], depth: number): Record<string, unknown> {
   const o = new Map<string, unknown>();
   for (const a of list)
-    if (isObject(a) && typeof a["key"] === "string") o.set(a["key"], anyValue(a["value"]));
+    if (isObject(a) && typeof a["key"] === "string") o.set(a["key"], anyValue(a["value"], depth));
   return Object.fromEntries(o);
 }
 function attrs(list: unknown, into: Map<string, string>): void {
@@ -52,21 +58,29 @@ function attrs(list: unknown, into: Map<string, string>): void {
 }
 
 function nanosToMs(raw: unknown): number | undefined {
-  let big: bigint;
-  try {
-    if (typeof raw === "string" && /^\d+$/.test(raw)) big = BigInt(raw);
-    else if (typeof raw === "number" && Number.isSafeInteger(raw) && raw >= 0) big = BigInt(raw);
-    else return undefined;
-  } catch {
-    return undefined;
-  }
-  return big === 0n ? undefined : Number(big / 1000000n); // 0 means "unset" in OTLP
+  let ms: number;
+  if (typeof raw === "string" && /^\d+$/.test(raw)) {
+    const big = BigInt(raw);
+    if (big === 0n) return undefined; // 0 means "unset" in OTLP
+    ms = Number(big / 1000000n);
+  } else if (typeof raw === "number" && Number.isFinite(raw) && raw >= 0) {
+    if (raw === 0) return undefined;
+    // JSON numbers beyond 2^53 are already rounded by the parser; floor is the best available
+    ms = Math.floor(raw / 1e6);
+  } else return undefined;
+  return inRange(ms);
 }
+
+const SEV_NAME = /^SEVERITY_NUMBER_(TRACE|DEBUG|INFO|WARN|ERROR|FATAL)[1-4]?$/;
 
 function severity(rec: Record<string, unknown>): string | undefined {
   const text = rec["severityText"];
   if (typeof text === "string" && text !== "") return text;
   const raw = rec["severityNumber"];
+  if (typeof raw === "string") {
+    const m = SEV_NAME.exec(raw);
+    if (m !== null) return (m[1] as string).toLowerCase();
+  }
   const n = typeof raw === "string" ? Number(raw) : raw;
   if (typeof n !== "number" || !Number.isInteger(n) || n < 1 || n > 24) return undefined;
   return SEVERITY[Math.floor((n - 1) / 4)];
@@ -83,7 +97,8 @@ async function parse(input: AsyncIterable<Uint8Array>, opts: ParseOptions): Prom
     const resource = new Map<string, string>();
     if (isObject(rl["resource"])) attrs(rl["resource"]["attributes"], resource);
     const scopes = rl["scopeLogs"];
-    if (!Array.isArray(scopes)) continue;
+    if (scopes === undefined) continue;
+    if (!Array.isArray(scopes)) throw parseFail(FORMAT, `${at}.scopeLogs is not an array`);
     for (const sc of scopes) {
       const recs = isObject(sc) ? sc["logRecords"] : undefined;
       if (!Array.isArray(recs)) continue;
