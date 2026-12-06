@@ -1,0 +1,21 @@
+#!/bin/sh
+# miraviz launcher: checks Node >= 22.12, then runs the bundled CLI next to this script.
+self="$0"
+while [ -L "$self" ]; do
+  link=$(readlink "$self")
+  case "$link" in
+    /*) self="$link" ;;
+    *) self="$(dirname "$self")/$link" ;;
+  esac
+done
+dir=$(cd "$(dirname "$self")" && pwd)
+
+if ! command -v node >/dev/null 2>&1; then
+  echo "miraviz: Node.js >= 22.12 is required but 'node' was not found on PATH." >&2
+  exit 3
+fi
+if ! node -e 'const [a,b]=process.versions.node.split(".").map(Number);process.exit(a>22||(a===22&&b>=12)?0:1)' 2>/dev/null; then
+  echo "miraviz: Node.js >= 22.12 is required (found $(node -v))." >&2
+  exit 3
+fi
+exec node "$dir/miraviz.mjs" "$@"
