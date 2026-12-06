@@ -32,6 +32,20 @@ describe("shapeOf", () => {
     });
     expect(shapeOf(met([ser({}, [1, 2])]))).not.toHaveProperty("unit");
   });
+  it("gapsPct clamps missing at >= 0 per series (D-42)", () => {
+    const dup = {
+      labels: { a: "1" },
+      points: [
+        [0, 1],
+        [0, 2],
+        [0, 3],
+        [1000, 4],
+      ] as Array<[number, number | null]>,
+    };
+    const gap = ser({ a: "2" }, [1, null]);
+    // series 1 has 4 non-null for expected 2 (clamped to 0 missing); series 2 misses 1 of 2 -> 25%
+    expect(shapeOf(met([dup, gap], "gauge", { step: 1000 }))).toMatchObject({ gapsPct: 25 });
+  });
   it("log adds level; trace/profile have no labels", () => {
     expect(shapeOf(logs([{ ts: 1, labels: { z: "1" } }, { ts: 2 }]))).toEqual({
       kind: "log",
@@ -123,6 +137,31 @@ describe("downsample", () => {
     const i = out.findIndex((p) => p[1] === null);
     expect(out[i - 1]![0]).toBeLessThan(100);
     expect(out[i + 1]![0]).toBeGreaterThan(100);
+  });
+  it("hard cap with nulls (Q02)", () => {
+    const run = (vals: Array<number | null>, max: number) => {
+      const d = deepFreeze(met([ser({}, vals)]));
+      const o = downsample(d, "line", max);
+      if (o.kind !== "metric") throw new Error();
+      return o.series[0]!.points;
+    };
+    // all-null: runs collapse to a single null
+    expect(run(Array(500).fill(null), 50)).toEqual([[0, null]]);
+    // alternating null/value
+    const alt = Array.from({ length: 1000 }, (_, i) => (i % 2 === 0 ? i : null));
+    const a = run(alt, 100);
+    expect(a.length).toBeLessThanOrEqual(100);
+    expect(a.some((p) => p[1] === null)).toBe(true);
+    // nulls >= maxPoints
+    const many = Array.from({ length: 400 }, (_, i) => (i % 2 === 0 ? i : null));
+    const m = run(many, 40);
+    expect(m.length).toBeLessThanOrEqual(40);
+    expect(m.length).toBeGreaterThan(0);
+    // consecutive null runs collapse to one
+    const gap = [1, 2, 3, null, null, null, 4, 5, 6, 7, 8, 9];
+    const g = run(gap, 8);
+    expect(g.filter((p) => p[1] === null)).toHaveLength(1);
+    expect(g.length).toBeLessThanOrEqual(8);
   });
   it("series within the limit is unchanged", () => {
     const d = met([ser({}, [1, 2, 3])]);

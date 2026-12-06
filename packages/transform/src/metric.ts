@@ -95,8 +95,13 @@ export function aggregate(d: MetricData, p: P<"sum" | "avg" | "min" | "max">): M
   return metric(series, withMeta(d.meta, { type: lostLe ? "unknown" : d.meta.type }), d.truncation);
 }
 
+/**
+ * `le` text to a number. "+Inf"/"Inf" (any case) is Infinity. Anything else that is not a plain decimal number
+ * (e.g. "-Inf", "NaN", "") yields NaN and the series is ignored by histogram_quantile.
+ */
 function parseLe(s: string): number {
-  if (s === "+Inf" || s === "Inf" || s === "+inf" || s === "inf") return Infinity;
+  const lower = s.toLowerCase();
+  if (lower === "+inf" || lower === "inf") return Infinity;
   if (!/^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/.test(s)) return NaN;
   return Number(s);
 }
@@ -114,18 +119,14 @@ function bucketQuantile(buckets: Array<[number, number]>, q: number): number | n
   if (total <= 0) return null;
   const rank = q * total;
   let i = 0;
-  if (q === 0) {
-    while (i < b.length && (b[i] as [number, number])[1] <= 0) i++;
-  } else {
-    while (i < b.length && (b[i] as [number, number])[1] < rank) i++;
-  }
+  while (i < b.length && (b[i] as [number, number])[1] < rank) i++;
   if (i >= b.length) return null;
   const [upper, count] = b[i] as [number, number];
   if (upper === Infinity) return (b[b.length - 2] as [number, number])[0];
   const prev = i === 0 ? 0 : (b[i - 1] as [number, number])[1];
   let lower = i === 0 ? (upper > 0 ? 0 : upper) : (b[i - 1] as [number, number])[0];
   if (i === 0 && upper <= 0) return upper;
-  if (q === 0 || count === prev) return lower;
+  if (count === prev) return lower;
   lower = Math.min(lower, upper);
   return lower + ((upper - lower) * (rank - prev)) / (count - prev);
 }
@@ -143,6 +144,7 @@ export function histogramQuantile(d: MetricData, p: P<"histogram_quantile">): Me
   const groups = groupSeries(usable, keyOf, labelKey);
   const series = groups.map((g): MetricSeries => {
     const perTs = new Map<number, Map<number, number>>();
+    const partial = new Set<number>(); // timestamps with a null in any bucket (D-40)
     for (const s of g.members) {
       const le = parseLe(lab(s.labels, "le"));
       for (const [t, v] of s.points) {
@@ -151,11 +153,16 @@ export function histogramQuantile(d: MetricData, p: P<"histogram_quantile">): Me
           m = new Map();
           perTs.set(t, m);
         }
-        if (v !== null) m.set(le, (m.get(le) ?? 0) + v);
+        if (v === null) partial.add(t);
+        else m.set(le, (m.get(le) ?? 0) + v);
       }
     }
     const out = new Map<number, number | null>();
     for (const [t, m] of perTs) {
+      if (partial.has(t)) {
+        out.set(t, null);
+        continue;
+      }
       const buckets = [...m.entries()].sort((a, b) => a[0] - b[0]);
       const v = bucketQuantile(buckets, p.q);
       out.set(t, v === null ? null : fin(v));
@@ -208,25 +215,25 @@ export function topk(d: MetricData, p: P<"topk" | "bottomk">): MetricData {
     const vals = s.points.map((pt) => pt[1]).filter((v): v is number => v !== null);
     let score: number | null = null;
     if (vals.length > 0) {
+      let mx = -Infinity;
+      for (const v of vals) if (v > mx) mx = v;
       score =
         p.by === "max"
-          ? Math.max(...vals)
+          ? mx
           : p.by === "last"
             ? (vals[vals.length - 1] as number)
             : vals.reduce((a, b) => a + b, 0) / vals.length;
     }
     return { s, score, key: labelKey(s.labels) };
   });
-  scored.sort((a, b) => {
-    if (a.score !== b.score) {
-      if (a.score === null) return 1; // series without data rank last for both ops
-      if (b.score === null) return -1;
-      return top ? b.score - a.score : a.score - b.score;
-    }
+  // D-41: series without any non-null point carry no ranking signal and are excluded.
+  const ranked = scored.filter((x): x is typeof x & { score: number } => x.score !== null);
+  ranked.sort((a, b) => {
+    if (a.score !== b.score) return top ? b.score - a.score : a.score - b.score;
     return cmp(a.key, b.key);
   });
   return metric(
-    scored.slice(0, p.k).map((x) => x.s),
+    ranked.slice(0, p.k).map((x) => x.s),
     d.meta,
     d.truncation,
   );
@@ -289,11 +296,13 @@ export function bucketize(d: MetricData, p: P<"bucketize">): MetricData {
     const b = i === n ? max : log ? min * Math.pow(max / min, i / n) : min + ((max - min) * i) / n;
     bounds.push(Math.min(b, max));
   }
+  // Dedup on the rounded text, keeping the last duplicate (its bound is the largest, so counts stay cumulative).
   const texts: Array<{ text: string; bound: number }> = [];
   for (const b of bounds) {
     const text = boundText(b);
-    if (texts.length === 0 || (texts[texts.length - 1] as { text: string }).text !== text)
-      texts.push({ text, bound: b });
+    const last = texts[texts.length - 1];
+    if (last !== undefined && last.text === text) last.bound = b;
+    else texts.push({ text, bound: b });
   }
   const tsList = [...perTs.keys()].sort((a, b) => a - b);
   const series: MetricSeries[] = texts.map(({ text, bound }) => ({

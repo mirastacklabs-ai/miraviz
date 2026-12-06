@@ -126,9 +126,10 @@ describe("histogram_quantile", () => {
     const d = h([b("1", [10]), b("5", [20]), b("+Inf", [20])]);
     expect(vals(runMetric(d, [{ op: "histogram_quantile", q: 1 }]).series[0]!)).toEqual([5]);
   });
-  it("q = 0 gives the lower bound of the first non-empty bucket", () => {
+  it("q = 0 follows Prometheus (D-40)", () => {
     const d = h([b("1", [0]), b("5", [20]), b("+Inf", [20])]);
-    expect(vals(runMetric(d, [{ op: "histogram_quantile", q: 0 }]).series[0]!)).toEqual([1]);
+    // D-40: Prometheus rule, no special case; the first bucket (count 0 >= rank 0) is chosen and has no mass -> its lower bound
+    expect(vals(runMetric(d, [{ op: "histogram_quantile", q: 0 }]).series[0]!)).toEqual([0]);
   });
   it("first bucket interpolates from 0", () => {
     const d = h([b("10", [10]), b("+Inf", [10])]);
@@ -239,14 +240,14 @@ describe("topk / bottomk", () => {
     const x = met([ser({ n: "a" }, [1, 7, null]), ser({ n: "b" }, [3, null, null])]);
     expect(names(runMetric(x, [{ op: "topk", k: 1, by: "last" }]))).toEqual(["a"]);
   });
-  it("ties break by canonical label string; no-data series rank last", () => {
+  it("ties break by canonical label string; no-data series are excluded (D-41)", () => {
     const t = met([ser({ n: "z" }, [5]), ser({ n: "a" }, [5]), ser({ n: "m" }, [null])]);
     expect(names(runMetric(t, [{ op: "topk", k: 1, by: "max" }]))).toEqual(["a"]);
     expect(names(runMetric(t, [{ op: "bottomk", k: 1, by: "max" }]))).toEqual(["a"]);
-    expect(names(runMetric(t, [{ op: "topk", k: 3, by: "max" }]))).toEqual(["a", "z", "m"]);
+    expect(names(runMetric(t, [{ op: "topk", k: 3, by: "max" }]))).toEqual(["a", "z"]);
   });
   it("k larger than series count and empty input", () => {
-    expect(runMetric(d, [{ op: "topk", k: 100, by: "max" }]).series).toHaveLength(4);
+    expect(runMetric(d, [{ op: "topk", k: 100, by: "max" }]).series).toHaveLength(3);
     expect(runMetric(met([]), [{ op: "topk", k: 3, by: "max" }]).series).toEqual([]);
   });
 });
@@ -313,5 +314,64 @@ describe("bucketize", () => {
     expect(runMetric(met([ser({}, [null])]), [{ op: "bucketize" }]).series).toEqual([]);
     const o = runMetric(met([ser({}, [3, 3])]), [{ op: "bucketize", buckets: 4 }]);
     expect(o.series.map((s) => s.labels["le"])).toEqual(["3", "+Inf"]);
+  });
+});
+
+describe("MT2 fixes (review round 1)", () => {
+  it("topk by max does not overflow the stack on 200 000 points (Q01)", () => {
+    const pts: Array<[number, number | null]> = [];
+    for (let i = 0; i < 200_000; i++) pts.push([i, i]);
+    const o = runMetric(met([{ labels: { n: "a" }, points: pts }]), [
+      { op: "topk", k: 1, by: "max" },
+    ]);
+    expect(o.series).toHaveLength(1);
+  });
+  it("histogram_quantile: a null bucket makes the quantile null at that ts (Q06, D-40)", () => {
+    const b = (le: string, vs: Array<number | null>) => ser({ le }, vs);
+    const d = met([b("1", [10, null]), b("5", [20, 20]), b("+Inf", [20, 20])], "histogram");
+    expect(vals(runMetric(d, [{ op: "histogram_quantile", q: 0.5 }]).series[0]!)).toEqual([
+      1,
+      null,
+    ]);
+  });
+  it("parseLe: Inf spellings are case-insensitive; other non-numeric le are ignored (Q07)", () => {
+    const b = (le: string, vs: Array<number | null>) => ser({ le }, vs);
+    for (const inf of ["+Inf", "Inf", "inf", "+INF", "INF"]) {
+      const d = met([b("1", [10]), b(inf, [10])], "histogram");
+      expect(vals(runMetric(d, [{ op: "histogram_quantile", q: 0.5 }]).series[0]!)).toEqual([0.5]);
+    }
+    const d = met([b("1", [10]), b("-Inf", [3]), b("NaN", [4]), b("+Inf", [10])], "histogram");
+    expect(vals(runMetric(d, [{ op: "histogram_quantile", q: 0.5 }]).series[0]!)).toEqual([0.5]);
+  });
+  it("bucketize dedups on the rounded value keeping the last duplicate; tiny span (Q08)", () => {
+    const o = runMetric(met([ser({}, [1, 1 + 1e-14])]), [{ op: "bucketize", buckets: 4 }]);
+    const les = o.series.map((s) => s.labels["le"]);
+    expect(les).toEqual(["1", "+Inf"]);
+    // the kept duplicate is the last one (the real max): both values are <= it
+    expect(vals(o.series[0]!)).toEqual([1, 1]);
+  });
+  it("topk/bottomk exclude series without non-null data, ordered by score (Q11, D-41)", () => {
+    const d = met([
+      ser({ n: "z" }, [null]),
+      ser({ n: "b" }, [1]),
+      ser({ n: "a" }, [9]),
+      ser({ n: "n" }, []),
+    ]);
+    const names = (o: ReturnType<typeof runMetric>) => o.series.map((s) => s.labels["n"]);
+    expect(names(runMetric(d, [{ op: "topk", k: 10, by: "max" }]))).toEqual(["a", "b"]);
+    expect(names(runMetric(d, [{ op: "bottomk", k: 10, by: "max" }]))).toEqual(["b", "a"]);
+  });
+  it("rate/increase skip pairs with dt <= 0 (D-43)", () => {
+    const d = met([
+      {
+        labels: {},
+        points: [
+          [0, 1],
+          [0, 5],
+          [1000, 7],
+        ],
+      },
+    ]);
+    expect(runMetric(d, [{ op: "increase" }]).series[0]!.points).toEqual([[1000, 2]]);
   });
 });

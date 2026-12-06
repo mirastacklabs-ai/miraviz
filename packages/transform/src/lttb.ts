@@ -62,33 +62,80 @@ export function lttb(points: MetricPoint[], threshold: number): MetricPoint[] {
   return out;
 }
 
+/**
+ * Hard cap: the output never exceeds `maxPoints`. A run of consecutive null points collapses to its first null (the
+ * gap is preserved). If those nulls alone would use more than half the budget, an evenly spread subset is kept
+ * (dropped nulls no longer split their neighbours). Each non-null segment then gets a share of the remaining budget:
+ * minimum 2 points, 1 when segments outnumber half the budget, and when they outnumber the budget only an evenly
+ * spread subset of segments keeps (their first point).
+ */
 function downsampleSeries(s: MetricSeries, maxPoints: number): MetricSeries {
   if (s.points.length <= maxPoints) return s;
-  const segments: MetricPoint[][] = [];
-  let cur: MetricPoint[] = [];
-  let nulls = 0;
-  let nonNull = 0;
+  // 1. collapse null runs
+  const items: MetricPoint[] = [];
+  const nullAt: number[] = []; // indices into `items` that are collapsed nulls
+  let prevNull = false;
   for (const p of s.points) {
     if (p[1] === null) {
-      nulls++;
-      if (cur.length > 0) segments.push(cur);
-      cur = [];
-      segments.push([p]);
+      if (!prevNull) {
+        nullAt.push(items.length);
+        items.push(p);
+      }
+      prevNull = true;
     } else {
-      nonNull++;
-      cur.push(p);
+      items.push(p);
+      prevNull = false;
     }
   }
-  if (cur.length > 0) segments.push(cur);
-  const budget = Math.max(maxPoints - nulls, 0);
-  const points: MetricPoint[] = [];
-  for (const seg of segments) {
-    if (seg.length === 1 && seg[0]?.[1] === null) {
-      points.push(seg[0]);
-      continue;
+  // 2. cap the nulls at half the budget
+  const nullCap = Math.floor(maxPoints / 2);
+  const keepNull = new Set<number>(nullAt);
+  if (nullAt.length > nullCap) {
+    keepNull.clear();
+    for (let i = 0; i < nullCap; i++)
+      keepNull.add(nullAt[Math.floor((i * nullAt.length) / nullCap)] as number);
+  }
+  // 3. segments of non-null points; kept nulls split, dropped nulls are skipped
+  const nullSet = new Set<number>(nullAt);
+  const segments: MetricPoint[][] = [];
+  const order: Array<MetricPoint | number> = []; // MetricPoint = kept null, number = segment index
+  let cur: MetricPoint[] = [];
+  const flush = (): void => {
+    if (cur.length > 0) {
+      order.push(segments.length);
+      segments.push(cur);
+      cur = [];
     }
-    const share = Math.max(2, Math.floor((budget * seg.length) / Math.max(nonNull, 1)));
-    for (const p of lttb(seg, share)) points.push(p);
+  };
+  items.forEach((p, idx) => {
+    const pt = p;
+    if (nullSet.has(idx)) {
+      if (keepNull.has(idx)) {
+        flush();
+        order.push(pt);
+      }
+    } else cur.push(pt);
+  });
+  flush();
+  const budget = maxPoints - keepNull.size;
+  const total = segments.reduce((n, g) => n + g.length, 0);
+  const shares = new Array<number>(segments.length).fill(0);
+  if (total <= budget) segments.forEach((g, i) => (shares[i] = g.length));
+  else if (segments.length > budget) {
+    for (let i = 0; i < budget; i++) shares[Math.floor((i * segments.length) / budget)] = 1;
+  } else {
+    const min = segments.length * 2 <= budget ? 2 : 1;
+    const rem = budget - segments.length * min;
+    segments.forEach((g, i) => {
+      shares[i] = Math.min(g.length, min + Math.floor((rem * g.length) / total));
+    });
+  }
+  const points: MetricPoint[] = [];
+  for (const o of order) {
+    if (typeof o === "number") {
+      const share = shares[o] as number;
+      if (share > 0) for (const p of lttb(segments[o] as MetricPoint[], share)) points.push(p);
+    } else points.push(o);
   }
   return { labels: s.labels, points };
 }

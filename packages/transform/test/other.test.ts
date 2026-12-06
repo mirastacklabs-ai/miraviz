@@ -142,10 +142,14 @@ describe("count_over_time / group_by_level", () => {
     );
     expect(runMetric(logs([]), [{ op: "group_by_level" }]).series).toEqual([]);
   });
-  it("sparse output when zero-filling would be too large", () => {
+  it("sparse output and a truncation hit when zero-filling would be too large (D-39)", () => {
     const o = runMetric(logs([{ ts: 0 }, { ts: 10_000_000_000 }]), [
       { op: "count_over_time", step: "1s" },
     ]);
+    expect(o.truncation).toEqual({
+      truncated: true,
+      hits: [{ limit: "maxPointsPerSeries", max: 11000 }],
+    });
     expect(o.series[0]?.points).toEqual([
       [0, 1],
       [10_000_000_000, 1],
@@ -177,6 +181,23 @@ describe("self_time / total_time", () => {
     expect(runMetric(prof([], "bytes"), [{ op: "total_time" }]).meta.unit).toBe("bytes");
     expect(runMetric(prof([[["x"], 1]], "count"), [{ op: "self_time" }]).meta.unit).toBe("count");
     expect(runMetric(prof([]), [{ op: "self_time" }]).series).toEqual([]);
+  });
+});
+
+describe("count_over_time fill cap (D-39)", () => {
+  it("groups x buckets above 5 500 000 goes sparse even with buckets <= 11 000", () => {
+    const entries = [];
+    for (let g = 0; g < 600; g++) entries.push({ ts: 0, labels: { g: String(g) } });
+    entries.push({ ts: 10_000 * 1000, labels: { g: "0" } }); // 10 001 buckets x 600 groups
+    const o = runMetric(logs(entries), [{ op: "count_over_time", step: "1s", by: ["g"] }]);
+    expect(o.series).toHaveLength(600);
+    expect(o.series[1]!.points).toHaveLength(1);
+    expect(o.truncation.truncated).toBe(true);
+  });
+  it("normal sizes zero-fill without a hit", () => {
+    const o = runMetric(logs([{ ts: 0 }, { ts: 3000 }]), [{ op: "count_over_time", step: "1s" }]);
+    expect(o.series[0]!.points).toHaveLength(4);
+    expect(o.truncation.truncated).toBe(false);
   });
 });
 
@@ -213,6 +234,12 @@ describe("diff", () => {
   });
   it("a baseline that is not loaded throws E_UNKNOWN_DATA_REF", () => {
     expect(() => run(cur, [{ op: "diff", baseline: "nope" }])).toThrow(MiravizError);
+  });
+  it("copies stack arrays and orders target frames first (Q13, D-44)", () => {
+    const o = run(cur, [{ op: "diff", baseline: "base" }], { entries: { base } });
+    if (o.kind !== "profile-diff") throw new Error();
+    expect(o.samples[0]!.stack).not.toBe(cur.samples[0]!.stack);
+    expect(o.samples[2]!.stack).not.toBe(base.samples[1]!.stack);
   });
   it("a diff of an empty profile with an empty baseline", () => {
     const o = run(prof([]), [{ op: "diff", baseline: "b" }], { entries: { b: prof([]) } });

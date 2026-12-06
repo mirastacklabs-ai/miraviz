@@ -3,6 +3,7 @@ import {
   DEFAULT_LIMITS,
   MiravizError,
   autoStep,
+  nullProtoRecord,
   labelKey,
   normalizeLevel,
   parseDuration,
@@ -20,7 +21,7 @@ import {
   type TransformContext,
   type Truncation,
 } from "@miraviz/core";
-import { bucketStart, cmp, kindError, lab, metric, pick } from "./util.js";
+import { bucketStart, cmp, kindError, lab, metric } from "./util.js";
 
 type P<O extends Transform["op"]> = Extract<Transform, { op: O }>;
 
@@ -56,6 +57,9 @@ export function windowTrace(d: TraceData, p: P<"window">): TraceData {
   };
 }
 
+/** D-39: zero-fill cap on groups x buckets. */
+const MAX_FILL_CELLS = 5_500_000;
+
 export function countOverTime(
   d: LogData,
   by: readonly string[],
@@ -75,10 +79,7 @@ export function countOverTime(
   const groups = new Map<string, { labels: Labels; counts: Map<number, number> }>();
   if (by.length === 0) groups.set(labelKey({}), { labels: {}, counts: new Map() });
   for (const e of d.entries) {
-    const labels = pick(
-      Object.fromEntries(by.map((k): [string, string] => [k, entryLabel(e, k)])),
-      by,
-    );
+    const labels = nullProtoRecord(by.map((k): [string, string] => [k, entryLabel(e, k)]));
     const key = labelKey(labels);
     let g = groups.get(key);
     if (g === undefined) {
@@ -88,11 +89,16 @@ export function countOverTime(
     const b = bucketStart(e.ts, stepMs);
     g.counts.set(b, (g.counts.get(b) ?? 0) + 1);
   }
-  // Zero-fill empty buckets between the first and last entry bucket (so lines do not bridge gaps), unless that
-  // would exceed maxPointsPerSeries; then only non-empty buckets are emitted.
+  // D-39: zero-fill empty buckets between the first and last entry bucket (so lines do not bridge gaps) only when
+  // buckets <= maxPointsPerSeries and groups x buckets <= MAX_FILL_CELLS. Otherwise emit sparse buckets and record
+  // a maxPointsPerSeries truncation hit on the output dataset.
   const first = lo <= hi ? bucketStart(lo, stepMs) : 0;
   const last = lo <= hi ? bucketStart(hi, stepMs) : -1;
-  const fill = lo <= hi && (last - first) / stepMs + 1 <= DEFAULT_LIMITS.maxPointsPerSeries;
+  const buckets = lo <= hi ? (last - first) / stepMs + 1 : 0;
+  const limit = DEFAULT_LIMITS.maxPointsPerSeries;
+  const wanted = lo <= hi && buckets > 1;
+  const fill = lo <= hi && buckets <= limit && groups.size * buckets <= MAX_FILL_CELLS;
+  const capped = wanted && !fill;
   const series = [...groups.entries()]
     .sort((a, b) => cmp(a[0], b[0]))
     .map(([, g]): MetricSeries => {
@@ -103,7 +109,13 @@ export function countOverTime(
           points.push([t, c]);
       return { labels: g.labels, points };
     });
-  return metric(series, { type: "gauge", unit: "count", step: stepMs }, d.truncation);
+  const truncation = capped
+    ? mergeTruncation(d.truncation, {
+        truncated: true,
+        hits: [{ limit: "maxPointsPerSeries", max: limit }],
+      })
+    : d.truncation;
+  return metric(series, { type: "gauge", unit: "count", step: stepMs }, truncation);
 }
 
 const PROFILE_UNIT = { "cpu-ns": "nanoseconds", bytes: "bytes", count: "count" } as const;
@@ -152,7 +164,7 @@ export function diff(d: ProfileData, p: P<"diff">, ctx: TransformContext): Profi
     const key = JSON.stringify(stack);
     let m = merged.get(key);
     if (m === undefined) {
-      m = { stack, value: 0, baseline: 0 };
+      m = { stack: [...stack], value: 0, baseline: 0 };
       merged.set(key, m);
     }
     m[side] += v;
