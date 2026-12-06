@@ -6,7 +6,6 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   BACKENDS,
   BIG,
-  ERROR_TRACE_IDS,
   SECRET,
   TRACES,
   cleanup,
@@ -19,6 +18,7 @@ import {
   put,
   readSnapshot,
   rootOf,
+  seedName,
   servicesOf,
   sourcesFile,
   tableRows,
@@ -27,7 +27,7 @@ import {
   type Table,
   type Wf,
 } from "./support.js";
-import { BIG_TRACE_SPANS, N_TRACES } from "../seed/common.mjs";
+import { BIG_TRACE_SPANS, N_TRACES, type SeedSpan } from "../seed/common.mjs";
 
 const NOTE = "needs scripts/it.sh test traces";
 let cwd: string;
@@ -54,7 +54,7 @@ d(`fetch -> render, every trace backend (${NOTE})`, () => {
     expect(rootOf(BIG).name).toBe("GET /checkout");
     expect(rootOf(BIG).service).toBe("svc-00");
     expect(rootOf(BIG).dur).toBe(900_000);
-    expect(ERROR_TRACE_IDS.size).toBe(5);
+    expect(TRACES.filter((t) => errorsOf(t) > 0)).toHaveLength(5);
   });
 
   it.each(BACKENDS.map((b) => [b.name, b] as const))(
@@ -73,7 +73,7 @@ d(`fetch -> render, every trace backend (${NOTE})`, () => {
       // The wire format shows which API the connector picked (D-16): OTLP JSON for v3 / Tempo, jaeger for legacy.
       expect(search.snap.provenance.format).toBe(b.format);
       expect(search.snap.data.truncation.truncated).toBe(false);
-      expectSpansMatchSeed(search.snap.data.spans, TRACES, `${name} search`);
+      expectSpansMatchSeed(search.snap.data.spans, TRACES, `${name} search`, b.lowerNames);
       // Snapshots hold no secret and no endpoint.
       expect(search.text).not.toContain(SECRET);
       expect(search.text).not.toMatch(/http:\/\/127\.0\.0\.1/);
@@ -81,13 +81,14 @@ d(`fetch -> render, every trace backend (${NOTE})`, () => {
       const byId = readSnapshot(cwd, spec, "byid");
       expect(byId.snap.provenance.format).toBe(b.format);
       expect(byId.snap.data.spans).toHaveLength(BIG_TRACE_SPANS);
-      expectSpansMatchSeed(byId.snap.data.spans, [BIG], `${name} by id`);
+      expectSpansMatchSeed(byId.snap.data.spans, [BIG], `${name} by id`, b.lowerNames);
     },
   );
 
-  it.each(BACKENDS.map((b) => [b.name] as const))(
+  it.each(BACKENDS.map((b) => [b.name, b] as const))(
     "%s: render needs no network (sources file removed): waterfall, trace list, values",
-    (name) => {
+    (name, b) => {
+      const nm = (n: string): string => seedName(b, n);
       const spec = `${name}.miraviz.json`;
       const out = join(cwd, `out-${name}`);
       renameSync(join(cwd, "miraviz.sources.json"), join(cwd, "sources.off"));
@@ -115,7 +116,7 @@ d(`fetch -> render, every trace backend (${NOTE})`, () => {
       expect(wf.durationUs).toBe(900_000);
       expect(wf.services).toEqual(servicesOf(BIG));
       const root = wf.spans[0] as Wf["spans"][number];
-      expect(root).toMatchObject({ parent: -1, depth: 0, name: "GET /checkout", startUs: 0 });
+      expect(root).toMatchObject({ parent: -1, depth: 0, name: nm("GET /checkout"), startUs: 0 });
       expect(wf.services[root.service]).toBe("svc-00");
       expect(root.durationUs).toBe(900_000);
       expect(page.panels["p-wf"]?.notices.join(" ")).toContain(`1 of ${N_TRACES}`);
@@ -125,7 +126,7 @@ d(`fetch -> render, every trace backend (${NOTE})`, () => {
         const e = seeded.get(s.id);
         expect(e, s.id).toBeDefined();
         expect({ name: s.name, service: wf.services[s.service], dur: s.durationUs }).toEqual({
-          name: e?.name,
+          name: nm(e?.name ?? ""),
           service: e?.service,
           dur: e?.dur,
         });
@@ -147,7 +148,7 @@ d(`fetch -> render, every trace backend (${NOTE})`, () => {
         expect(row, t.traceId).toBeDefined();
         expect(row).toMatchObject({
           service: "svc-00",
-          root: "GET /checkout",
+          root: nm("GET /checkout"),
           duration: rootOf(t).dur / 1000,
           spans: t.spans.length,
           errors: errorsOf(t),
@@ -189,37 +190,42 @@ d(`jaeger connector API selection and filters (D-16, D-77) (${NOTE})`, () => {
     expect(((await v3.json()) as { services: string[] }).services).toContain("svc-00");
   });
 
-  it("VictoriaTraces answers 404 on /api/v3 (so the connector picks the legacy API)", async () => {
+  it("VictoriaTraces answers 400 on /api/v3 (so the connector picks the legacy API, D-112)", async () => {
     const base = endpoints().victoriatraces;
-    expect((await fetch(`${base}/select/jaeger/api/v3/services`)).status).toBe(404);
+    const v3 = await fetch(`${base}/select/jaeger/api/v3/services`);
+    expect(v3.status).toBe(400);
+    expect(await v3.text()).toContain("unsupported path");
     const legacy = await fetch(`${base}/select/jaeger/api/services`);
     expect(((await legacy.json()) as { data: string[] }).data).toContain("svc-00");
   });
 
-  // query.attributes (v3) and tags (legacy) carry the JSON map the connector builds (D-77).
-  it.each([["jaeger"], ["jaeger-current"], ["vt"]])(
-    "%s: `tags` {error: true} returns exactly the seeded error traces",
-    (name) => {
+  // query.attributes (v3, D-77) and tags (legacy) carry the JSON map the connector builds. Jaeger applies service and
+  // tags to the SAME span, so the expected traces are those with a matching span of svc-00. Jaeger 2.15.1's /api/v3
+  // ignores query.attributes (it returns all 50 traces), so the v3 filter is verified on 2.23 only.
+  const tagCases = [
+    { tags: { error: "true" }, pred: (s: SeedSpan) => s.error },
+    { tags: { "it.depth": "6" }, pred: (s: SeedSpan) => s.depth === 6 },
+  ];
+  it.each((["jaeger-current", "vt"] as const).flatMap((n) => tagCases.map((c) => [n, c] as const)))(
+    "%s: tags filter returns exactly the seeded traces with a matching svc-00 span",
+    (name, c) => {
+      const want = TRACES.filter((t) => t.spans.some((s) => s.service === "svc-00" && c.pred(s)));
+      expect(want.length).toBeGreaterThan(0);
+      expect(want.length).toBeLessThan(TRACES.length);
+      const file = `tags-${name}-${Object.keys(c.tags).join("")}.miraviz.json`;
       put(
         cwd,
-        `tags-${name}.miraviz.json`,
-        traceSpec({
-          source: name,
-          search: { service: "svc-00", tags: { error: "true" }, limit: 100 },
-        }),
+        file,
+        traceSpec({ source: name, search: { service: "svc-00", tags: c.tags, limit: 100 } }),
       );
-      const f = cli(cwd, ["fetch", `tags-${name}.miraviz.json`, "--data", "search"]);
+      const f = cli(cwd, ["fetch", file, "--data", "search"]);
       expect(f.code, f.out + f.err).toBe(0);
-      const { snap } = readSnapshot(cwd, `tags-${name}.miraviz.json`, "search");
-      const ids = new Set(snap.data.spans.map((s) => s.traceId));
-      expect(ids.size).toBe(ERROR_TRACE_IDS.size);
-      expect(ids).toEqual(ERROR_TRACE_IDS);
-      // Whole traces come back, not only the matching spans.
-      expectSpansMatchSeed(
-        snap.data.spans,
-        TRACES.filter((t) => ERROR_TRACE_IDS.has(t.traceId)),
-        `${name} tags`,
+      const { snap } = readSnapshot(cwd, file, "search");
+      expect(new Set(snap.data.spans.map((s) => s.traceId))).toEqual(
+        new Set(want.map((t) => t.traceId)),
       );
+      // Whole traces come back, not only the matching spans.
+      expectSpansMatchSeed(snap.data.spans, want, `${name} tags`);
     },
   );
 

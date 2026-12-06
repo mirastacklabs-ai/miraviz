@@ -40,6 +40,8 @@ export interface Backend {
   search: Record<string, unknown>;
   /** Wire format the adapter must have parsed: tells which Jaeger API the connector picked (D-16). */
   format: Wire;
+  /** Zipkin lower-cases span names on ingest; every other backend keeps them. */
+  lowerNames?: boolean;
 }
 const SERVICE = "svc-00";
 export const BACKENDS: Backend[] = [
@@ -80,6 +82,7 @@ export const BACKENDS: Backend[] = [
     url: (e) => e.zipkin,
     search: { serviceName: SERVICE, limit: 100 },
     format: "zipkin-v2",
+    lowerNames: true,
   },
 ];
 
@@ -101,11 +104,16 @@ export const TRACES: SeedTrace[] = buildTraces();
 export const BIG = TRACES[BIG_TRACE_INDEX] as SeedTrace;
 export const FROM_S = anchorS - 3600;
 export const TO_S = anchorS + 600;
+/** A window that ends before the first seeded trace (anchor - 600 s): no backend may return a trace for it. */
+export const EMPTY_FROM_S = anchorS - 7200;
+export const EMPTY_TO_S = anchorS - 3600;
 /** Traces start at anchor - 600 s + i * 10 s: a window opening at anchor - 305 s keeps traces 30..49 and no others. */
 export const NARROW_FROM_S = anchorS - 305;
 export const NARROW_COUNT = 20;
 export const NARROW_IDS = new Set(TRACES.slice(30).map((t) => t.traceId));
 
+export const seedName = (b: { lowerNames?: boolean }, n: string): string =>
+  b.lowerNames === true ? n.toLowerCase() : n;
 export const rootOf = (t: SeedTrace) => t.spans[0] as SeedTrace["spans"][number];
 export const errorsOf = (t: SeedTrace): number => t.spans.filter((s) => s.error).length;
 export const servicesOf = (t: SeedTrace): string[] =>
@@ -195,6 +203,7 @@ export interface Wf {
     durationUs: number;
     status: string;
     critical: boolean;
+    attrs: Array<[string, string]>;
   }>;
 }
 export interface Table {
@@ -227,7 +236,12 @@ export function tableRows(t: Table): Array<Record<string, string | number | null
 }
 
 /** Asserts a span set (every trace, every span) equals the seeded traces: ids, parents, names, services, times. */
-export function expectSpansMatchSeed(spans: SnapSpan[], traces: SeedTrace[], label: string): void {
+export function expectSpansMatchSeed(
+  spans: SnapSpan[],
+  traces: SeedTrace[],
+  label: string,
+  lowerNames = false,
+): void {
   const want = traces.reduce((n, t) => n + t.spans.length, 0);
   expect(want, "seed has spans").toBeGreaterThan(0);
   expect(spans.length, `${label}: span count`).toBe(want);
@@ -250,7 +264,7 @@ export function expectSpansMatchSeed(spans: SnapSpan[], traces: SeedTrace[], lab
         `${label}: ${t.traceId}/${e.spanId}`,
       ).toEqual({
         parent: e.parentSpanId,
-        name: e.name,
+        name: lowerNames ? e.name.toLowerCase() : e.name,
         service: e.service,
         startNs: (BigInt(e.start) * 1000n).toString(),
         durNs: (BigInt(e.dur) * 1000n).toString(),

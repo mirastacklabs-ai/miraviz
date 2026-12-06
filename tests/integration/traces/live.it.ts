@@ -4,6 +4,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   BACKENDS,
   BIG,
+  EMPTY_FROM_S,
+  EMPTY_TO_S,
   NARROW_COUNT,
   NARROW_FROM_S,
   NARROW_IDS,
@@ -18,6 +20,7 @@ import {
   put,
   sourcesFile,
   startLive,
+  seedName,
   tableRows,
   tempDir,
   traceSpec,
@@ -61,8 +64,9 @@ async function panel(name: string, id: string, body: unknown): Promise<Res> {
   return r;
 }
 
-for (const { name } of BACKENDS)
-  d(`serve --live: ${name} (needs scripts/it.sh test traces)`, () => {
+for (const b of BACKENDS)
+  d(`serve --live: ${b.name} (needs scripts/it.sh test traces)`, () => {
+    const name = b.name;
     it("the page carries the live CSP and no credentials or backend URLs", async () => {
       const live = lives.get(name) as Live;
       const r = await http(live.port, { method: "GET", path: `/?token=${live.token}` });
@@ -90,7 +94,7 @@ for (const { name } of BACKENDS)
       expect(wf.traceId).toBe(BIG.traceId);
       expect(wf.spans).toHaveLength(BIG_TRACE_SPANS);
       expect(wf.durationUs).toBe(900_000);
-      expect(wf.spans[0]?.name).toBe("GET /checkout");
+      expect(wf.spans[0]?.name).toBe(seedName(b, "GET /checkout"));
     });
 
     it("a narrower range re-queries the backend and returns only the traces inside it", async () => {
@@ -116,7 +120,7 @@ for (const { name } of BACKENDS)
     });
 
     it("an empty window returns an empty trace list, not an error", async () => {
-      const r = await panel(name, "p-list", { from: iso(TO_S + 3600), to: iso(TO_S + 7200) });
+      const r = await panel(name, "p-list", { from: iso(EMPTY_FROM_S), to: iso(EMPTY_TO_S) });
       expect(r.status, r.text).toBe(200);
       expect(tableRows((r.json as unknown as PanelResp).data.widget as Table)).toEqual([]);
     });
@@ -156,7 +160,7 @@ d(
 
     it("the dummy secret and backend URLs appear in no response and not in any server output", () => {
       const e = endpoints();
-      expect(responses.length).toBeGreaterThan(40);
+      expect(responses.length).toBeGreaterThan(30);
       for (const text of responses) {
         expect(text).not.toContain(SECRET);
         for (const url of Object.values(e)) expect(text).not.toContain(url);

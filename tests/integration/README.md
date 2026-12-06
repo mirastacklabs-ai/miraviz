@@ -126,3 +126,10 @@ compare with values computed from `seed/common.mjs` at the anchor.
 
 The `logs` suites (LG5, D-104) run fetch -> snapshot -> render and `serve --live` against every backend of the running profile
 (`scripts/it.sh test logs`; run `logs-compat` separately, never together). The shared helpers are in `tests/integration/support.ts`.
+
+## Traces integration tests (TR5, D-112..D-114)
+
+`scripts/it.sh test traces` runs `tests/integration/traces/*.it.ts` (61 tests): fetch -> snapshot -> render with the sources
+file removed, and `serve --live`, against Jaeger 2.15.1 and 2.23, VictoriaTraces, Tempo and Zipkin, asserting every span
+(ids, parents, names, services, times, errors) against `buildTraces()`. `same-trace.it.ts` compares Jaeger and VictoriaTraces
+(M5). The 1k-span render-time and page-size bound is the normal CI test `tests/trace-perf.test.ts`.

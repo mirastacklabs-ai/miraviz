@@ -20,6 +20,25 @@ describe("jaeger registry", () => {
 });
 
 describe("jaeger api_v3", () => {
+  it("a search with no hits (HTTP 404 No traces found) is an empty, untruncated dataset", async () => {
+    const x = hv3([
+      get(
+        "/api/v3/traces",
+        { status: 404, bodyJson: { error: { httpCode: 404, message: "No traces found" } } },
+        {
+          "query.service_name": "web",
+          "query.num_traces": "11",
+          "query.start_time_min": START_ISO,
+          "query.start_time_max": END_ISO,
+        },
+      ),
+    ]);
+    const r = await run(jaegerConnector, x, { service: "web", limit: 10 });
+    x.fake.assertDone();
+    expect(r.dataset.kind === "trace" && r.dataset.spans).toEqual([]);
+    expect(r.truncation.truncated).toBe(false);
+  });
+
   it("fetches a trace by id, parsing the {result} lines as otlp-traces", async () => {
     const line = JSON.stringify({ result: otlpTrace() });
     const x = hv3([get(`/api/v3/traces/${TID}`, { status: 200, body: `${line}\n` })]);
@@ -158,6 +177,29 @@ describe("jaeger api_v3", () => {
 });
 
 describe("jaeger legacy API (VictoriaTraces, Jaeger <= 2.15)", () => {
+  it("falls back on a 400 from /api/v3/services (VictoriaTraces) and searches the legacy API", async () => {
+    const x = h("jaeger", [
+      get("/api/v3/services", {
+        status: 400,
+        body: 'unsupported path requested: "/api/v3/services"',
+      }),
+      get(
+        "/api/traces",
+        { status: 200, bodyJson: { data: [legacyTrace()] } },
+        {
+          service: "web",
+          limit: "11",
+          start: String(Math.round(range.fromMs) * 1000),
+          end: String(Math.round(range.toMs) * 1000),
+        },
+      ),
+    ]);
+    const r = await run(jaegerConnector, x, { service: "web", limit: 10 });
+    x.fake.assertDone();
+    expect(r.format).toBe("jaeger");
+    expect(r.dataset.kind === "trace" && r.dataset.spans.length).toBeGreaterThan(0);
+  });
+
   it("falls back on a 404 from /api/v3/services and fetches by id", async () => {
     const x = hlg([
       get(`/api/traces/${TID}`, { status: 200, bodyJson: { data: [legacyTrace()] } }),
@@ -301,7 +343,6 @@ describe("jaeger errors", () => {
   it.each([
     [401, "F_AUTH"],
     [403, "F_AUTH"],
-    [400, "F_QUERY"],
     [500, "F_QUERY"],
     [502, "F_UNREACHABLE"],
     [503, "F_UNREACHABLE"],

@@ -41,7 +41,11 @@ function render(backend: string): Run {
     data: Record<string, unknown>;
     panels: Array<{ id: string }>;
   };
-  put(cwd, "same.miraviz.json", { ...spec, panels: spec.panels.filter((p) => p.id === "p-id") });
+  put(cwd, "same.miraviz.json", {
+    ...spec,
+    data: { byid: spec.data["byid"] },
+    panels: spec.panels.filter((p) => p.id === "p-id"),
+  });
   const f = cli(cwd, ["fetch", "same.miraviz.json", "--data", "byid"]);
   expect(f.code, f.out + f.err).toBe(0);
   const r = cli(cwd, ["render", "same.miraviz.json", "--html", "--svg", "--out", "out"]);
@@ -77,23 +81,48 @@ d("same trace via Jaeger and VictoriaTraces (needs scripts/it.sh test traces)", 
     }
   });
 
+  // What differs is the wire format, not the trace: VictoriaTraces' legacy Jaeger JSON carries the OTLP scope name and
+  // span kind as tags (`otel.scope.name`, `span.kind`) and an "unset" status, while Jaeger's v3 API (OTLP JSON) is
+  // mapped to attrs without them and a non-error span is "ok". Everything the waterfall is built from (ids, tree,
+  // names, services, times, critical path) is identical; the HTML/SVG differ only by those attributes and statuses
+  // (D-114).
   it.each([["jaeger"], ["jaeger-current"]])(
-    "Jaeger (%s, v3 API) and VictoriaTraces (legacy API) give a byte-identical SVG and waterfall payload",
+    "Jaeger (%s, v3 API) and VictoriaTraces (legacy API): identical waterfall data except scope/kind attrs and status",
     (jaeger) => {
       const a = runs.get(jaeger) as Run;
       const b = runs.get("vt") as Run;
       expect(a.spanKeys).toEqual(b.spanKeys);
-      expect(a.waterfall).toEqual(b.waterfall);
-      expect(a.svg === b.svg).toBe(true);
+      const core = (w: Wf) => ({
+        ...w,
+        spans: w.spans.map((x) => ({ ...x, attrs: [], status: "" })),
+      });
+      expect(core(a.waterfall)).toEqual(core(b.waterfall));
+      const extra = new Set<string>();
+      let errors = 0;
+      a.waterfall.spans.forEach((sa, i) => {
+        const sb = b.waterfall.spans[i] as Wf["spans"][number];
+        const ka = new Map(sa.attrs);
+        for (const [k, v] of sb.attrs) {
+          if (ka.has(k)) expect(ka.get(k), `${sa.id} ${k}`).toBe(v);
+          else extra.add(k);
+        }
+        expect(sb.attrs.length, sa.id).toBe(sa.attrs.length + 2);
+        expect(sa.status === "error", sa.id).toBe(sb.status === "error");
+        if (sa.status === "error") errors++;
+        else {
+          expect(sa.status).toBe("ok");
+          expect(sb.status).toBe("unset");
+        }
+      });
+      expect(errors, "the trace has no error span").toBe(0);
+      expect([...extra].sort()).toEqual(["otel.scope.name", "span.kind"]);
     },
   );
 
-  it.each([["jaeger"], ["jaeger-current"]])(
-    "Jaeger (%s) and VictoriaTraces give a byte-identical HTML page",
-    (jaeger) => {
-      const a = runs.get(jaeger) as Run;
-      const b = runs.get("vt") as Run;
-      expect(a.html === b.html).toBe(true);
-    },
-  );
+  it("Jaeger 2.15.1 and Jaeger 2.23 (both v3) render a byte-identical HTML page and SVG", () => {
+    const a = runs.get("jaeger") as Run;
+    const b = runs.get("jaeger-current") as Run;
+    expect(a.html === b.html).toBe(true);
+    expect(a.svg === b.svg).toBe(true);
+  });
 });
