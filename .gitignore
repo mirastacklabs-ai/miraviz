@@ -13,3 +13,4 @@ coverage
 *.log
 tests/integration/.anchor*
 plugin/bin/assets
+plugin/examples

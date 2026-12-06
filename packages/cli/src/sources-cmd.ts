@@ -28,10 +28,14 @@ export interface Deps {
   runtime?: Pick<RuntimeOptions, "http" | "connectors">;
   /** Replaces the system clock (fetch and serve --live). */
   clock?: { nowMs(): number };
-  /** serve --live: replaces opening the default browser. */
+  /** Operating system name for the browser opener (default `process.platform`). */
+  platform?: string;
+  /** serve: replaces opening the default browser (gets the URL, or the absolute file path / file URL). */
   openUrl?: (url: string) => void;
   /** serve --live: resolves when the server should stop (default: SIGINT or SIGTERM). */
   untilShutdown?: () => Promise<void>;
+  /** examples: replaces the bundled examples directory. */
+  examplesDir?: string;
   /** Replaces pipeline stages that have not landed in the CLI yet (tests inject fakes; production passes none). */
   stages?: Partial<PipelineDeps>;
 }

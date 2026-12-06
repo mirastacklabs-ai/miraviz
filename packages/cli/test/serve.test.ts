@@ -380,9 +380,9 @@ describe("serve: argument and startup errors", () => {
     ).toBe("E_FILE_NOT_FOUND");
   });
 
-  it("serve <file.html> (task X1) is not implemented yet", async () => {
+  it("serve <file.html> of a missing file is E_FILE_NOT_FOUND (X1; see serve-file.test.ts)", async () => {
     const r = await once(["serve", "page.html", "--json"]);
-    expect(r.code).toBe(3);
+    expect(r.code).toBe(2);
   });
 
   it("--help prints usage", async () => {

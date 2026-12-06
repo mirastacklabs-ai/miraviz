@@ -1,0 +1,9 @@
+{"_time": "2023-11-14T22:13:20Z", "_stream_id": "0000", "_stream": "{app=\"checkout\",namespace=\"prod\"}", "_msg": "order placed", "level": "info"}
+{"_time": "2023-11-14T22:13:40Z", "_stream_id": "0000", "_stream": "{app=\"checkout\",namespace=\"prod\"}", "_msg": "order placed", "level": "info"}
+{"_time": "2023-11-14T22:14:00Z", "_stream_id": "0000", "_stream": "{app=\"checkout\",namespace=\"prod\"}", "_msg": "cart loaded", "level": "info"}
+{"_time": "2023-11-14T22:14:20Z", "_stream_id": "0000", "_stream": "{app=\"checkout\",namespace=\"prod\"}", "_msg": "order placed", "level": "info"}
+{"_time": "2023-11-14T22:14:40Z", "_stream_id": "0000", "_stream": "{app=\"checkout\",namespace=\"prod\"}", "_msg": "slow upstream response", "level": "warn"}
+{"_time": "2023-11-14T22:15:00Z", "_stream_id": "0000", "_stream": "{app=\"checkout\",namespace=\"prod\"}", "_msg": "retrying payment", "level": "warn"}
+{"_time": "2023-11-14T22:15:20Z", "_stream_id": "0000", "_stream": "{app=\"checkout\",namespace=\"prod\"}", "_msg": "payment timeout", "level": "error"}
+{"_time": "2023-11-14T22:15:40Z", "_stream_id": "0000", "_stream": "{app=\"checkout\",namespace=\"prod\"}", "_msg": "payment timeout", "level": "error"}
+{"_time": "2023-11-14T22:16:00Z", "_stream_id": "0000", "_stream": "{app=\"checkout\",namespace=\"prod\"}", "_msg": "upstream timeout", "level": "error"}
