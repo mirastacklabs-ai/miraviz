@@ -235,7 +235,7 @@ describe("profile errors (failure envelope under --json, stderr lines otherwise)
     expect(failure(r.out).code).toBe("E_PARSE");
   });
 
-  it("E_PARSE for a directory-less snapshot-looking file (snapshot adapter pending, P8)", async () => {
+  it("a snapshot-looking file fails until the P8 miraviz-snapshot adapter lands (CLI snapshot test pending)", async () => {
     put("s.json", { miravizSnapshot: 2 });
     const r = await exec(["profile", "s.json", "--json"]);
     expect(r.code).not.toBe(0);
