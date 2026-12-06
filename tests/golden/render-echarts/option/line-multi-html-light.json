@@ -7,8 +7,8 @@
   "fontFamily": "Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif"
  },
  "grid": {
-  "left": 8,
-  "right": 16,
+  "left": 57,
+  "right": 63,
   "top": 36,
   "bottom": 8,
   "containLabel": true
@@ -29,8 +29,10 @@
    "color": "#59636e",
    "fontFamily": "Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif",
    "fontSize": 11,
-   "formatter": "$mv:time:s"
+   "formatter": "$mv:time:s",
+   "hideOverlap": true
   },
+  "splitNumber": 2.727273,
   "splitLine": {
    "show": false
   }
