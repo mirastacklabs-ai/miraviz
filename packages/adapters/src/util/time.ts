@@ -5,6 +5,8 @@ const ISO =
   /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:[.,](\d{1,9}))?)?)?\s*(Z|[+-]\d{2}(?::?\d{2})?)?$/i;
 
 /** Epoch magnitude rule (contracts §5.1.2): < 1e11 seconds, < 1e14 ms, < 1e17 µs, else ns. → integer ms. */
+// Rounding: seconds are rounded to the nearest ms (fractional seconds are a decimal approximation, e.g. 1.0005 s);
+// µs and ns are floored, so a sub-millisecond remainder never moves a point into the next millisecond.
 export function epochToMs(n: number): number {
   const a = Math.abs(n);
   if (a < 1e11) return Math.round(n * 1000);

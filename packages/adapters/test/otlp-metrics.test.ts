@@ -219,3 +219,151 @@ describe("otlp-metrics", () => {
     expect(d(`[{"resourceMetrics":1}]`)).toBe(false);
   });
 });
+
+describe("otlp-metrics review fixes", () => {
+  const gauge = (v: Record<string, unknown>): unknown => ({
+    name: "m",
+    gauge: { dataPoints: [{ timeUnixNano: T0, ...v }] },
+  });
+
+  it.each(["NaN", "Infinity", "-Infinity", ""])("proto3 JSON value %j -> null point", async (x) => {
+    const d = await parse(wrap([gauge({ asDouble: x })]));
+    expect(d.series[0]?.points).toEqual([[1700000000000, null]]);
+  });
+
+  it("junk value stays E_PARSE (also hex)", async () => {
+    for (const x of ["abc", "0x10", "1e"]) {
+      const e = await rejects(
+        parseStream("otlp-metrics", stream(wrap([gauge({ asDouble: x })])), opts()),
+      );
+      expect(e.code).toBe("E_PARSE");
+    }
+  });
+
+  it("non-finite histogram bound -> le +Inf / -Inf; NaN bound is E_PARSE", async () => {
+    const h = (bounds: unknown[]): unknown => ({
+      name: "h",
+      histogram: {
+        dataPoints: [
+          {
+            timeUnixNano: T0,
+            bucketCounts: bounds.map(() => "1").concat("1"),
+            explicitBounds: bounds,
+          },
+        ],
+      },
+    });
+    const d = await parse(wrap([h(["-Infinity", 1, "Infinity"])]));
+    expect(d.series.map((s) => s.labels["le"]).sort()).toEqual(["+Inf", "-Inf", "1"].sort());
+    const e = await rejects(parseStream("otlp-metrics", stream(wrap([h(["NaN"])])), opts()));
+    expect(e.code).toBe("E_PARSE");
+  });
+
+  it("non-finite quantile is E_PARSE", async () => {
+    const s = (q: unknown): string =>
+      wrap([
+        {
+          name: "s",
+          summary: {
+            dataPoints: [{ timeUnixNano: T0, quantileValues: [{ quantile: q, value: 1 }] }],
+          },
+        },
+      ]);
+    expect((await parse(s(0.5))).series[0]?.labels["quantile"]).toBe("0.5");
+    for (const q of ["NaN", "Infinity"]) {
+      expect((await rejects(parseStream("otlp-metrics", stream(s(q)), opts()))).code).toBe(
+        "E_PARSE",
+      );
+    }
+  });
+
+  it("D-19: unsupported kinds are skipped; only-unsupported file is E_PARSE naming the kind", async () => {
+    const eh = { name: "e", exponentialHistogram: { dataPoints: [] } };
+    const mixed = await parse(wrap([eh, gauge({ asInt: "1" })]));
+    expect(mixed.series).toHaveLength(1);
+    const e = await rejects(parseStream("otlp-metrics", stream(wrap([eh])), opts()));
+    expect(e.code).toBe("E_PARSE");
+    expect(e.message).toBe("unsupported metric type exponentialHistogram");
+    const u = await rejects(
+      parseStream("otlp-metrics", stream(wrap([{ name: "x", unit: "1", fancy: {} }])), opts()),
+    );
+    expect(u.message).toBe("unsupported metric type fancy");
+  });
+
+  it("D-20: otel_scope_name / otel_scope_version labels; precedence point > scope > resource", async () => {
+    const text = JSON.stringify({
+      resourceMetrics: [
+        {
+          resource: {
+            attributes: [
+              { key: "k", value: { stringValue: "res" } },
+              { key: "r", value: { stringValue: "r" } },
+            ],
+          },
+          scopeMetrics: [
+            {
+              scope: {
+                name: "lib",
+                version: "2",
+                attributes: [
+                  { key: "k", value: { stringValue: "scope" } },
+                  { key: "p", value: { stringValue: "scope" } },
+                ],
+              },
+              metrics: [
+                {
+                  name: "m",
+                  gauge: {
+                    dataPoints: [
+                      {
+                        timeUnixNano: T0,
+                        asInt: "1",
+                        attributes: [{ key: "p", value: { stringValue: "point" } }],
+                      },
+                    ],
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    expect((await parse(text)).series[0]?.labels).toEqual({
+      __name__: "m",
+      k: "scope",
+      otel_scope_name: "lib",
+      otel_scope_version: "2",
+      p: "point",
+      r: "r",
+    });
+  });
+
+  it("kvlist attribute values are null-prototype safe (__proto__ key)", async () => {
+    const d = await parse(
+      wrap([
+        {
+          name: "m",
+          gauge: {
+            dataPoints: [
+              {
+                timeUnixNano: T0,
+                asInt: "1",
+                attributes: [
+                  {
+                    key: "o",
+                    value: {
+                      kvlistValue: { values: [{ key: "__proto__", value: { stringValue: "x" } }] },
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      ]),
+    );
+    expect(d.series[0]?.labels["o"]).toBe('{"__proto__":"x"}');
+    expect(({} as Record<string, unknown>)["x"]).toBeUndefined();
+  });
+});

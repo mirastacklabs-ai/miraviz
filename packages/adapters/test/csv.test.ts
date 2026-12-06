@@ -151,3 +151,23 @@ describe("csv adapter", () => {
     expect(d("")).toBe(false);
   });
 });
+
+describe("csv chunk-split invariance", () => {
+  it("every single split point (and 1-byte chunks) gives identical output", async () => {
+    const text =
+      "\uFEFFtimestamp,host,msg,value\r\n" +
+      '1700000000,"a,b","say ""hi""\nnext",1\r\n' +
+      '1700000015,c,"x\r\ny",2\n' +
+      "1700000030,d,é€😀,3\r";
+    const bytes = new TextEncoder().encode(text);
+    const whole = JSON.stringify(await parseStream("csv", stream(bytes, bytes.length), opts()));
+    for (let i = 1; i < bytes.length; i++) {
+      const parts = (async function* () {
+        yield bytes.subarray(0, i);
+        yield bytes.subarray(i);
+      })();
+      expect(JSON.stringify(await parseStream("csv", parts, opts()))).toBe(whole);
+    }
+    expect(JSON.stringify(await parseStream("csv", stream(bytes, 1), opts()))).toBe(whole);
+  });
+});

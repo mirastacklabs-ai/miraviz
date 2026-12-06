@@ -22,11 +22,11 @@ function anyToJson(v: unknown): unknown {
   if (isObject(arr) && Array.isArray(arr["values"])) return arr["values"].map(anyToJson);
   const kv = v["kvlistValue"];
   if (isObject(kv) && Array.isArray(kv["values"])) {
-    const out: Record<string, unknown> = {};
+    const out: Array<[string, unknown]> = [];
     for (const e of kv["values"]) {
-      if (isObject(e) && typeof e["key"] === "string") out[e["key"]] = anyToJson(e["value"]);
+      if (isObject(e) && typeof e["key"] === "string") out.push([e["key"], anyToJson(e["value"])]);
     }
-    return out;
+    return nullProtoRecord(out);
   }
   return null;
 }
@@ -48,12 +48,33 @@ function attrs(list: unknown, into: Map<string, string>): void {
   }
 }
 
+const NUMERIC = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
+
+/** Data-point value: number, numeric string, or the proto3 JSON strings "NaN" / "Infinity" / "-Infinity" and ""
+ *  (all → null, contracts §5.1.2). Anything else is E_PARSE. */
 function numberOf(v: unknown, what: string): number | null {
   if (v === undefined || v === null) return null;
-  const n = typeof v === "number" ? v : typeof v === "string" ? Number(v) : NaN;
-  if (Number.isNaN(n)) throw bad(`${what} is not a number`);
-  return Number.isFinite(n) ? n : null;
+  if (typeof v === "number") return Number.isFinite(v) ? v : null;
+  if (typeof v === "string") {
+    if (v === "" || v === "NaN" || v === "Infinity" || v === "-Infinity") return null;
+    if (NUMERIC.test(v)) {
+      const n = Number(v);
+      return Number.isFinite(n) ? n : null;
+    }
+  }
+  throw bad(`${what} is not a number`);
 }
+
+/** Histogram bound → `le` label text; non-finite bounds are "+Inf" / "-Inf". */
+function boundLabel(v: unknown, what: string): string {
+  if (v === "Infinity") return "+Inf";
+  if (v === "-Infinity") return "-Inf";
+  const n = numberOf(v, what);
+  if (n === null) throw bad(`${what} is not a number`); // NaN, empty, missing
+  return String(n);
+}
+
+const NON_KIND_KEYS = new Set(["name", "description", "unit", "metadata"]);
 
 export const otlpMetrics: Adapter = {
   format: "otlp-metrics",
@@ -70,6 +91,8 @@ export const otlpMetrics: Adapter = {
     const collector = new MetricCollector(opts.limits);
     const types = new Set<MetricType>();
     const units = new Set<string>();
+    let supported = 0;
+    let unsupported: string | null = null;
 
     const emitMetric = (
       m: Record<string, unknown>,
@@ -83,7 +106,12 @@ export const otlpMetrics: Adapter = {
           break;
         }
       }
-      if (kind === null) return; // exponentialHistogram and unknown types are not part of v1
+      if (kind === null) {
+        // D-19: exponentialHistogram and unknown kinds are skipped; reported only if nothing else parses.
+        unsupported ??= Object.keys(m).find((k) => !NON_KIND_KEYS.has(k)) ?? "unknown";
+        return;
+      }
+      supported++;
       const body = m[kind] as Record<string, unknown>;
       const points = body["dataPoints"];
       if (points === undefined) return;
@@ -125,8 +153,8 @@ export const otlpMetrics: Adapter = {
           let cum = 0;
           for (let i = 0; i < counts.length; i++) {
             cum += numberOf(counts[i], `${name}: bucket count`) ?? 0;
-            const bound = i < bounds.length ? numberOf(bounds[i], `${name}: bound`) : null;
-            put(`${name}_bucket`, [["le", i < bounds.length ? String(bound) : "+Inf"]], cum);
+            const le = i < bounds.length ? boundLabel(bounds[i], `${name}: bound`) : "+Inf";
+            put(`${name}_bucket`, [["le", le]], cum);
           }
         } else {
           const qs = dp["quantileValues"] ?? [];
@@ -134,6 +162,7 @@ export const otlpMetrics: Adapter = {
           for (const q of qs) {
             if (!isObject(q)) throw bad(`${name}: quantile entry must be an object`);
             const qn = numberOf(q["quantile"], `${name}: quantile`);
+            if (qn === null) throw bad(`${name}: quantile is not a finite number`);
             put(name, [["quantile", String(qn)]], numberOf(q["value"], `${name}: quantile value`));
           }
         }
@@ -179,6 +208,9 @@ export const otlpMetrics: Adapter = {
         }
       }
     }
+
+    if (supported === 0 && unsupported !== null)
+      throw bad(`unsupported metric type ${unsupported}`);
 
     const hints: { otlpType?: MetricType; otlpUnit?: string } = {};
     if (types.size === 1) hints.otlpType = [...types][0] as MetricType;

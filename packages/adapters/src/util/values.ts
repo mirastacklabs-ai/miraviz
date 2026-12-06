@@ -1,6 +1,8 @@
 import { MiravizError, nullProtoRecord } from "@miraviz/core";
 import type { Labels } from "@miraviz/core";
 
+/** Strict decimal grammar: no hex/octal/binary prefixes, no separators. */
+const NUMERIC = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
 const NONFINITE = /^[+-]?(inf|infinity|nan)$/i;
 
 /** Sample value → number, or null for NaN, ±Inf, null and empty text (contracts §2). Throws E_PARSE on
@@ -11,8 +13,10 @@ export function sampleValue(v: unknown, what = "value"): number | null {
   if (typeof v === "string") {
     const t = v.trim();
     if (t === "" || NONFINITE.test(t)) return null;
-    const n = Number(t);
-    if (!Number.isNaN(n)) return Number.isFinite(n) ? n : null;
+    if (NUMERIC.test(t)) {
+      const n = Number(t);
+      return Number.isFinite(n) ? n : null;
+    }
   }
   throw new MiravizError("E_PARSE", `${what} is not a number`);
 }

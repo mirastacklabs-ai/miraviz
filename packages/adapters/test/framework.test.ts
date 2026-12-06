@@ -1,12 +1,22 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  readFileSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
-import { FILE_LIMITS, MAX_FILE_BYTES } from "@miraviz/core";
+import { FILE_LIMITS, MAX_FILE_BYTES, MiravizError } from "@miraviz/core";
+import { rewrite } from "../src/parse.js";
 import { ADAPTERS, detectFormat, parseFile, parseStream } from "../src/index.js";
 import { countBytes } from "../src/util/bytes.js";
 import { sniffJson } from "../src/util/sniff.js";
+import { sampleValue } from "../src/util/values.js";
 import { head, opts, rejects, stream } from "./util.js";
 
 const fixtures = fileURLToPath(new URL("./fixtures/", import.meta.url));
@@ -162,5 +172,106 @@ describe("parseFile", () => {
     const e = await rejects(parseFile("bad.csv", fileOpts(tmp)));
     expect(e.code).toBe("E_PARSE");
     expect(e.message).toContain('"bad.csv" is not valid csv');
+  });
+
+  it("accepts a file whose name starts with '..' inside cwd", async () => {
+    mkdirSync(join(tmp, "..data"), { recursive: true });
+    writeFileSync(join(tmp, "..data", "x.csv"), "timestamp,value\n1,2\n");
+    const r = await parseFile("..data/x.csv", fileOpts(tmp));
+    expect(r.provenance).toMatchObject({ file: "..data/x.csv" });
+  });
+
+  it("NUL byte in the path is E_PATH", async () => {
+    expect((await rejects(parseFile("a\0b.csv", fileOpts(tmp)))).code).toBe("E_PATH");
+  });
+
+  it("ENOTDIR and missing files are E_FILE_NOT_FOUND with the relative path, never the absolute one", async () => {
+    writeFileSync(join(tmp, "plain.csv"), "timestamp,value\n1,2\n");
+    const e = await rejects(parseFile("plain.csv/x", fileOpts(tmp)));
+    expect(e.code).toBe("E_FILE_NOT_FOUND");
+    expect(e.message).toBe('file "plain.csv/x" not found');
+    const o = await rejects(parseFile(join(tmp, "nope.csv"), fileOpts(tmp)));
+    expect(o.message).toBe('file "nope.csv" not found');
+    expect(o.message).not.toContain(tmp);
+  });
+
+  it.skipIf(process.getuid?.() === 0)(
+    "an unreadable file is E_FILE_NOT_FOUND (unreadable)",
+    async () => {
+      writeFileSync(join(tmp, "locked.csv"), "timestamp,value\n1,2\n");
+      chmodSync(join(tmp, "locked.csv"), 0o000);
+      const e = await rejects(parseFile("locked.csv", fileOpts(tmp)));
+      expect(e.code).toBe("E_FILE_NOT_FOUND");
+      expect(e.message).toContain("unreadable");
+      expect(e.message).not.toContain(tmp);
+    },
+  );
+
+  it("E_FILE_TOO_LARGE rewrite: 'exceeds the limit of' with a formatted max, all diagnostics kept", () => {
+    const src = new MiravizError([
+      ...new MiravizError("E_FILE_TOO_LARGE", "input exceeds the limit of 5 bytes").diagnostics,
+      ...new MiravizError("E_PARSE", "second").diagnostics,
+    ]);
+    const out = rewrite(src, "a/b.csv", "csv", 5 * 1048576) as MiravizError;
+    expect(out.diagnostics.map((d) => d.code)).toEqual(["E_FILE_TOO_LARGE", "E_PARSE"]);
+    expect(out.diagnostics[0]?.message).toBe('"a/b.csv" exceeds the limit of 5 MiB');
+    expect(out.diagnostics[1]?.message).toBe('"a/b.csv" is not valid csv: second');
+  });
+});
+
+describe("sampleValue strict grammar", () => {
+  it.each(["0x10", "0b1", "0o7", "1_0", "1e", "--1"])("rejects %s", (x) => {
+    expect(() => sampleValue(x)).toThrow();
+  });
+  it("accepts decimals, exponents and NaN/Inf literals", () => {
+    expect(sampleValue("1.5e3")).toBe(1500);
+    expect(sampleValue(".5")).toBe(0.5);
+    expect(sampleValue("+7.")).toBe(7);
+    expect(sampleValue("NaN")).toBeNull();
+    expect(sampleValue("-Inf")).toBeNull();
+    expect(sampleValue("+Infinity")).toBeNull();
+  });
+});
+
+function mulberry32(seed: number): () => number {
+  let a = seed;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+describe("detectFormat never hangs or throws on malformed input", () => {
+  const enc = new TextEncoder();
+  const run = (bytes: Uint8Array): void => {
+    const t0 = Date.now();
+    expect(() => detectFormat({ name: "x.json", head: bytes })).not.toThrow();
+    expect(Date.now() - t0).toBeLessThan(2000);
+  };
+  it.each(["[}", `{"a":]`, "[1:2", "{{{{", "[1,2}", `{"a":[}`, "]", "}", "[[[}"])("%s", (text) => {
+    run(enc.encode(text));
+    expect(sniffJson(text).complete).toBe(false);
+  });
+  it("deep nesting (10k [)", () => run(enc.encode("[".repeat(10000))));
+  it("64 KiB of seeded random bytes, several seeds", () => {
+    for (let seed = 1; seed <= 5; seed++) {
+      const r = mulberry32(seed);
+      const b = new Uint8Array(65536);
+      for (let i = 0; i < b.length; i++) b[i] = Math.floor(r() * 256);
+      run(b);
+      // JSON-ish random: structural characters only
+      const chars = '{}[]",:0a \n';
+      run(
+        enc.encode(
+          Array.from({ length: 65536 }, () => chars[Math.floor(r() * chars.length)]).join(""),
+        ),
+      );
+    }
+  });
+  it("every prefix of a valid prometheus-matrix document", () => {
+    const doc = readFileSync(join(fixtures, "prom-matrix.json"));
+    for (let n = 0; n <= doc.length; n++) run(doc.subarray(0, n));
   });
 });

@@ -69,6 +69,7 @@ export function sniffJson(text: string): Sniff {
       i++;
       continue;
     }
+    if (ch === "}" || ch === "]") return result(false); // mismatched closer: malformed
     let path: string[] | null = null;
     if (f.obj) {
       if (ch !== '"') return result(false);
@@ -102,7 +103,7 @@ export function sniffJson(text: string): Sniff {
         if (c === 44 || c === 125 || c === 93 || isWs(c)) break;
         j++;
       }
-      if (j >= n) return result(false);
+      if (j >= n || j === i) return result(false); // cut off, or no byte consumed (guarantees progress)
       i = j;
       record(null);
     }
