@@ -177,6 +177,7 @@ describe("pprof adapter", () => {
       }
     });
     it("a stack with more than 100k locations is cut and flagged (maxStackDepth), not E_PARSE", async () => {
+      // Location 1 is "main" (root side); the extra leaf-most entries are dropped, the root-most kept.
       const locs = Array.from({ length: 100_001 }, () => 1n);
       const s = { locs, values: [1n, 1n], packed: true };
       const r = await parse(cpuPprof({ samples: [s] }));
@@ -187,6 +188,12 @@ describe("pprof adapter", () => {
       expect((r.dataset as { samples: Array<{ stack: string[] }> }).samples[0]?.stack).toHaveLength(
         100_000,
       );
+      // The leaf-most location is dropped, never the root: a leaf "helper" (location 3) over 100 000 x "main".
+      const leafy = { locs: [3n, ...locs.slice(1)], values: [1n, 1n], packed: true };
+      const r3 = await parse(cpuPprof({ samples: [leafy] }));
+      const st = (r3.dataset as { samples: Array<{ stack: string[] }> }).samples[0]?.stack ?? [];
+      expect(st).toHaveLength(100_000);
+      expect(new Set(st)).toEqual(new Set(["main"]));
       const ok = { locs: locs.slice(1), values: [1n, 1n], packed: true };
       const r2 = await parse(cpuPprof({ samples: [ok] }));
       expect(r2.dataset.truncation).toEqual({ truncated: false, hits: [] });

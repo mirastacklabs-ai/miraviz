@@ -1,6 +1,13 @@
 import { MiravizError, streamJsonArray } from "@miraviz/core";
 import type { Adapter, JsonValue, ProfileSample } from "@miraviz/core";
-import { MAX_STACK_DEPTH, NO_TRUNCATION, addSafe, headText, scaled } from "./profile-common.js";
+import {
+  MAX_STACK_DEPTH,
+  NO_TRUNCATION,
+  STACK_DEPTH_TRUNCATION,
+  addSafe,
+  headText,
+  scaled,
+} from "./profile-common.js";
 
 function bad(detail: string): MiravizError {
   return new MiravizError("E_PARSE", `invalid cpuprofile: ${detail}`);
@@ -70,6 +77,7 @@ export const cpuprofileAdapter: Adapter = {
 
     // Walks up from the node until a cached ancestor stack (or the root); builds the stack from it.
     const stacks = new Map<number, string[]>();
+    let cut = false;
     const stackOf = (id: number): string[] => {
       const cached = stacks.get(id);
       if (cached) return cached;
@@ -86,15 +94,13 @@ export const cpuprofileAdapter: Adapter = {
         if (seen.has(cur)) throw bad(`node ${cur} is its own ancestor`);
         seen.add(cur);
         chain.push(cur);
-        if (chain.length + base.length > MAX_STACK_DEPTH) {
-          throw bad(`stack deeper than ${MAX_STACK_DEPTH} frames`);
-        }
-      }
-      if (chain.length + base.length > MAX_STACK_DEPTH) {
-        throw bad(`stack deeper than ${MAX_STACK_DEPTH} frames`);
       }
       const out = base.slice();
       for (let k = chain.length - 1; k >= 0; k--) out.push(names.get(chain[k] as number) as string);
+      if (out.length > MAX_STACK_DEPTH) {
+        out.length = MAX_STACK_DEPTH; // keep the root-most frames, drop the leaf-most, flag
+        cut = true;
+      }
       stacks.set(id, out);
       return out;
     };
@@ -121,7 +127,7 @@ export const cpuprofileAdapter: Adapter = {
         kind: "profile",
         samples: [...byNode.values()],
         unit: "cpu-ns",
-        truncation: NO_TRUNCATION,
+        truncation: cut ? STACK_DEPTH_TRUNCATION : NO_TRUNCATION,
       },
     };
   },

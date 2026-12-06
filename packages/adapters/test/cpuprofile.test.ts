@@ -58,7 +58,7 @@ describe("cpuprofile adapter", () => {
     const r = await parse(prof({ samples: [3, 4], timeDeltas: [0, -5] }));
     expect((r.dataset as { samples: unknown[] }).samples).toEqual([]);
   });
-  it("E_PARSE (quickly) on a 200k-node linear chain, and on a cycle", async () => {
+  it("cuts (quickly) a 200k-node linear chain to its root-most 100k frames and flags it; a cycle is E_PARSE", async () => {
     const n = 200_000;
     const chain = Array.from({ length: n }, (_, i) => ({
       id: i + 1,
@@ -66,9 +66,15 @@ describe("cpuprofile adapter", () => {
       ...(i > 0 ? { parent: i } : {}),
     }));
     const t0 = Date.now();
-    expect(await code(parse(prof({ nodes: chain, samples: [n], timeDeltas: [5] })))).toBe(
-      "E_PARSE",
-    );
+    const r = await parse(prof({ nodes: chain, samples: [n], timeDeltas: [5] }));
+    const st = (r.dataset as { samples: Array<{ stack: string[] }> }).samples[0]?.stack ?? [];
+    expect(st).toHaveLength(100_000);
+    expect(st[0]).toBe("f0");
+    expect(st[99_999]).toBe("f99999");
+    expect(r.dataset.truncation).toEqual({
+      truncated: true,
+      hits: [{ limit: "maxStackDepth", max: 100_000 }],
+    });
     expect(Date.now() - t0).toBeLessThan(20_000);
     const cyc = [
       { id: 1, callFrame: { functionName: "a" }, parent: 2 },

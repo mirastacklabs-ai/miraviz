@@ -30,23 +30,19 @@ function bad(detail: string): MiravizError {
 const isGzip = (b: Uint8Array): boolean => b.byteLength >= 2 && b[0] === 0x1f && b[1] === 0x8b;
 
 /** Repeated varint field: either one unpacked varint or a packed length-delimited run. More than `max`
- *  elements is E_PARSE, or with `cut` the surplus is dropped and `cut.hit` is set (truncate and flag, plan §5.3). */
+ *  elements is E_PARSE. */
 function pushVarints(
   out: bigint[],
   f: { wireType: number; value: bigint | Uint8Array },
   max: number,
   what: string,
-  cut?: { hit: boolean },
 ): void {
-  // Returns false when the element must be dropped.
-  const room = (): boolean => {
-    if (out.length < max) return true;
-    if (cut === undefined) throw bad(`sample has more than ${max} ${what}`);
-    cut.hit = true;
-    return false;
+  const room = (): void => {
+    if (out.length >= max) throw bad(`sample has more than ${max} ${what}`);
   };
   if (typeof f.value === "bigint") {
-    if (room()) out.push(f.value);
+    room();
+    out.push(f.value);
     return;
   }
   const b = f.value;
@@ -59,7 +55,8 @@ function pushVarints(
       shift += 7n;
       if (shift > 63n) throw bad("varint longer than 10 bytes");
     } else {
-      if (room()) out.push(v);
+      room();
+      out.push(v);
       v = 0n;
       shift = 0n;
     }
@@ -169,7 +166,8 @@ function decode(buf: Uint8Array): {
     const vals: bigint[] = [];
     const sr = protoReader(msg);
     for (let g = sr.next(); g !== null; g = sr.next()) {
-      if (g.field === 1) pushVarints(locIds, g, MAX_STACK_DEPTH, "locations", cut);
+      // The location list is held whole (it is bounded by maxBytes) and cut below, keeping the root-most frames.
+      if (g.field === 1) pushVarints(locIds, g, Number.MAX_SAFE_INTEGER, "locations");
       else if (g.field === 2) pushVarints(vals, g, sampleTypes.length, "values (sample types)");
     }
     // The pprof spec allows a short value list: missing values are 0.
@@ -177,7 +175,8 @@ function decode(buf: Uint8Array): {
     if (raw <= 0n || locIds.length === 0) continue;
     if (raw > BigInt(Number.MAX_SAFE_INTEGER)) throw bad("sample value is too large");
     const stack: string[] = [];
-    // location_id[0] is the leaf, so walk from the end.
+    // location_id[0] is the leaf, so walk from the end (root first). More than MAX_STACK_DEPTH locations: the
+    // leaf-most ones are dropped (the loop below stops once the cap is reached).
     for (let i = locIds.length - 1; i >= 0; i--) {
       for (const fr of framesOf(locIds[i] as bigint)) stack.push(fr);
       if (stack.length > MAX_STACK_DEPTH) break; // the root-most MAX_STACK_DEPTH frames are kept
