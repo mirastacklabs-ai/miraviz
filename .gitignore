@@ -2,6 +2,12 @@ node_modules
 dist
 plugin/bin/miraviz.mjs
 .env.local
+.env*
+!.env.example
 .miraviz/
 coverage
 .claude/worktrees/
+.claude/settings.local.json
+.DS_Store
+*.tsbuildinfo
+*.log

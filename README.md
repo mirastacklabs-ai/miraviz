@@ -6,6 +6,8 @@ Claude drives the workflow but never reads raw data or writes chart code; the CL
 Output is deterministic: the same spec, data and version give byte-identical files.
 See [docs/plan.md](docs/plan.md) for the spec.
 
+Installing the plugin from git is not usable until the first release commit, which includes the built `plugin/bin/miraviz.mjs`.
+
 ## Development
 
 Nothing is installed on the host; everything runs in a `node:22-bookworm` container via `scripts/dev.sh`.
