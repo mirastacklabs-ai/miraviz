@@ -1,0 +1,20 @@
+{
+  "version": "1",
+  "title": "10% gaps",
+  "ask": "fixture",
+  "data": {
+    "g": {
+      "file": "data/gaps10.json"
+    }
+  },
+  "panels": [
+    {
+      "id": "p",
+      "title": "p",
+      "intent": "trend",
+      "data": "g",
+      "chart": "line",
+      "rationale": "fixture"
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "version": "1",
+  "title": "stacked gauge",
+  "ask": "fixture",
+  "data": {
+    "g": {
+      "file": "data/gauge.json"
+    }
+  },
+  "panels": [
+    {
+      "id": "p",
+      "title": "p",
+      "intent": "composition",
+      "data": "g",
+      "chart": "area-stacked",
+      "rationale": "fixture"
+    }
+  ]
+}
