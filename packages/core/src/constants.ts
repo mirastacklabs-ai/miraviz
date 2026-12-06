@@ -32,6 +32,8 @@ export const SUMMARY_MAX_BYTES = 4096 as const;
 /** D-11. */
 export const SNAPSHOT_LOG_TABLE_MAX_ROWS = 10000 as const;
 export const SNAPSHOT_LOG_MESSAGE_MAX = 500 as const;
+/** D-75: budget for the log table's page-escaped JSON in a snapshot (keeps the M6 page under 3 MB). */
+export const SNAPSHOT_LOG_TABLE_MAX_PAGE_BYTES = 2621440 as const;
 /** 16 MiB of canonical TableData JSON per live response. */
 export const LIVE_LOG_TABLE_MAX_BYTES = 16777216 as const;
 

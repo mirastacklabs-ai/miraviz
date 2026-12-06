@@ -109,7 +109,7 @@ export type RenderTableSvgFn = (
 ) => SvgNode;
 export type LogTableDataFn = (
   d: LogData,
-  caps: { maxRows?: number; maxBytes?: number; messageMax: number },
+  caps?: { maxRows?: number; maxBytes?: number; maxPageBytes?: number; messageMax?: number },
 ) => TableData;
 
 // ---------- @miraviz/raster ----------
