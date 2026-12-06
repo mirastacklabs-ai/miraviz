@@ -191,6 +191,12 @@ describe("sanitizeText (§11)", () => {
   it("removes bidi overrides and isolates", () => {
     expect(sanitizeText("a‮b‪c⁦d⁩e", 100)).toBe("abcde");
   });
+  it("removes zero-width and directional marks and Unicode tag characters", () => {
+    expect(sanitizeText("a\u200bb\u200fc\u2060d\u061ce\u200ef", 100)).toBe("abcdef");
+    const tag = String.fromCodePoint(0xe0001, 0xe0041, 0xe007f);
+    expect(sanitizeText(`x${tag}y`, 100)).toBe("xy");
+    expect(sanitizeText("😀ok", 100)).toBe("😀ok");
+  });
   it("collapses whitespace runs and trims", () => {
     expect(sanitizeText("  a \t\n b\r\n\n c  ", 100)).toBe("a b c");
   });

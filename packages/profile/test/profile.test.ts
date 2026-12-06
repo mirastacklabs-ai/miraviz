@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canonicalJson, type ProfileData, type SummarySource } from "@miraviz/core";
+import { MiravizError, canonicalJson, type ProfileData, type SummarySource } from "@miraviz/core";
 import { summarize } from "../src/index.js";
 
 const NONE = { truncated: false, hits: [] };
@@ -135,5 +135,61 @@ describe("profile summary", () => {
       time: null,
     } as SummarySource);
     expect(s.source).toMatchObject({ format: "miraviz-snapshot", source: "pyro", time: null });
+  });
+
+  it("non-finite sums fail with a fixed E_INTERNAL", () => {
+    const over = prof([
+      [["a"], 1e308],
+      [["a"], 1e308],
+    ]);
+    expect(() => summarize(over, SRC)).toThrowError(MiravizError);
+    expect(() => summarize(over, SRC)).toThrowError("profile values are not finite");
+    expect(() => summarize(prof([[["a"], Number.NaN]]), SRC)).toThrowError(
+      "profile values are not finite",
+    );
+  });
+
+  it("empty-stack samples count in sampleCount and total; selfPct 0 when total <= 0", () => {
+    const s = sum(
+      prof([
+        [[], 50],
+        [["a"], 50],
+      ]),
+    );
+    expect(s.profile).toMatchObject({ sampleCount: 2, total: 100, maxDepth: 1 });
+    expect(s.profile.topSelf).toEqual([{ frame: "a", self: 50, selfPct: 50 }]);
+    const z = sum(prof([[["a"], 0]]));
+    expect(z.profile.topSelf[0]?.selfPct).toBe(0);
+  });
+
+  it("never lists duplicate frame strings after the frame cut", () => {
+    const prefix = "p".repeat(200);
+    const d = prof(Array.from({ length: 40 }, (_, i) => [["m", `${prefix}${i}`], 100 - i]));
+    const src: SummarySource = { file: "f".repeat(200), format: "pprof" };
+    // Force the ladder to the smallest caps with a huge source/hints load.
+    const s = summarize(d, src);
+    if (s.kind !== "profile") throw new Error("kind");
+    const names = s.profile.topSelf.map((t) => t.frame);
+    expect(new Set(names).size).toBe(names.length);
+    const tiny = summarize(
+      prof(Array.from({ length: 40 }, (_, i) => [["m", `${prefix}${i}`], 100 - i])),
+      { file: '\u4e2d"\\'.repeat(100), format: "pprof" },
+    );
+    if (tiny.kind !== "profile") throw new Error("kind");
+    const n2 = tiny.profile.topSelf.map((t) => t.frame);
+    expect(new Set(n2).size).toBe(n2.length);
+  });
+
+  it("hints are sorted", () => {
+    const s = sum(
+      prof([[["a"], 1]], "count", {
+        truncated: true,
+        hits: [
+          { limit: "maxSeries", max: 2 },
+          { limit: "maxLogLines", max: 9 },
+        ],
+      }),
+    );
+    expect(s.hints).toEqual(["truncated at maxLogLines=9", "truncated at maxSeries=2"]);
   });
 });
