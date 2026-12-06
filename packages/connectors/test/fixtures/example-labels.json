@@ -1,0 +1,20 @@
+{
+  "name": "example-labels (shape reference for connector fixtures; fake token only)",
+  "interactions": [
+    {
+      "request": {
+        "method": "GET",
+        "path": "/loki/api/v1/labels",
+        "query": { "limit": "5" },
+        "headers": { "accept": "application/json" }
+      },
+      "response": {
+        "status": 200,
+        "headers": { "content-type": "application/json" },
+        "bodyJson": { "status": "success", "data": ["app", "env"] },
+        "gzip": true,
+        "chunkSize": 16
+      }
+    }
+  ]
+}

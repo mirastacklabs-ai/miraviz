@@ -122,6 +122,7 @@ export declare function niceCeil(n: number): number;                            
 export declare function sanitizeText(s: string, max: number): string;                    // §11 "Untrusted text"
 export declare function escapeHtml(s: string): string;                                  // & < > " ' (browser-safe)
 export declare function nullProtoRecord<V>(entries: Iterable<[string, V]>): Record<string, V>;   // Object.create(null), keys inserted sorted
+export declare function compileFilterRegex(value: string): RegExp;                          // §3.7 filter regex, V8 linear engine (flag `l`, D-18); throws SyntaxError. Used by parseSpec and MT2
 
 /** Streaming JSON (MT1, LG1, TR1, PR1): emits each element of the array at `path` (e.g. ['data','result'])
  *  without holding the whole document; other top-level members are collected as small values (≤ 1 MiB each). */
@@ -610,7 +611,7 @@ export type Transform =
 | `histogram_quantile` | metric(histogram) → metric | Groups by `by` (default: all labels except `le`, `__name__`). Per timestamp: sorts buckets by numeric `le` (`+Inf` last) and interpolates linearly inside the bucket (Prometheus semantics: quantile in the `+Inf` bucket → upper bound of the highest finite bucket; no buckets → null). `type` → `gauge`; unit kept |
 | `percentile` | metric → metric | Groups series by `by` (default `[]`). With `step`: one point per epoch-aligned bucket (ts = bucket start) = q-quantile of all non-null raw values in it. Without `step`: one point at the last ts. Quantile = linear interpolation between closest ranks (type 7). `type` → `gauge` |
 | `topk`/`bottomk` | metric → metric | Score per series = max / avg / last non-null. Keeps k highest (lowest). Ties broken by the canonical label string |
-| `filter` | metric → metric, log → log | Metric: series labels. Log: entry labels plus pseudo-label `level` (normalized). `=~`/`!~` compile as `new RegExp('^(?:' + value + ')$')` with no flags (≤ 256 chars). A compile error, a backreference (`\1`…, `\k<…>`), a lookaround, or a nested quantifier (a quantified group containing a quantifier, e.g. `(a+)+`) → `E_SCHEMA`. Matched text is the label value cut to 1024 chars, which bounds the work on untrusted data. A missing label is treated as `""` |
+| `filter` | metric → metric, log → log | Metric: series labels. Log: entry labels plus pseudo-label `level` (normalized). `=~`/`!~` are compiled by `compileFilterRegex` (core) as `new RegExp('^(?:' + value + ')$', 'l')`, V8's linear-time engine (D-18), so no pattern can backtrack exponentially (≤ 256 chars). A pattern the linear engine refuses also → `E_SCHEMA`. A compile error, a backreference (`\1`…, `\k<…>`), a lookaround, or a nested quantifier (a quantified group containing a quantifier, e.g. `(a+)+`) → `E_SCHEMA`. Matched text is the label value cut to 1024 chars, which bounds the work on untrusted data. A missing label is treated as `""` |
 | `window` | metric, log, trace → same | Keeps points / entries / spans with `start ≤ t < end` (spans by `startNs`) |
 | `resample` | metric → metric | Epoch-aligned buckets of `step`; ts = bucket start; value = average of non-null values; empty bucket → no point |
 | `count_over_time` | log → metric | Counts entries per epoch-aligned bucket (`step` default `autoStep(range, 100)`); one series per distinct `by` values (default one series `{}`); `level` in `by` uses the normalized level. `type` `gauge`, `unit` `count` |
@@ -2162,8 +2163,9 @@ it was chosen; it is named below.
 - **Q33:** `PageConfig.header.rangeText` fixes the display format (§6).
 - **Q34:** Ajv 8 2020 build with `{ strict, allErrors, discriminator: true, unicode: false }` (§3.1).
 - **Q35:** calendar validity, Duration ≤ 3650 d, and a resolved-time range of 1970–2100 (§3.1, §11).
-- **Q36:** regex compiled with no flags; backreferences, lookarounds and nested quantifiers rejected; values matched
-  on their first 1024 chars (§3.7). Picked as the simplest bound that needs no regex engine change.
+- **Q36:** backreferences, lookarounds and nested quantifiers rejected; values matched on their first 1024 chars
+  (§3.7). Superseded in part by D-18: the regex is compiled with V8's linear-time engine (flag `l`), because the
+  syntax checks alone let patterns like `(a|a)+` through.
 - **Q37:** stats detection stays on an explicit `| stats` pipe; SK2 must write it (§5.2.1).
 - **Q38:** Jaeger `minDuration` `d`/`w` converted to hours (§5.2.1).
 - **Q39:** header deny-list extended with transport headers (§4).
@@ -2197,5 +2199,9 @@ it was chosen; it is named below.
   different directories (§7). `specName` for output files is unchanged.
 - **N11:** `CodeInfo.http` is `number | null` (null for `W_*`); `E_REQUEST` is 400 by default and the emitting server
   check picks 405 / 413 / 415 (§8).
+- **A4 review (D-18):** `filter` regexes compile via `compileFilterRegex` with V8's linear engine (§1.4, §3.7). A leading
+  UTF-8 BOM is ignored by `parseSpec`. The `$defs` key is the literal `query/<type>` (pointer `#/$defs/query~1<type>`,
+  §3.4/§3.5). pprof-http `seconds` is rejected unless `profile` is `cpu`. `E_SPEC_PARSE` location stays in the message
+  (§5.6, §8). `window.start < end` is the validator's `E_TIME` rule (§5.6).
 - **N12:** §3.6 series naming amended (D-17): a label missing on some series counts as a distinct value, so a single
   varying or color label that is absent on any series makes every series fall back to `labelKey`.
