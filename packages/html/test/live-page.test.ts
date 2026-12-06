@@ -292,7 +292,7 @@ describe("live page: states", () => {
     });
     await t.mounted;
     const badge = t.sections["a"]!.section.all("mv-truncated")[0]!;
-    expect(badge.textContent).toBe(`Truncated (${HOSTILE} 5)`);
+    expect(badge.textContent).toBe("Truncated");
     trunc = false;
     btn(t.controls, "Refresh").click();
     await flush();
@@ -425,5 +425,133 @@ describe("live page: save snapshot", () => {
     btn(t.controls, "Save snapshot").click();
     await flush();
     expect(t.controls.all("mv-status")[0]!.textContent).toBe(`F_AUTH: ${HOSTILE}`);
+  });
+});
+
+describe("live page: review fixes", () => {
+  it("Q02: token is read and removed from the URL before the config is parsed", () => {
+    const doc = new FakeDoc();
+    const w = fakeWin("?token=TOK");
+    expect(() =>
+      mountLive(doc, w.win, async () => ({ ok: true, json: async () => ({}) })),
+    ).toThrow();
+    expect(w.replaced).toEqual(["/"]);
+  });
+
+  it("Q03: a non-JSON error body becomes E_INTERNAL: HTTP <status>; F_NETWORK only when fetch rejects", async () => {
+    const t = harness({ handler: () => ({ ok: false, body: undefined }) });
+    // handler body undefined -> fake json() resolves undefined; use a throwing json via a dedicated harness below
+    await t.mounted;
+    const doc = new FakeDoc();
+    doc.json("miraviz-config", config([PANELS[0]!], "light", "live", { live: LIVE }));
+    const b = doc.panel("a");
+    await mountLive(doc, fakeWin("?token=t").win, async () => ({
+      ok: false,
+      status: 502,
+      json: async () => {
+        throw new SyntaxError("Unexpected token < in <html>");
+      },
+    }));
+    expect(b.body.children[0]!.textContent).toBe("E_INTERNAL: HTTP 502");
+    await mountLive(doc, fakeWin("?token=t").win, async () => {
+      throw new Error("down");
+    });
+    expect(b.body.children[0]!.textContent).toBe("F_NETWORK: down");
+  });
+
+  it("Q04: a tick hides a pending brush button and pauses while the tab is hidden", async () => {
+    vi.useFakeTimers();
+    const t = harness();
+    await t.mounted;
+    t.controls.all("mv-auto-refresh")[0]!.change("10");
+    t.calls.init[0]!.chart.emit("datazoom", {
+      batch: [{ startValue: 1700000000000, endValue: 1700003600000 }],
+    });
+    const q = t.controls.all("mv-query-range")[0]!;
+    expect(q.disabled).toBe(false);
+    (t.doc as unknown as { hidden: boolean }).hidden = true;
+    t.reqs.length = 0;
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(t.reqs).toEqual([]);
+    expect(q.disabled).toBe(false);
+    (t.doc as unknown as { hidden: boolean }).hidden = false;
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(t.reqs.length).toBe(2);
+    expect(q.disabled).toBe(true);
+  });
+
+  it("Q05: Capture again is disabled while its request is in flight", async () => {
+    const t = harness();
+    await t.mounted;
+    const c = t.sections["prof"]!.section.all("mv-capture")[0]!;
+    c.click();
+    expect(c.disabled).toBe(true);
+    await flush();
+    expect(c.disabled).toBe(false);
+  });
+
+  it("Q06: ISO from >= to is rejected client-side with a status", async () => {
+    const t = harness();
+    await t.mounted;
+    t.reqs.length = 0;
+    t.controls.all("mv-from")[0]!.value = "2026-01-02T00:00:00Z";
+    t.controls.all("mv-to")[0]!.value = "2026-01-01T00:00:00Z";
+    btn(t.controls, "Apply").click();
+    await flush();
+    expect(t.reqs).toEqual([]);
+    expect(t.controls.all("mv-status")[0]!.textContent).toMatch(/^E_REQUEST: .*before/);
+    expect(t.controls.all("mv-from")[0]!.placeholder).toContain("now-1h");
+  });
+
+  it("Q07: the preset matching initialRange is marked at mount", async () => {
+    const t = harness();
+    await t.mounted;
+    expect(btn(t.controls, "Last 1h").className).toBe("mv-preset mv-active");
+    expect(btn(t.controls, "Last 5m").className).toBe("mv-preset");
+  });
+
+  it("Q08: the dataZoom that targets the x axis is used", async () => {
+    const t = harness();
+    await t.mounted;
+    const chart = t.calls.init[0]!.chart;
+    chart.zoomOption = {
+      dataZoom: [
+        { yAxisIndex: [0], startValue: 5, endValue: 9 },
+        { xAxisIndex: [0], startValue: 1700000000000, endValue: 1700000060000 },
+      ],
+    };
+    chart.emit("datazoom", { start: 10, end: 20 });
+    t.reqs.length = 0;
+    t.controls.all("mv-query-range")[0]!.click();
+    await flush();
+    expect(t.reqs[0]!.body).toEqual({
+      from: "2023-11-14T22:13:20.000Z",
+      to: "2023-11-14T22:14:20.000Z",
+    });
+  });
+
+  it("Q10: E_TOKEN / E_HOST stops auto-refresh and says so", async () => {
+    vi.useFakeTimers();
+    let deny = false;
+    const t = harness({
+      handler: (r) => {
+        const id = idOf(r);
+        const p = PANELS.find((x) => x.id === id)!;
+        return deny
+          ? {
+              ok: false,
+              body: { error: { code: "E_TOKEN", message: "missing or invalid session token" } },
+            }
+          : { ok: true, body: { config: p, data: pageData([p]).panels[id] } };
+      },
+    });
+    await t.mounted;
+    const sel = t.controls.all("mv-auto-refresh")[0]!;
+    sel.change("10");
+    deny = true;
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(sel.value).toBe("off");
+    expect(t.controls.all("mv-status")[0]!.textContent).toContain("E_TOKEN");
   });
 });

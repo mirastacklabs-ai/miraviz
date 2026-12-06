@@ -20,6 +20,7 @@ export interface El {
 export interface Doc {
   getElementById(id: string): El | null;
   createElement(tag: string): El;
+  hidden?: boolean;
 }
 
 export interface Win {
@@ -55,7 +56,7 @@ export type FetchFn = (
     body: string;
     signal?: unknown;
   },
-) => Promise<{ ok: boolean; json(): Promise<unknown> }>;
+) => Promise<{ ok: boolean; status?: number; json(): Promise<unknown> }>;
 
 export interface Timers {
   setInterval(fn: () => void, ms: number): unknown;

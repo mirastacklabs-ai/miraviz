@@ -62,9 +62,7 @@ function presetLabel(p: string): string {
 function truncationText(data: PanelPayload["data"]): string {
   const t = data.truncation as { truncated?: unknown; hits?: unknown } | undefined;
   if (t === undefined || t === null || t.truncated !== true) return "";
-  const hits = Array.isArray(t.hits) ? (t.hits as Array<{ limit?: unknown; max?: unknown }>) : [];
-  const detail = hits.map((h) => `${String(h.limit)} ${String(h.max)}`).join(", ");
-  return detail === "" ? "Truncated" : `Truncated (${detail})`;
+  return "Truncated";
 }
 
 function zoomRange(chart: EchartsInstance, params: unknown): Range | "reset" | null {
@@ -79,10 +77,12 @@ function zoomRange(chart: EchartsInstance, params: unknown): Range | "reset" | n
   let a = item?.startValue;
   let b = item?.endValue;
   if (typeof a !== "number" || typeof b !== "number") {
-    const dz = (
-      chart.getOption?.() as
-        { dataZoom?: Array<{ startValue?: unknown; endValue?: unknown }> } | undefined
-    )?.dataZoom?.[0];
+    type Z = { xAxisIndex?: unknown; startValue?: unknown; endValue?: unknown };
+    const zs = (chart.getOption?.() as { dataZoom?: Z[] } | undefined)?.dataZoom ?? [];
+    const dz =
+      zs.find(
+        (z) => z.xAxisIndex === 0 || (Array.isArray(z.xAxisIndex) && z.xAxisIndex.includes(0)),
+      ) ?? zs[0];
     a = dz?.startValue;
     b = dz?.endValue;
   }
@@ -103,11 +103,12 @@ export function mountLive(
   fetchFn: FetchFn,
   timers: Timers = defaultTimers(),
 ): Promise<void[]> {
+  // The token leaves the URL first, so a broken config never leaves it there.
+  const token = new URLSearchParams(win.location.search).get("token") ?? "";
+  win.history.replaceState(null, "", win.location.pathname);
   const config = readJson<PageConfig>(doc, "miraviz-config");
   const live = config.live ?? EMPTY_LIVE;
   const env: Env = createEnv(doc, win, win.echarts, config);
-  const token = new URLSearchParams(win.location.search).get("token") ?? "";
-  win.history.replaceState(null, "", win.location.pathname);
 
   const state = {
     range: null as Range | null,
@@ -166,7 +167,12 @@ export function mountLive(
       const b = doc.createElement("button");
       b.className = "mv-capture";
       b.textContent = "Capture again";
-      b.addEventListener("click", () => void loadPanel(p.id, false));
+      b.addEventListener("click", () => {
+        b.disabled = true;
+        void loadPanel(p.id, false).finally(() => {
+          b.disabled = false;
+        });
+      });
       row.appendChild(b);
     }
     section.insertBefore(row, body);
@@ -192,13 +198,21 @@ export function mountLive(
         bodyFor(cfg.dataIds, !timeless(id)),
         ctl?.signal,
       );
-      const body = await res.json();
-      if (stale()) return;
       if (!res.ok) {
-        showState(env, id, "mv-error", errorText(body, "E_INTERNAL"));
+        let text: string;
+        try {
+          text = errorText(await res.json(), "E_INTERNAL");
+        } catch {
+          text = `E_INTERNAL: HTTP ${res.status ?? 0}`;
+        }
+        if (stale()) return;
+        showState(env, id, "mv-error", text);
         if (badge) badge.textContent = "";
+        authFailure(text);
         return;
       }
+      const body = await res.json();
+      if (stale()) return;
       if (!isPayload(body, id)) {
         showState(env, id, "mv-error", "E_INTERNAL: invalid panel payload");
         if (badge) badge.textContent = "";
@@ -226,6 +240,15 @@ export function mountLive(
   const affected = (dataId: string): PanelConfig[] =>
     config.panels.filter((p) => p.dataIds.includes(dataId));
 
+  // E_TOKEN / E_HOST never recover: stop auto-refresh and say so.
+  function authFailure(text: string): void {
+    if (!/^E_(TOKEN|HOST):/.test(text)) return;
+    if (state.timer !== undefined) timers.clearInterval(state.timer);
+    state.timer = undefined;
+    if (autoSel !== null) autoSel.value = "off";
+    status.textContent = `Auto-refresh stopped: ${text}`;
+  }
+
   // ----- controls -----
   const controls = doc.getElementById("mv-controls");
   const status = doc.createElement("span");
@@ -233,13 +256,15 @@ export function mountLive(
   status.textContent = "";
   let queryBrush: El | null = null;
   const presetButtons: Array<{ el: El; value: string }> = [];
+  let autoSel: El | null = null;
   let fromInput: El | null = null;
   let toInput: El | null = null;
 
   function markPreset(): void {
+    const current = state.range ?? live.initialRange;
     for (const b of presetButtons) {
       b.el.className =
-        state.range !== null && state.range.to === "now" && state.range.from === b.value
+        current !== null && current.to === "now" && current.from === b.value
           ? "mv-preset mv-active"
           : "mv-preset";
     }
@@ -286,11 +311,11 @@ export function mountLive(
     if (live.timePresets.length > 0 || live.initialRange !== null) {
       fromInput = mk("input", "mv-from");
       fromInput.type = "text";
-      fromInput.placeholder = "from (ISO)";
+      fromInput.placeholder = "from (ISO, now, now-1h)";
       fromInput.value = live.initialRange?.from ?? "";
       toInput = mk("input", "mv-to");
       toInput.type = "text";
-      toInput.placeholder = "to (ISO)";
+      toInput.placeholder = "to (ISO, now)";
       toInput.value = live.initialRange?.to ?? "";
       const apply = mk("button", "mv-apply", "Apply");
       const fi = fromInput;
@@ -299,7 +324,13 @@ export function mountLive(
         const from = (fi.value ?? "").trim();
         const to = (ti.value ?? "").trim();
         if (!TIME_EXPR.test(from) || !TIME_EXPR.test(to)) {
-          status.textContent = "E_REQUEST: enter from and to as ISO times with a time zone";
+          status.textContent =
+            "E_REQUEST: enter from and to as ISO times with a time zone, now or now-<duration>";
+          return;
+        }
+        const iso = (v: string): boolean => /^\d{4}-/.test(v);
+        if (iso(from) && iso(to) && !(Date.parse(from) < Date.parse(to))) {
+          status.textContent = "E_REQUEST: from must be before to";
           return;
         }
         void setRange({ from, to });
@@ -320,6 +351,7 @@ export function mountLive(
     // auto-refresh
     if (live.refreshIntervalsSec.length > 0) {
       const sel = mk("select", "mv-auto-refresh");
+      autoSel = sel;
       const opts: Array<[string, string]> = [["off", "Auto-refresh: off"]];
       for (const s of live.refreshIntervalsSec) opts.push([String(s), `Auto-refresh: ${s} s`]);
       for (const [v, label] of opts) {
@@ -335,6 +367,8 @@ export function mountLive(
         const sec = Number(sel.value);
         if (!live.refreshIntervalsSec.includes(sec)) return;
         state.timer = timers.setInterval(() => {
+          if (doc.hidden === true) return; // paused while the tab is hidden
+          hideBrush(); // a re-query replaces the charts, so a pending brush no longer applies
           // skip panels that are still loading: requests never overlap
           const idle = timePanels().filter((p) => !inflight.has(p.id));
           void loadAll(idle, true);
@@ -412,6 +446,7 @@ export function mountLive(
     });
   };
 
+  markPreset();
   for (const p of config.panels) mountPanelRow(p);
   return loadAll(config.panels, false);
 }

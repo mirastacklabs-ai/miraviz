@@ -24,6 +24,7 @@ function put(rel: string, content: unknown): void {
 }
 
 const seen: Array<{ fromMs: number; toMs: number } | null> = [];
+const sourcesSeen: string[] = [];
 const metric: Dataset = {
   kind: "metric",
   series: [{ labels: { job: "api" }, points: [[1000, 1]] }],
@@ -34,6 +35,7 @@ const promConnector: Connector = {
   type: "prometheus",
   timeless: false,
   fetch: async (req) => {
+    sourcesSeen.push(req.source.name);
     seen.push(req.range === null ? null : { fromMs: req.range.fromMs, toMs: req.range.toMs });
     return { dataset: metric, format: "prometheus-matrix", truncation: NONE };
   },
@@ -110,80 +112,83 @@ describe("live page e2e (M3 server criteria)", () => {
         stages: fakeStages,
       },
     );
-    for (let i = 0; i < 500 && !out.includes("\n"); i++)
-      await new Promise((r) => setTimeout(r, 10));
-    const j = JSON.parse(out.split("\n")[0] as string) as { url: string; port: number };
-    expect(j.url.startsWith("http://127.0.0.1:")).toBe(true);
-    const token = new URL(j.url).searchParams.get("token") as string;
-    const base = `http://127.0.0.1:${j.port}`;
-    const good = { "content-type": "application/json", "x-miraviz-token": token };
+    try {
+      for (let i = 0; i < 500 && !out.includes("\n"); i++)
+        await new Promise((r) => setTimeout(r, 10));
+      const j = JSON.parse(out.split("\n")[0] as string) as { url: string; port: number };
+      expect(j.url.startsWith("http://127.0.0.1:")).toBe(true);
+      const token = new URL(j.url).searchParams.get("token") as string;
+      const base = `http://127.0.0.1:${j.port}`;
+      const good = { "content-type": "application/json", "x-miraviz-token": token };
 
-    // the page: live CSP, the live client, the live config, no secrets or source urls
-    const page = await http(j.url);
-    expect(page.status).toBe(200);
-    expect(page.text).toContain(`content="${CSP_LIVE}"`);
-    expect(page.text).toContain('"timePresets":["now-5m"');
-    expect(page.text).toContain("X-Miraviz-Token");
-    expect(page.text).not.toContain("prom.test");
-    expect(page.text).toContain('"options":["prom","prom-two"]');
+      // the page: live CSP, the live client, the live config, no secrets or source urls
+      const page = await http(j.url);
+      expect(page.status).toBe(200);
+      expect(page.text).toContain(`content="${CSP_LIVE}"`);
+      expect(page.text).toContain('"timePresets":["now-5m"');
+      expect(page.text).toContain("X-Miraviz-Token");
+      expect(page.text).not.toContain("prom.test");
+      expect(page.text).toContain('"options":["prom","prom-two"]');
 
-    // new range -> the connector sees it, the payload reflects it
-    const from = "2026-12-01T00:00:00Z";
-    const to = "2026-12-01T06:00:00Z";
-    seen.length = 0;
-    const ok = await http(`${base}/api/panels/p1/data`, {
-      method: "POST",
-      headers: good,
-      body: JSON.stringify({ from, to, source: { latency: "prom-two" } }),
-    });
-    expect(ok.status).toBe(200);
-    expect(seen).toEqual([{ fromMs: Date.parse(from), toMs: Date.parse(to) }]);
-    expect(JSON.parse(ok.text).data.range).toMatchObject({
-      fromMs: Date.parse(from),
-      toMs: Date.parse(to),
-    });
-    seen.length = 0;
-    await http(`${base}/api/panels/p1/data`, { method: "POST", headers: good, body: "{}" });
-    expect(seen).toEqual([{ fromMs: NOW - 3_600_000, toMs: NOW }]);
+      // new range -> the connector sees it, the payload reflects it
+      const from = "2026-12-01T00:00:00Z";
+      const to = "2026-12-01T06:00:00Z";
+      seen.length = 0;
+      const ok = await http(`${base}/api/panels/p1/data`, {
+        method: "POST",
+        headers: good,
+        body: JSON.stringify({ from, to, source: { latency: "prom-two" } }),
+      });
+      expect(ok.status).toBe(200);
+      expect(seen).toEqual([{ fromMs: Date.parse(from), toMs: Date.parse(to) }]);
+      expect(sourcesSeen).toEqual(["prom-two"]);
+      expect(JSON.parse(ok.text).data.range).toMatchObject({
+        fromMs: Date.parse(from),
+        toMs: Date.parse(to),
+      });
+      seen.length = 0;
+      await http(`${base}/api/panels/p1/data`, { method: "POST", headers: good, body: "{}" });
+      expect(seen).toEqual([{ fromMs: NOW - 3_600_000, toMs: NOW }]);
 
-    // rejections
-    seen.length = 0;
-    const url = `${base}/api/panels/p1/data`;
-    expect(
-      (
-        await http(url, {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: "{}",
-        })
-      ).status,
-    ).toBe(401);
-    expect(
-      (
-        await http(url, {
-          method: "POST",
-          headers: { ...good, "x-miraviz-token": "x".repeat(43) },
-          body: "{}",
-        })
-      ).status,
-    ).toBe(401);
-    expect(
-      (
-        await http(url, {
-          method: "POST",
-          headers: { ...good, host: `evil.test:${j.port}` },
-          body: "{}",
-        })
-      ).status,
-    ).toBe(403);
-    for (const bad of [{ query: "up" }, { expr: "up" }, { url: "http://x" }, { headers: {} }]) {
-      const r = await http(url, { method: "POST", headers: good, body: JSON.stringify(bad) });
-      expect(r.status).toBe(400);
-      expect(r.text).not.toContain('up"');
+      // rejections
+      seen.length = 0;
+      const url = `${base}/api/panels/p1/data`;
+      expect(
+        (
+          await http(url, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: "{}",
+          })
+        ).status,
+      ).toBe(401);
+      expect(
+        (
+          await http(url, {
+            method: "POST",
+            headers: { ...good, "x-miraviz-token": "x".repeat(43) },
+            body: "{}",
+          })
+        ).status,
+      ).toBe(401);
+      expect(
+        (
+          await http(url, {
+            method: "POST",
+            headers: { ...good, host: `evil.test:${j.port}` },
+            body: "{}",
+          })
+        ).status,
+      ).toBe(403);
+      for (const bad of [{ query: "up" }, { expr: "up" }, { url: "http://x" }, { headers: {} }]) {
+        const r = await http(url, { method: "POST", headers: good, body: JSON.stringify(bad) });
+        expect(r.status).toBe(400);
+        expect(r.text).not.toContain('up"');
+      }
+      expect(seen).toEqual([]); // nothing reached a connector
+    } finally {
+      stop();
+      expect(await code).toBe(0);
     }
-    expect(seen).toEqual([]); // nothing reached a connector
-
-    stop();
-    expect(await code).toBe(0);
   });
 });
