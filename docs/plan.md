@@ -105,7 +105,7 @@ the live API response of the same format; connectors only handle HTTP, auth, pag
 
 Metric type inference: name suffix (`_total` → counter, `_bucket` with `le` → histogram),
 monotonic check, explicit override in spec. Adapters must stream / cap memory; reject files > 500 MB with a clear error.
-Files use higher limits than fetches (up to 200k points per series, D-13).
+Files allow up to 200k points per series; other file limits equal the fetch limits (D-13).
 
 ### 5.2 File formats (v1)
 
