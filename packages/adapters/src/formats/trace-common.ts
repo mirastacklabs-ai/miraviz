@@ -1,4 +1,6 @@
 // Shared helpers for the trace adapters (contracts §2, §5.1.2): ids, attrs, truncation, tolerant detection.
+// Kept here, not in util/*: `forEachDocument` (D-21 one-document-or-NDJSON wrapper streaming), `scanObject` head
+// scan and the D-22 id rules. `isObject` is the shared one.
 import { MiravizError, nullProtoRecord, streamJsonArray } from "@miraviz/core";
 import type {
   AttrValue,
@@ -10,9 +12,8 @@ import type {
   Truncation,
 } from "@miraviz/core";
 
-export function isObject(v: unknown): v is Record<string, unknown> {
-  return typeof v === "object" && v !== null && !Array.isArray(v);
-}
+import { isObject } from "../util/values.js";
+export { isObject };
 
 export function parseFail(format: string, detail: string): MiravizError {
   return new MiravizError("E_PARSE", `not valid ${format}: ${detail}`);

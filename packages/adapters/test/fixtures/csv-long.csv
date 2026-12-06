@@ -1,0 +1,5 @@
+timestamp,service,region,value
+2024-01-01T00:00:00Z,api,eu,1.5
+2024-01-01T00:00:00Z,api,us,2.5
+2024-01-01T00:01:00Z,api,eu,1.75
+2024-01-01T00:01:00Z,api,us,NaN

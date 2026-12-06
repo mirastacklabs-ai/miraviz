@@ -1,4 +1,42 @@
-// Registry insert pending (MT1 owns src/registry.ts): trace adapters exported for it, at §5.1.1 slots 7, 9, 12.
-export { otlpTraces } from "./formats/otlp-traces.js";
-export { jaeger } from "./formats/jaeger.js";
-export { zipkinV2 } from "./formats/zipkin-v2.js";
+// @miraviz/adapters: format detection and streaming parsers → normalized model (contracts §5.1).
+export type {
+  Adapter,
+  AttrValue,
+  Dataset,
+  DetectInput,
+  FetchLimits,
+  FileProvenance,
+  FormatId,
+  Kind,
+  Labels,
+  LimitName,
+  LoadedData,
+  LogData,
+  LogEntry,
+  LogFieldMap,
+  MetricData,
+  MetricMeta,
+  MetricPoint,
+  MetricSeries,
+  MetricType,
+  PanelDataset,
+  PanelKind,
+  ParsedDataset,
+  ParseOptions,
+  ProfileData,
+  ProfileDiffData,
+  ProfileDiffSample,
+  ProfileSample,
+  ProfileUnit,
+  Provenance,
+  ResolvedRangeJson,
+  SourceProvenance,
+  Span,
+  SpanStatus,
+  TraceData,
+  Truncation,
+} from "@miraviz/core";
+export { ADAPTERS } from "./registry.js";
+export { detectFormat } from "./detect.js";
+export { parseFile, parseStream } from "./parse.js";
+export { inferMetricType, inferUnit } from "./infer.js";
