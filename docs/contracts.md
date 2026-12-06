@@ -547,3 +547,394 @@ export interface Layout { columns?: 1 | 2 | 3 | 4 }   // default 1; panels fill 
   ]
 }
 ```
+
+---
+
+## 4. Sources config (`miraviz.sources.json`, `schema/sources-v1.json`)
+
+Read from `<cwd>/miraviz.sources.json` only (no upward search). The file is committable and holds **no secrets**: only
+env-var names. File ≤ 256 KiB. Every object has `additionalProperties: false`. A missing file, invalid JSON or a schema
+violation → `E_SOURCES_CONFIG`. The pointer is into the sources file and the diagnostic's `file` names it.
+
+```ts
+export interface SourcesConfig {
+  $schema?: string;                          // ≤ 256 chars
+  sources: Record<string, SourceDef>;        // 1–64 entries; keys are SourceName (§3.1)
+}
+
+export type SourceDef =
+  | PrometheusSource
+  | ElasticsearchSource
+  | (SourceCommon & { type: 'loki' | 'victorialogs' | 'jaeger' | 'tempo' | 'zipkin' | 'pyroscope' | 'pprof-http' });
+
+export interface SourceCommon {
+  url: string;                               // http: or https: only; ≤ 2048; no userinfo, query or fragment; path prefix allowed
+  auth?: Auth;                               // default { type: 'none' }
+  headers?: Record<string, string>;          // static, non-secret (e.g. X-Scope-OrgID); ≤ 20; name ^[A-Za-z0-9-]{1,64}$; value PlainText ≤ 256
+  limits?: Partial<FetchLimits>;             // positive integers; overlay DEFAULT_LIMITS for this source
+}
+export interface PrometheusSource extends SourceCommon {
+  type: 'prometheus';
+  flavor?: 'prometheus' | 'victoriametrics' | 'thanos' | 'mimir' | 'cortex';   // default 'prometheus'
+}
+export interface ElasticsearchSource extends SourceCommon {
+  type: 'elasticsearch';
+  flavor?: 'elasticsearch' | 'opensearch';   // default 'elasticsearch' (D-08: ES 8.x–9.x, OpenSearch 2.x–3.x)
+}
+
+/** D-05: the v1 auth set only. Env-var names match ^[A-Z_][A-Z0-9_]{0,127}$. */
+export type Auth =
+  | { type: 'none' }
+  | { type: 'basic'; userEnv: string; passwordEnv: string }   // Authorization: Basic base64(user:password)
+  | { type: 'bearer'; tokenEnv: string }                      // Authorization: Bearer <token>
+  | { type: 'apikey'; keyEnv: string };                       // Authorization: ApiKey <key>; only with type 'elasticsearch'
+
+export declare function parseSourcesConfig(text: string, file: string): { config?: SourcesConfig; diagnostics: Diagnostic[] };
+```
+
+Rules:
+- `flavor` is allowed only on `prometheus` and `elasticsearch`. VictoriaTraces is `type: "jaeger"` whose `url` includes
+  its Jaeger API prefix (D-07).
+- `headers` MUST NOT name `Authorization`, `Proxy-Authorization`, `Cookie` or `X-Api-Key` (case-insensitive) →
+  `E_SOURCES_CONFIG`. Credentials go through `auth`.
+- **Secret values** come from `loadEnv(cwd)`, which reads `<cwd>/.env.local` and `process.env`. `process.env` wins when
+  both define a name. `.env.local` format: `KEY=VALUE` lines, `#` comment lines, blank lines, optional matching `'`/`"`
+  quotes around VALUE, no expansion. A referenced env var that is missing or empty → `F_AUTH` with message
+  `env var <NAME> is not set` (name only).
+- Secret values never appear in specs, snapshots, stdout/stderr, logs, HTTP responses or pages. `sources list` prints
+  only `name`, `type`, `flavor`, `url`, `auth.type` and the header **names**.
+
+---
+
+## 5. Interfaces
+
+### 5.1 Adapters (`@miraviz/adapters`)
+
+```ts
+export interface DetectInput {
+  name?: string;              // file basename (hint only)
+  head: Uint8Array;           // first ≤ 65536 bytes of the raw input
+}
+export interface LogFieldMap { time: string; message: string; level?: string; labels?: string[] }
+export interface ParseOptions {
+  limits: FetchLimits;                  // truncation caps (§2)
+  maxBytes: number;                     // MAX_FILE_BYTES for files; limits.maxResponseBytes for HTTP bodies
+  metricTypeOverride?: MetricType;      // spec metricType
+  fieldMap?: LogFieldMap;               // es-search / ndjson-logs only; set by the elasticsearch connector
+}
+export interface ParsedDataset { dataset: Dataset; format: FormatId }
+
+export interface Adapter {
+  readonly format: FormatId;
+  readonly kind: Kind | 'any';          // 'any' only for miraviz-snapshot
+  detect(input: DetectInput): boolean;  // pure, synchronous, never throws
+  /** Streams the input and never holds more than one record plus the output model.
+   *  Throws MiravizError: E_FILE_TOO_LARGE once cumulative bytes > maxBytes; E_PARSE on malformed input. */
+  parse(input: AsyncIterable<Uint8Array>, opts: ParseOptions): Promise<ParsedDataset>;
+}
+
+export declare const ADAPTERS: readonly Adapter[];      // in detection order (5.1.1)
+export declare function detectFormat(input: DetectInput): FormatId | null;   // null → E_FORMAT_UNKNOWN
+export declare function parseStream(format: FormatId, input: AsyncIterable<Uint8Array>, opts: ParseOptions): Promise<ParsedDataset>;
+/** Path rules (E_PATH, E_FILE_NOT_FOUND), size check by stat (E_FILE_TOO_LARGE), detect, parse.
+ *  A snapshot file returns its dataset and its SourceProvenance. */
+export declare function parseFile(path: string, opts: ParseOptions & { cwd: string }): Promise<LoadedData>;
+export declare function inferMetricType(series: MetricSeries[], hints: { override?: MetricType; otlpType?: MetricType }): MetricType;
+```
+
+#### 5.1.1 Detection order (first match wins)
+
+| # | Format | Test on `head` |
+|---|---|---|
+| 1 | `miraviz-snapshot` | JSON object with top-level key `miravizSnapshot` |
+| 2 | `pprof` | gzip magic `1f 8b` and the gunzipped prefix decodes as a pprof `Profile` (raw ungzipped protobuf files are not detected) |
+| 3 | `prometheus-matrix` | JSON object, `data.resultType` = `"matrix"` |
+| 4 | `loki-streams` | JSON object, `data.resultType` = `"streams"` |
+| 5 | `otlp-metrics` | top-level key `resourceMetrics` |
+| 6 | `otlp-logs` | top-level key `resourceLogs` |
+| 7 | `otlp-traces` | top-level key `resourceSpans`, or `batches` (Tempo trace-by-id) |
+| 8 | `es-search` | `hits.hits` |
+| 9 | `jaeger` | `data` is an array whose first element has `spans` |
+| 10 | `speedscope` | `$schema` contains `speedscope` |
+| 11 | `cpuprofile` | keys `nodes`, `samples`, `timeDeltas` |
+| 12 | `zipkin-v2` | JSON array; first element (or first element of the first inner array) has `traceId` and `localEndpoint` |
+| 13 | `vm-export` | first non-empty line is a JSON object with `metric`, `values`, `timestamps` |
+| 14 | `ndjson-logs` | first non-empty line is a JSON object |
+| 15 | `csv` | first line is comma-separated and has a column `timestamp` or `time` (case-insensitive) |
+| 16 | `collapsed` | first non-empty line matches `^\S.* \d+$` |
+
+Key sniffing on the ≤ 64 KiB head may use a tolerant prefix scan. A wrong guess surfaces later as `E_PARSE`.
+
+#### 5.1.2 Mapping rules
+
+- **Epoch magnitude** (CSV, NDJSON, numeric fields): `< 1e11` s, `< 1e14` ms, `< 1e17` µs, else ns. ISO strings parse
+  as `IsoTime`, and a missing zone means UTC.
+- **prometheus-matrix:** `[tsSec, "v"]` → `[round(tsSec*1000), Number(v)]`; `NaN`/`±Inf` → `null`; labels = `metric`.
+  The same adapter parses Loki and VictoriaLogs stats matrices.
+- **vm-export:** `metric` → labels; `timestamps` (ms) zipped with `values`.
+- **csv:** a column named `value` means long format (`timestamp,<label cols…>,value`, one series per distinct label
+  tuple). Otherwise wide format: each non-time column is a series with labels `{ series: "<header>" }`.
+- **otlp-metrics:** Gauge → gauge; Sum monotonic → counter; Sum non-monotonic → gauge; Histogram → histogram (expanded
+  to cumulative `le` series); Summary → summary. Labels = resource + scope + point attributes (stringified) plus `__name__`.
+- **loki-streams:** each `[tsNs, line]` → entry with `ts = floor(tsNs/1e6)`, labels = stream, level = the `level` or
+  `detected_level` label if present.
+- **es-search / ndjson-logs:** fields per `fieldMap`. File defaults: time `@timestamp|_time|timestamp|time|ts`, message
+  `message|_msg|msg|log`, level `level|log.level|severity|lvl`. Labels = VictoriaLogs `_stream` (`{k="v",…}`) if
+  present. Otherwise the remaining scalar fields (nested objects flattened with dots), ≤ 32 keys, stringified.
+- **otlp-logs:** `timeUnixNano` (else `observedTimeUnixNano`) → ts; `severityText`, else mapped `severityNumber`
+  (§3.7) → level; `body` → message; resource + log attributes → labels.
+- **otlp-traces / jaeger / zipkin-v2:** service from the `service.name` resource attribute / `process.serviceName` /
+  `localEndpoint.serviceName`. Status: OTLP code 2, Jaeger tag `error=true` or a Zipkin `error` tag → `error`; OTLP
+  code 1 → `ok`; else `unset`. µs × 1000 → ns. Zipkin accepts `Span[]` and `Span[][]`. Remaining tags → `attrs`.
+- **pprof:** sample type = `default_sample_type` if set, else the last sample type. Units: `nanoseconds` → `cpu-ns`;
+  `microseconds`/`milliseconds`/`seconds` → scaled to `cpu-ns`; `bytes` → `bytes`; else `count`. Frame = function name,
+  or `0x<address>` if none. Inlined functions expand root → leaf.
+- **collapsed:** `a;b;c 123` → stack `["a","b","c"]`, value 123, unit `count`. Duplicate stacks are summed.
+- **speedscope:** first profile only. Unit `nanoseconds|microseconds|milliseconds|seconds` → `cpu-ns`, `bytes` →
+  `bytes`, else `count`.
+- **cpuprofile:** sample value = its `timeDeltas` entry (µs) × 1000 → `cpu-ns`. Stack from the node parent chain.
+  Frame = `functionName` or `(anonymous)`.
+
+#### 5.1.3 Metric type inference (plan §5.1)
+
+The first rule that decides wins:
+1. Spec `metricType` override.
+2. Source metadata (OTLP type).
+3. Name (uniform `__name__`): `_bucket` with an `le` label → `histogram`; a `quantile` label → `summary`; suffix
+   `_total`, `_count` or `_sum` → `counter`.
+4. Monotonic check: every series has ≥ 3 non-null points, is non-decreasing except at most one reset, and increases at
+   least once → `counter`. Any series that decreases more than once → `gauge`.
+5. Otherwise `unknown`.
+
+#### 5.1.4 Unit inference
+
+From the uniform `__name__`, after stripping `_total`/`_bucket`/`_sum`/`_count`: `_seconds` → `seconds`,
+`_milliseconds` → `milliseconds`, `_bytes` → `bytes`, `_ratio` → `ratio`, `_percent` → `percent`. A name ending in
+`_count` → `count`. OTLP `unit`: `s` → `seconds`, `ms` → `milliseconds`, `us` → `microseconds`, `ns` → `nanoseconds`,
+`By` → `bytes`, `%` → `percent`, `1` → none. Otherwise no unit.
+
+### 5.2 Connectors (`@miraviz/connectors`)
+
+```ts
+export interface ResolvedSource {
+  readonly name: string;
+  readonly type: ConnectorType;
+  readonly flavor?: string;
+  readonly url: URL;
+  readonly headers: Readonly<Record<string, string>>;   // static headers + auth header: SECRET
+  readonly limits: Readonly<FetchLimits>;               // DEFAULT_LIMITS overlaid with the source's limits
+  toJSON(): { name: string; type: ConnectorType };      // redaction: headers are never serialized
+}
+export interface ResolvedRange { fromMs: number; toMs: number; stepMs: number }
+
+export interface HttpRequest {
+  method: 'GET' | 'POST';
+  path: string;                          // appended to source.url's path
+  params?: Record<string, string>;       // query string, keys in sorted order
+  body?: string | Uint8Array;            // JSON bodies are canonical JSON (§11)
+  headers?: Record<string, string>;      // request-specific (Accept, Content-Type)
+}
+export interface HttpResponse { status: number; headers: Record<string, string>; body: Uint8Array }
+/** Shared client: adds the source headers, enforces timeoutMs (F_TIMEOUT) and maxResponseBytes (F_LIMIT), queues past
+ *  maxConcurrency, maps transport errors and statuses (5.2.2). Never logs headers or bodies. */
+export interface HttpClient { request(req: HttpRequest, signal: AbortSignal): Promise<HttpResponse> }
+
+export interface ConnectorRequest<Q extends QueryObject = QueryObject> {
+  source: ResolvedSource;
+  query: Q;
+  range: ResolvedRange | null;           // null only for pprof-http
+  limits: FetchLimits;                   // source limits with query.limit applied as min()
+  metricTypeOverride?: MetricType;
+  http: HttpClient;
+  signal: AbortSignal;
+}
+export interface ConnectorResult {
+  dataset: Dataset;                      // parsed by the adapter for `format`, limits applied
+  format: FormatId;
+  truncation: Truncation;                // === dataset.truncation
+}
+export type FetchErrorCode = 'F_AUTH' | 'F_TIMEOUT' | 'F_QUERY' | 'F_UNREACHABLE' | 'F_LIMIT';
+export interface ProbeResult {
+  name: string; type: ConnectorType; ok: boolean; latencyMs: number;
+  error?: { code: FetchErrorCode; message: string };
+}
+
+export interface Connector<Q extends QueryObject = QueryObject> {
+  readonly type: ConnectorType;
+  readonly timeless: boolean;            // true only for pprof-http
+  fetch(req: ConnectorRequest<Q>): Promise<ConnectorResult>;                                 // throws FetchError
+  probe(source: ResolvedSource, http: HttpClient, signal: AbortSignal): Promise<ProbeResult>;  // never throws
+}
+
+export declare class FetchError extends Error {
+  readonly code: FetchErrorCode;
+  readonly status?: number;              // HTTP status, if any
+  // message: sanitized plain text ≤ 300 chars; backend text passed through, cut with "…"
+}
+
+export declare const CONNECTORS: Readonly<Record<ConnectorType, Connector>>;
+export declare function loadEnv(cwd: string): Record<string, string>;
+export declare function resolveSource(name: string, def: SourceDef, env: Record<string, string>): ResolvedSource;  // throws FetchError F_AUTH
+
+/** deps.connectors for the pipeline (§5.10). */
+export interface ConnectorRuntime {
+  readonly sources: SourcesConfig;
+  fetch(sourceName: string, query: QueryObject, range: ResolvedRange | null,
+        opts: { metricTypeOverride?: MetricType; signal: AbortSignal }): Promise<ConnectorResult>;
+  probe(sourceName: string, signal: AbortSignal): Promise<ProbeResult>;
+}
+export declare function createConnectorRuntime(opts: { config: SourcesConfig; env: Record<string, string> }): ConnectorRuntime;
+```
+
+#### 5.2.1 Range, step and pagination
+
+- `range.stepMs` = `time.step` if pinned, else `autoStep(range, 1000)` (§3.3). Prometheus: if
+  `(toMs − fromMs)/stepMs + 1 > maxPointsPerSeries`, fail with `F_LIMIT` before sending.
+- Connectors paginate until exhaustion or a limit. A limit that stops pagination is recorded in `truncation`.
+- Tempo search: run the search for trace ids, then fetch each trace by id (≤ `maxTracesPerSearch`, within
+  `maxConcurrency`), parse each as `otlp-traces` and concatenate. Search results therefore always carry full spans.
+
+#### 5.2.2 Error mapping → `F_*`
+
+| Condition | Code |
+|---|---|
+| HTTP 401, 403; referenced env var missing | `F_AUTH` |
+| `timeoutMs` exceeded; HTTP 504 | `F_TIMEOUT` |
+| HTTP 400, 404, 405, 422, 500 and other 4xx; backend error body (Prometheus `status:"error"`, ES `error`, Loki/Tempo text) | `F_QUERY` (backend message passed through, cut to 300) |
+| DNS failure, connection refused/reset, TLS error; HTTP 502, 503 | `F_UNREACHABLE` |
+| Body > `maxResponseBytes`; backend size refusal (Prometheus "exceeded maximum resolution", ES `max_result_window`, Loki max entries); pinned step over `maxPointsPerSeries` | `F_LIMIT` |
+
+#### 5.2.3 Per-connector requests
+
+| Type | Data request | Range injected | Format parsed | Probe |
+|---|---|---|---|---|
+| `prometheus` | `POST /api/v1/query_range` (form: `query`) | `start`,`end` (s, ≤ 3 decimals), `step` (s) | `prometheus-matrix` | `GET /api/v1/status/buildinfo` |
+| `loki` | `GET /loki/api/v1/query_range` (`query`, `limit`, `direction=backward`) | `start`,`end` (ns), `step` (s) | `loki-streams`, or `prometheus-matrix` for metric queries (by `resultType`) | `GET /loki/api/v1/labels` |
+| `victorialogs` | expr matching `\|\s*stats\b` → `GET /select/logsql/stats_query_range` (`query`, `step`); else `GET /select/logsql/query` (`query`, `limit`) | `start`,`end` (RFC 3339) | `prometheus-matrix` / `ndjson-logs` | `GET /health` |
+| `elasticsearch` | `POST /<index>/_search`, body `{query:{bool:{filter:[<query>,{range:{<timeField>:{gte,lte,format:"epoch_millis"}}}]}}, sort:[{<timeField>:"desc"},{"_doc":"asc"}], size:≤10000, search_after}` | range filter on `timeField` | `es-search` with `fieldMap` from `timeField` + `fields` | `GET /` |
+| `jaeger` | `GET /api/traces/<traceId>`, or `GET /api/traces` (`service`, `operation`, `tags` as JSON, `minDuration`, `limit`) | `start`,`end` (µs), search only | `jaeger` | `GET /api/services` |
+| `tempo` | `GET /api/traces/<traceId>` (`Accept: application/json`), or `GET /api/search` (`q`, `limit`) + per-id fetch | `start`,`end` (s), search only | `otlp-traces` | `GET /api/echo` |
+| `zipkin` | `GET /api/v2/trace/<traceId>`, or `GET /api/v2/traces` (`serviceName`, `spanName`, `limit`) | `endTs`, `lookback` (ms), search only | `zipkin-v2` | `GET /api/v2/services` |
+| `pyroscope` | `POST /querier.v1.QuerierService/SelectMergeProfile` JSON `{profileTypeID, labelSelector, start, end}` (query split at its first `{`) | `start`,`end` (ms) | `pprof` (raw protobuf; format given, not detected) | `POST /querier.v1.QuerierService/ProfileTypes` `{}` |
+| `pprof-http` | `GET /debug/pprof/<profile>` (+ `seconds` for cpu); `url` is the base without `/debug/pprof` | none; timeout = `timeoutMs + seconds×1000` | `pprof` | `GET /debug/pprof/` |
+
+### 5.3 Transforms (`@miraviz/transform`)
+
+```ts
+export type TransformOp = Transform['op'];
+export interface TransformContext {
+  entries: Readonly<Record<string, Dataset>>;      // every loaded entry of the spec (for diff.baseline)
+  range?: { fromMs: number; toMs: number };        // for auto steps; default = the data's extent
+}
+export interface TransformDef<T extends Transform = Transform> {
+  readonly op: T['op'];
+  readonly accepts: readonly PanelKind[];          // mismatch → E_TRANSFORM_KIND
+  produces(input: PanelKind): PanelKind;
+  apply(input: PanelDataset, params: T, ctx: TransformContext): PanelDataset;   // pure; never mutates input
+}
+export declare const TRANSFORMS: Readonly<Record<TransformOp, TransformDef>>;
+
+/** Shape of a dataset at one step; validator rules read these (§5.6). */
+export interface DatasetShape {
+  kind: PanelKind;
+  labels: string[];             // sorted label names (log: entry label keys plus 'level'; trace/profile: [])
+  metricType?: MetricType;
+  unit?: string;
+  seriesCount: number;          // metric series / log entries / traces / distinct stacks
+  spanOrders?: number;          // metric only (§5.4 definition)
+  gapsPct?: number;             // metric only (§5.4 definition)
+  truncation: Truncation;
+}
+export type TransformOutcome =
+  | { ok: true; output: PanelDataset; steps: DatasetShape[] }       // steps[0] = input; steps[i+1] = after op i
+  | { ok: false; error: Diagnostic; steps: DatasetShape[] };        // E_TRANSFORM_KIND / E_UNKNOWN_LABEL; pointer "/<opIndex>/…" relative to the transform array
+export declare function applyTransforms(input: Dataset, ops: Transform[], ctx: TransformContext): TransformOutcome;
+export declare function shapeOf(d: PanelDataset): DatasetShape;
+export declare function lttb(points: MetricPoint[], threshold: number): MetricPoint[];
+export declare function downsample(d: PanelDataset, chart: Chart, maxPoints?: number /* default 2000 */): PanelDataset;
+```
+
+### 5.4 Profile summaries (`@miraviz/profile`)
+
+```ts
+export type SummarySource =
+  | { file: string; format: FormatId }
+  | { file: string; format: 'miraviz-snapshot'; source: string; connector: ConnectorType;
+      query: string;                                   // canonical JSON of the query, cut to ≤ 500 chars with "…"
+      time: { from: string; to: string } | null };     // ISO (§11); null for pprof-http
+
+export type NormalizedLevel = 'trace' | 'debug' | 'info' | 'warn' | 'error' | 'fatal' | 'unknown';
+export interface LabelSummary {
+  name: string;
+  cardinality: number;
+  sample?: string[];             // ≤ 3 smallest values (sort order), each ≤ 40 chars; omitted for role and high-cardinality labels
+  role?: 'bucket' | 'quantile';  // le / quantile
+  highCardinality?: true;        // cardinality > 50
+}
+interface SummaryBase { source: SummarySource; truncated: boolean; hints: string[] }   // ≤ 5 hints, each ≤ 120 chars
+
+export interface MetricSummary extends SummaryBase {
+  kind: 'metric';
+  metric: {
+    name?: string;                                     // uniform __name__, if any
+    inferredType: MetricType;
+    unit?: string;
+    seriesCount: number;
+    labels: LabelSummary[];                            // excludes __name__; sorted by name; ≤ 20
+    labelsOmitted?: number;
+    time: { start: string; end: string; stepSec?: number; points: number /* max per series */; gapsPct: number };
+    value: { min: number | null; max: number | null; spanOrders: number };
+  };
+}
+export interface LogSummary extends SummaryBase {
+  kind: 'log';
+  log: {
+    count: number;
+    levels: Array<{ level: NormalizedLevel; count: number }>;        // count desc, then level
+    labels: LabelSummary[]; labelsOmitted?: number;
+    time: { start: string; end: string };
+    templates: Array<{ template: string; count: number }>;          // ≤ 10; count desc, then template
+  };
+}
+export interface TraceSummary extends SummaryBase {
+  kind: 'trace';
+  trace: {
+    traceCount: number; spanCount: number;
+    services: Array<{ name: string; spans: number }>;              // ≤ 20; spans desc, then name
+    servicesOmitted?: number;
+    maxDepth: number;                                              // root = 1
+    durationMs: { min: number; max: number };                      // per-trace duration
+    time: { start: string; end: string };
+  };
+}
+export interface ProfileKindSummary extends SummaryBase {
+  kind: 'profile';
+  profile: {
+    sampleCount: number; unit: ProfileUnit; total: number; maxDepth: number;
+    topSelf: Array<{ frame: string; self: number; selfPct: number }>;   // ≤ 10; frame ≤ 120 chars
+  };
+}
+export type ShapeSummary = MetricSummary | LogSummary | TraceSummary | ProfileKindSummary;
+
+export declare const SUMMARY_MAX_BYTES: 4096;
+export declare function summarize(d: Dataset, source: SummarySource): ShapeSummary;   // canonical JSON ≤ 4096 bytes, always
+export declare function messageTemplate(message: string): string;
+```
+
+Definitions:
+- `spanOrders` = `log10(maxAbs / minAbsNonZero)` over non-null values, rounded to 1 decimal; 0 if no non-zero value.
+- `gapsPct` = 100 × Σmissing / Σexpected. Per series, expected = `floor((globalEnd − globalStart)/step) + 1` and
+  missing = expected − non-null points. Rounded to 1 decimal; 0 when there is no step.
+- `selfPct`: 1 decimal. `highCardinality` threshold: cardinality > 50.
+- Build-time string caps (cut with "…"): `source.file` ≤ 200, `source.source` ≤ 48, `metric.name` ≤ 200, label and
+  service names ≤ 64, level text n/a (enum).
+- `messageTemplate`: replace UUIDs, hex runs ≥ 8, IPv4 addresses, numbers and `"…"` quoted strings with `<*>`; collapse
+  whitespace; cut to 120 chars.
+- Hints, in this order, deduplicated, at most 5. Exact text: `counter: use rate`;
+  `histogram: use percentile or heatmap`; `<label> is high-cardinality: group or top-k` (per label, cardinality desc);
+  `<n> series: use topk or sum by` (n > 20); `values span <x> orders of magnitude: consider log scale` (x > 3);
+  `<p>% gaps` (p > 5); `truncated at <limit>=<max>`.
+- **4 KB enforcement:** build with the caps above. While the canonical JSON is over 4096 bytes, apply the next step:
+  (1) each `sample` → 1 item; (2) drop every `sample`; (3) templates cut to 60 chars; (4) labels → 10 (rest counted in
+  `labelsOmitted`); (5) services → 10 (`servicesOmitted`); (6) hints → 2; (7) `source.query` → 120 chars;
+  (8) templates → 5 and topSelf → 5. Nothing further is needed: these caps bound the size.
