@@ -1,0 +1,210 @@
+// contracts §5.2.3 / §5.2.1: the `jaeger` connector (Jaeger, VictoriaTraces; D-07, D-16).
+// Two query APIs, picked once per source by asking `GET /api/v3/services`:
+//  - 200 with a `services` array: the v3 API (Jaeger >= 2.0, OTLP JSON). By id `GET /api/v3/traces/<id>`; search
+//    `GET /api/v3/traces` (query.service_name, query.operation_name, query.attributes as JSON, query.duration_min,
+//    query.num_traces, query.start_time_min/max in RFC 3339). Parsed as `otlp-traces` (D-21 `{"result":…}` lines).
+//  - 404/405 (VictoriaTraces, Jaeger that dropped v3) or any other 2xx: the legacy API. By id `GET /api/traces/<id>`;
+//    search `GET /api/traces` (service, operation, tags as JSON, minDuration, limit, start/end in µs). Parsed as `jaeger`.
+// Other failures (auth, timeout, unreachable) surface as their F_* code. Searches ask for limit + 1 traces so the extra
+// one flags `maxTracesPerSearch` exactly (the adapter drops it). Probe: the same detection, then the strict check of
+// the chosen API's services document.
+import { canonicalJson, isFetchError } from "@miraviz/core";
+import type {
+  Connector,
+  ConnectorRequest,
+  ConnectorResult,
+  HttpClient,
+  ProbeResult,
+  ResolvedSource,
+} from "@miraviz/core";
+import { backendError, backendMessage } from "./errors.js";
+import {
+  ERROR_SNIFF_BYTES,
+  emptyTraceData,
+  guardProbe,
+  isObj,
+  limitPlusOne,
+  parseJsonBody,
+  parseTraceBody,
+  requireField,
+  requireRange,
+  searchLimit,
+  searchResult,
+  traceIdOf,
+  traceNotFound,
+  traceResult,
+} from "./shared.js";
+
+type Api = "v3" | "legacy";
+const chosen = new WeakMap<ResolvedSource, Api>();
+const V3_SERVICES = ["api", "v3", "services"];
+
+function jsonOrUndefined(body: Uint8Array): unknown {
+  if (body.byteLength > ERROR_SNIFF_BYTES) return undefined;
+  try {
+    return parseJsonBody(body);
+  } catch {
+    return undefined;
+  }
+}
+
+/** Asks `/api/v3/services` which API the backend speaks. A 404/405 means legacy; other failures propagate. */
+async function detectApi(
+  source: ResolvedSource,
+  http: HttpClient,
+  signal: AbortSignal,
+): Promise<Api> {
+  const known = chosen.get(source);
+  if (known !== undefined) return known;
+  let api: Api = "legacy";
+  try {
+    const res = await http.request({ method: "GET", path: V3_SERVICES }, signal);
+    const doc = jsonOrUndefined(res.body);
+    if (isObj(doc) && Array.isArray(doc["services"])) api = "v3";
+  } catch (e) {
+    if (!(isFetchError(e) && (e.status === 404 || e.status === 405))) throw e;
+  }
+  chosen.set(source, api);
+  return api;
+}
+
+/** `ms s m h` pass through; `d` and `w` become hours (Go durations have no days) (§5.2.1). */
+export function goDuration(d: string): string {
+  const m = /^(\d+)(ms|s|m|h|d|w)$/.exec(d);
+  if (m === null) return d;
+  const n = Number(m[1]);
+  if (m[2] === "d") return `${n * 24}h`;
+  if (m[2] === "w") return `${n * 168}h`;
+  return d;
+}
+
+function searchFields(query: unknown): {
+  operation?: string;
+  tags?: Record<string, string>;
+  minDuration?: string;
+} {
+  const q = query as { operation?: unknown; tags?: unknown; minDuration?: unknown };
+  return {
+    ...(typeof q.operation === "string" && q.operation !== "" ? { operation: q.operation } : {}),
+    ...(isObj(q.tags) && Object.keys(q.tags).length > 0
+      ? { tags: q.tags as Record<string, string> }
+      : {}),
+    ...(typeof q.minDuration === "string" && q.minDuration !== ""
+      ? { minDuration: goDuration(q.minDuration) }
+      : {}),
+  };
+}
+
+/** A legacy 200 may carry `{"data":null,"errors":[…]}`: that is a backend error, not an unparsable body. */
+function checkLegacyErrors(source: ResolvedSource, body: Uint8Array): void {
+  const doc = jsonOrUndefined(body);
+  if (isObj(doc) && Array.isArray(doc["errors"]) && doc["errors"].length > 0) {
+    throw backendError(source, backendMessage(body) || "backend returned errors");
+  }
+}
+
+/** v3 streams one JSON document per line; an error is `{"error":{…}}`, possibly under a 200. */
+function checkV3Error(source: ResolvedSource, body: Uint8Array): void {
+  const doc = jsonOrUndefined(body);
+  if (isObj(doc) && doc["error"] !== undefined && doc["result"] === undefined) {
+    throw backendError(source, backendMessage(body) || "backend returned an error");
+  }
+}
+
+const isBlank = (body: Uint8Array): boolean => new TextDecoder().decode(body).trim() === "";
+
+export const jaegerConnector: Connector = {
+  type: "jaeger",
+  timeless: false,
+
+  async fetch(req: ConnectorRequest): Promise<ConnectorResult> {
+    const { source, query, limits, http, signal } = req;
+    const traceId = traceIdOf(source, "jaeger", query);
+    const headers = { accept: "application/json" };
+
+    if (traceId !== undefined) {
+      const api = await detectApi(source, http, signal);
+      if (api === "v3") {
+        const res = await http.request(
+          { method: "GET", path: ["api", "v3", "traces", traceId], headers },
+          signal,
+        );
+        if (isBlank(res.body)) throw traceNotFound(source, traceId);
+        checkV3Error(source, res.body);
+        return traceResult(
+          source,
+          traceId,
+          await parseTraceBody(source, "otlp-traces", res.body, limits),
+        );
+      }
+      const res = await http.request(
+        { method: "GET", path: ["api", "traces", traceId], headers },
+        signal,
+      );
+      checkLegacyErrors(source, res.body);
+      return traceResult(source, traceId, await parseTraceBody(source, "jaeger", res.body, limits));
+    }
+
+    const service = requireField(source, "jaeger", query, "service");
+    const range = requireRange(source, "jaeger", req.range);
+    const api = await detectApi(source, http, signal);
+    const num = limitPlusOne(searchLimit(limits, query));
+    const f = searchFields(query);
+    if (api === "v3") {
+      const params: Record<string, string> = {
+        "query.service_name": service,
+        "query.num_traces": num,
+        "query.start_time_min": new Date(Math.round(range.fromMs)).toISOString(),
+        "query.start_time_max": new Date(Math.round(range.toMs)).toISOString(),
+      };
+      if (f.operation !== undefined) params["query.operation_name"] = f.operation;
+      if (f.tags !== undefined) params["query.attributes"] = canonicalJson(f.tags);
+      if (f.minDuration !== undefined) params["query.duration_min"] = f.minDuration;
+      const res = await http.request(
+        { method: "GET", path: ["api", "v3", "traces"], params, headers },
+        signal,
+      );
+      if (isBlank(res.body)) return searchResult(emptyTraceData(), "otlp-traces");
+      checkV3Error(source, res.body);
+      const parsed = await parseTraceBody(source, "otlp-traces", res.body, limits);
+      return searchResult(parsed.dataset, parsed.format);
+    }
+    const params: Record<string, string> = {
+      service,
+      limit: num,
+      start: String(Math.round(range.fromMs) * 1000),
+      end: String(Math.round(range.toMs) * 1000),
+    };
+    if (f.operation !== undefined) params["operation"] = f.operation;
+    if (f.tags !== undefined) params["tags"] = canonicalJson(f.tags);
+    if (f.minDuration !== undefined) params["minDuration"] = f.minDuration;
+    const res = await http.request(
+      { method: "GET", path: ["api", "traces"], params, headers },
+      signal,
+    );
+    checkLegacyErrors(source, res.body);
+    const parsed = await parseTraceBody(source, "jaeger", res.body, limits);
+    return searchResult(parsed.dataset, parsed.format);
+  },
+
+  probe(source: ResolvedSource, http: HttpClient, signal: AbortSignal): Promise<ProbeResult> {
+    return guardProbe(
+      source,
+      async () => {
+        const services = async (path: string[], key: string): Promise<unknown> => {
+          const res = await http.request({ method: "GET", path }, signal);
+          const doc = jsonOrUndefined(res.body);
+          return isObj(doc) ? doc[key] : undefined;
+        };
+        try {
+          if (Array.isArray(await services(V3_SERVICES, "services"))) return true;
+        } catch (e) {
+          if (!(isFetchError(e) && (e.status === 404 || e.status === 405))) throw e;
+        }
+        const list = await services(["api", "services"], "data");
+        return Array.isArray(list) || list === null;
+      },
+      "not a Jaeger API",
+    );
+  },
+};
