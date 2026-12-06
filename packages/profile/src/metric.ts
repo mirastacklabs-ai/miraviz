@@ -135,6 +135,14 @@ function stats(d: MetricData): Stats {
   };
 }
 
+/** Snapshot range strings are unchecked input: re-emit as ISO when they parse, else sanitize (Q01). */
+export function isoOrSanitized(text: string): string {
+  const ms = Date.parse(text);
+  return Number.isFinite(ms) && Math.abs(ms) <= MAX_MS
+    ? new Date(ms).toISOString()
+    : sanitizeText(text, 40);
+}
+
 export function sourceOf(source: SummarySource, caps: Readonly<Caps>): SummarySource {
   const file = sanitizeText(source.file, caps.file);
   if (!("source" in source)) return { file, format: source.format };
@@ -144,7 +152,10 @@ export function sourceOf(source: SummarySource, caps: Readonly<Caps>): SummarySo
     source: sanitizeText(source.source, caps.source),
     connector: source.connector,
     query: sanitizeText(source.query, caps.query),
-    time: source.time === null ? null : { from: source.time.from, to: source.time.to },
+    time:
+      source.time === null
+        ? null
+        : { from: isoOrSanitized(source.time.from), to: isoOrSanitized(source.time.to) },
   };
 }
 
@@ -190,8 +201,8 @@ export function metricBuilder(
     const uniqueHints = [...new Set(hints.map((h) => sanitizeText(h, 120)))].slice(0, caps.hints);
 
     const time: MetricSummary["metric"]["time"] = {
-      start: st.empty && range !== null ? range.from : iso(st.startMs),
-      end: st.empty && range !== null ? range.to : iso(st.endMs),
+      start: st.empty && range !== null ? isoOrSanitized(range.from) : iso(st.startMs),
+      end: st.empty && range !== null ? isoOrSanitized(range.to) : iso(st.endMs),
       points: st.maxPoints,
       gapsPct: st.gapsPct,
     };

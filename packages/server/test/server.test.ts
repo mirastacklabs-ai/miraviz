@@ -297,7 +297,10 @@ describe("request checks (contracts §10.2), each failing on its own and in orde
     expect(errCode(await send({ path: "/" }))).toBe("E_TOKEN");
     expect((await send({ path: "/?token=" })).status).toBe(401);
     expect((await send({ path: `/?token=${token}x` })).status).toBe(401);
-    expect((await send({ path: `/?token=${token.slice(0, -1)}A` })).status).toBe(401);
+    expect(
+      (await send({ path: `/?token=${token.slice(0, -1)}${token.endsWith("A") ? "B" : "A"}` }))
+        .status,
+    ).toBe(401);
     expect((await send({ path: `/?token=${token}&token=${token}` })).status).toBe(401);
     expect(
       (await api("/api/panels/p-lat/data", {}, { headers: { "x-miraviz-token": "nope" } })).status,
