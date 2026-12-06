@@ -106,7 +106,11 @@ Bold ETA = milestone complete. Milestone acceptance criteria are in [plan.md §1
 | M7 | Charts, layouts, gallery | Tue 15 Dec | ⬜ |
 | M8 | Docs, eval, release | Wed 16 Dec | ⬜ |
 
-## Session handoff (2026-12-06 ~10:50 IST, orchestrator session 3 → 4)
+## Session handoff (2026-12-06 ~11:00 IST, orchestrator session 3 → 4)
+
+**Resume:** start a new session with "Resume the miraviz build from docs/execution.md → Session handoff". The scratchpad queue
+from session 3 is gone; everything needed is in this section. State re-verified at ~11:00: main `1d99846` clean, open PRs
+#31/#32/#35, nothing running, no worktrees, no containers.
 
 **Merged this session (21):** P2, MT2, MT3, MT6, P8, MT4, P1, LG4, MT5, TR3 (#23), P3 (#21), SK1 (#26), PR3 (#24), LG3 (#27),
 P9 (#22), PR2 (#30), P4 (#29), TR4 (#28), TR2 (#33), PR4 (#34) and earlier ones. DECISIONS.md on main: D-01..D-82, D-85, D-87.
@@ -117,7 +121,7 @@ Reserved in open PRs: **D-83, D-86 (LG2 #31), D-84 (P10 #32)**. Next free id: **
 | Task | PR / branch | State | Next step |
 |---|---|---|---|
 | **P10** (critical path) | #32 | Review fixes done (incl. the flaky-token test fix), D-84 on branch; CI green on ebb569f, but main moved (PR4 merged) | `gh pr update-branch 32`, confirm CI on the new head, merge. Then start **MT7** (first Docker integration task). |
-| **LG2** | #31, head dcd42ab | Review fixes + D-83 + D-86 (snapshot: loki/victorialogs may hold log OR metric data) pushed; full tests passed before the last commit; **lint has 1 error after the last merge** (likely prettier/unused import) | `scripts/dev.sh lint` → fix → full gate → CI → `gh pr comment 31` fix list → merge. |
+| **LG2** | #31, head dcd42ab | Review fixes + D-83 + D-86 (snapshot: loki/victorialogs may hold log OR metric data) pushed; full tests passed before the last commit; **CI failed on dcd42ab** (lint: 1 error after the last merge, likely prettier/unused import) | `scripts/dev.sh lint` → fix → full gate → CI → `gh pr comment 31` fix list → merge. |
 | **M7b** | #35, head e63590f | Done, CI green, **not reviewed yet**. Layouts were already implemented (`layout: {columns: 1..4}` only); added tick-label fix `timeAxisLabelLayout` (render-echarts `option/common.ts`), dark-token contrast fixes, responsive grid (900/560 px), goldens incl. dark PNG | qa-reviewer → fix → record D-88 (M7b choices 1–6 in the PR body) → merge. |
 | **SK2** | branch `task/SK2-guides`, head 9a3d764, **no PR yet** | 4 signal guides + 7 query guides with `json` examples (source examples validated via fixture snapshots + fixture sources config); log examples skipped by a `PENDING_STAGE` tolerance until LG2 lands | After LG2 merges: `git merge origin/main`, remove the `PENDING_STAGE` skip, promote the loki/victorialogs metric-volume `json-fragment` examples in logql.md/logsql.md to `json`, full gate, open PR `SK2: Signal + query guides` (Choices section), review, merge. |
 
@@ -132,6 +136,12 @@ Reserved in open PRs: **D-83, D-86 (LG2 #31), D-84 (P10 #32)**. Next free id: **
 - **PR5:** verify Pyroscope `SelectMergeProfile` field numbers (1 type, 2 selector, 3 start, 4 end) against a real Pyroscope and add a hex golden request; empty-match result → clear message or empty dataset (decide, log); stacks deeper than the adapter cap / sample caps → cut and flag truncation instead of an F_QUERY throw (plan §5.3; D-87 pending part); Connect 408 → F_TIMEOUT, 429 → F_LIMIT, prefix the Connect `code`; `isObj(query)` guards; clamp `extraTimeoutMs` ≤ 60 000 in the client; `src.destroy()` in a `finally` in the pprof adapter.
 - **LG5:** assert the 100k-line fixture page < 3 MB, and a LogQL metric query snapshot round-trips (D-86).
 - **MT7:** the live page E2E against real Prometheus/VM (range change re-queries; token/Host/query-text rejection).
+
+**For user review (orchestrator decisions, all logged in DECISIONS.md):** D-23..D-30, D-31..D-87 marked "(orchestrator)".
+Notable: D-75 (snapshot log table also capped at 2.5 MB of page-escaped JSON), D-80 (invisible Unicode stripped from all
+untrusted text), D-81 (PNG ≤ 16 384 px/side, ≤ 64 Mpx), D-86 (loki/victorialogs snapshots may hold metric data),
+D-87 pending part (profiles deeper than the adapter cap are cut and flagged in PR5, per plan §5.3). No open user question
+except C5 publish approval.
 
 **Orchestration lessons (session 3):**
 - CI does not run on a PR that conflicts with main (usually DECISIONS.md). Resolve by keeping rows in numeric id order; reserve D-ids per open PR in this handoff.
