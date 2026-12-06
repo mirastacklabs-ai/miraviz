@@ -1548,10 +1548,12 @@ export interface PageConfig {
   version: string;                         // miraviz version
   title: string; ask: string;
   theme: ThemeName;
+  tokens: ThemeTokens;                     // the resolved theme; widgets read colours and sizes from here
   columns: 1 | 2 | 3 | 4;
   header: {
     sources: string[];                     // per data entry: "<file basename>" or "<source> (<connector>)"; spec data order
     range: { from: string; to: string } | null;   // ISO (§11): union of the loaded ranges (provenance ranges, else data extent)
+    rangeText: string;                     // display: formatTime(fromMs,'s') + " – " + formatTime(toMs,'s') + " UTC"; "" if range is null
   };
   panels: PanelConfig[];                   // spec order
   live?: LiveConfig;                       // live mode only
@@ -1608,10 +1610,13 @@ export interface WaterfallData {
   services: string[];                      // sorted
   spans: WaterfallSpan[];                  // pre-order (§5.7)
 }
-export interface TableColumn { key: string; label: string; type: 'time' | 'text' | 'number' | 'level' | 'duration' }
+export interface TableColumn {
+  key: string; label: string; type: 'time' | 'text' | 'number' | 'level' | 'duration';
+  dict?: string[];                         // if present, the column's cells are integer indexes into dict (sorted, unique values)
+}
 export interface TableData {
   columns: TableColumn[];
-  rows: Array<Array<string | number | null>>;   // time = tsMs, duration = ms
+  rows: Array<Array<string | number | null>>;   // time = tsMs, duration = ms, dict columns = index
   totalRows: number;                       // rows before the cap
   truncated: boolean;                      // rows.length < totalRows
 }
@@ -1628,7 +1633,9 @@ export interface LiveConfig {
     options: string[];                     // configured sources of the same type, sorted (names only)
     timeless: boolean;                     // pprof-http or file
   }>;
-  panels: Record<string, { timeless: boolean }>;   // true → "capture again" button instead of the time picker (pprof-http)
+  /** timeless = every data entry of the panel is a file or pprof-http entry. Timeless panels with at least one
+   *  pprof-http entry show "capture again" instead of the time picker; file-only panels show neither. */
+  panels: Record<string, { timeless: boolean }>;
 }
 ```
 
@@ -1637,10 +1644,14 @@ trace-list `scatter` uses `traceListScatterOption`. `timeAxis` is true for the t
 trace `scatter`.
 
 Table columns:
-- log (`logTableData`): `ts` time, `level` level (normalized), `message` text (cut to 2000 chars), `labels` text
-  (`k=v` pairs, sorted, space-separated). Snapshot rows ≤ `SNAPSHOT_LOG_TABLE_MAX_ROWS` newest (D-11). Live rows =
-  all fetched lines (≤ `maxLogLines`). When capped, the notice is `showing <rows> of <total> lines`
-  (numbers with `,` thousands separators).
+- log (`logTableData`): `ts` time; `level` level (normalized, `dict` column); `message` text; `labels` text
+  (`k=v` pairs, sorted, space-separated, `dict` column, so each distinct label set is stored once).
+  - Snapshot: ≤ `SNAPSHOT_LOG_TABLE_MAX_ROWS` (10 000) newest rows, messages cut to `SNAPSHOT_LOG_MESSAGE_MAX` (500)
+    chars (D-11). LG5 asserts that the 100k-line fixture renders to HTML < 3 MB, with the volume computed over all
+    lines and the table capped at 10k.
+  - Live: messages cut to 2000 chars, rows added newest first while the canonical JSON of the `TableData` stays
+    ≤ `LIVE_LOG_TABLE_MAX_BYTES` (16 MiB), so a response stays under the 32 MiB cap.
+  - When capped, the notice is `showing <rows> of <total> lines` (numbers with `,` thousands separators).
 - trace (`traceListTable`): `start` time, `traceId` text, `service` text, `root` text, `duration` duration, `spans`
   number, `errors` number.
 
@@ -1664,15 +1675,20 @@ export interface SnapshotFile {
 }
 
 export declare function snapshotPath(cwd: string, specPath: string, dataId: string): string;
-//   → <cwd>/.miraviz/snapshots/<specName>.<dataId>.json
+//   → <cwd>/.miraviz/snapshots/<spec path relative to cwd, POSIX, minus ".miraviz.json" (else ".json")>/<dataId>.json
+//   e.g. spec a/x.miraviz.json, entry latency → .miraviz/snapshots/a/x/latency.json  (b/x.miraviz.json cannot collide)
 export declare function serializeDataset(d: Dataset): SerializedDataset;
 export declare function deserializeDataset(d: SerializedDataset): Dataset;
-export declare function readSnapshot(path: string): Promise<SnapshotFile>;    // E_FILE_NOT_FOUND, E_FILE_TOO_LARGE, E_PARSE (bad JSON or miravizSnapshot !== 1)
-export declare function writeSnapshot(path: string, s: SnapshotFile): Promise<void>;   // mkdir -p; temp file + rename; canonical JSON (§11)
+/** E_FILE_NOT_FOUND, E_FILE_TOO_LARGE (MAX_FILE_BYTES), E_PARSE: bad JSON, duplicate keys, miravizSnapshot !== 1, or a
+ *  structural mismatch with SnapshotFile (checked field by field: types, enums, required keys; label/attr records
+ *  built with nullProtoRecord). */
+export declare function readSnapshot(path: string): Promise<SnapshotFile>;
+export declare function writeSnapshot(path: string, s: SnapshotFile): Promise<void>;   // mkdir -p; temp file + rename; canonical JSON (§11); write-target realpath check (§5.10)
 ```
 - Snapshots never contain secrets: `provenance` has the source **name** only, never the URL, headers or env values.
-- A snapshot is found by path only (spec name + data id). `render` and `validate` use it for every source entry.
-  `profile <snapshot>` reports `SummarySource` with the provenance.
+- A snapshot is found by path (spec path + data id). Its `spec.file` and `spec.dataId` must match the spec being
+  validated or rendered, else the entry counts as not fetched (`E_NO_SNAPSHOT`). `render` and `validate` use the
+  snapshot for every source entry. `profile <snapshot>` reports `SummarySource` with the provenance.
 
 ---
 
@@ -1699,7 +1715,7 @@ export interface CodeInfo {
   code: DiagnosticCode;
   severity: Severity;
   exit: 0 | 1 | 2 | 3 | 4 | null;          // null: HTTP-only codes
-  http?: number;                           // live API status
+  http: number;                            // live API status; 422 for every E_* without its own status in the table
   message: string;                         // template; {placeholders} filled by the emitter
   suggestion?: string;                     // template
 }
@@ -1708,11 +1724,16 @@ export declare function exitCodeFor(diagnostics: Diagnostic[]): 0 | 1 | 2 | 3 | 
 ```
 
 **Exit codes (plan §11):** 0 ok (warnings allowed), 1 validation error, 2 input error, 3 internal, 4 backend error.
-When several apply: **3 > 2 > 4 > 1 > 0**.
+When several apply: **3 > 2 > 4 > 1 > 0**. Errors from a backend response never surface as exit 2: connectors wrap
+adapter `E_PARSE` → `F_QUERY` and oversize → `F_LIMIT` (§5.2).
+
+**HTTP status in the live API:** the HTTP column below. An `–` there means **422** (e.g. `E_PARSE` from a file
+entry, `E_TRANSFORM_KIND`, `E_UNKNOWN_LABEL`, `E_SIGNAL_CHART_MISMATCH`, `E_FILE_NOT_FOUND`, `E_OUTPUT_TOO_LARGE`
+during "Save snapshot").
 
 | Code | Sev | Exit | HTTP | Message template | Suggestion template |
 |---|---|---|---|---|---|
-| `E_SPEC_PARSE` | error | 1 | – | `spec is not valid JSON: {detail} at {line}:{col}` | `fix the JSON syntax` |
+| `E_SPEC_PARSE` | error | 1 | – | `spec is not valid JSON: {detail} at {line}:{col}` / `duplicate key "{key}" at {line}:{col}` | `fix the JSON syntax` / `remove one of the duplicate keys` |
 | `E_SCHEMA` | error | 1 | – | `{pointer}: {detail}` (e.g. `must be ≤ 200 chars`, `must be one of …`) | did-you-mean over the enum, or the allowed range |
 | `E_UNKNOWN_FIELD` | error | 1 | – | `unknown field "{name}"` | `did you mean "{x}"?` or `allowed: {fields}` |
 | `E_DUPLICATE_ID` | error | 1 | – | `panel id "{id}" is used more than once` | `use a unique kebab-case id` |
@@ -1720,7 +1741,7 @@ When several apply: **3 > 2 > 4 > 1 > 0**.
 | `E_TIME` | error | 1 | – | `time is required: data entry "{id}" uses a time-ranged source` / `time range is empty: from ≥ to` | `add "time": {"from": "now-1h", "to": "now"}` / `swap from and to` |
 | `E_TRANSFORM_KIND` | error | 1 | – | `{op} does not apply to {kind} data` | `{op} accepts {kinds}` |
 | `E_SOURCE_TYPE` | error | 1 | 400 | `source "{name}" is {type}, but data entry "{id}" was written for {specType}` | `pick a source of type {specType}: {names}` |
-| `E_COUNTER_NO_RATE` | error | 1 | – | `"{id}" is a counter plotted raw` | `add rate in the query (rate(x[5m])) or {"op": "rate"} as the first transform` |
+| `E_COUNTER_NO_RATE` | error | 1 | – | `"{id}" is a counter plotted raw` | `add rate in the query (rate(x[5m])) or {"op": "rate"} as the first transform; if it is not a counter, set "metricType": "gauge" on the data entry` |
 | `E_HIST_RAW_BUCKETS` | error | 1 | – | `histogram buckets plotted directly on {chart}` | `add {"op": "histogram_quantile", "q": 0.95} or use intent distribution with chart heatmap` |
 | `E_TOO_MANY_SERIES` | error | 1 | – | `{n} series on {chart} (max 20)` | `add {"op": "topk", "k": 10, "by": "max"} or {"op": "sum", "by": [...]}` |
 | `E_INTENT_CHART_MISMATCH` | error | 1 | – | `chart "{chart}" is not allowed for intent "{intent}"` | `use one of: {charts}` |
@@ -1739,7 +1760,7 @@ When several apply: **3 > 2 > 4 > 1 > 0**.
 | `E_PARSE` | error | 2 | – | `"{path}" is not valid {format}: {detail}` | `check the export; re-export from the source` |
 | `E_SOURCES_CONFIG` | error | 2 | – | `miraviz.sources.json: {detail}` | did-you-mean / `see the sources reference` |
 | `E_OUTPUT_TOO_LARGE` | error | 2 | – | `{format} output would be {size}; the limit is 25 MiB` | `reduce series (topk), range (window) or log lines` |
-| `E_INTERNAL` | error | 3 | 500 | `internal error: {detail}` | `please report this with the spec` |
+| `E_INTERNAL` | error | 3 | 500 | `internal error: {detail}` (also `not implemented` from pipeline stubs, §1.4) | `please report this with the spec` |
 | `F_AUTH` | error | 4 | 502 | `{source}: authentication failed ({status})` / `env var {NAME} is not set` | `check auth in miraviz.sources.json and the env var in .env.local` |
 | `F_TIMEOUT` | error | 4 | 504 | `{source}: no response within {ms} ms` | `narrow the time range or raise limits.timeoutMs` |
 | `F_QUERY` | error | 4 | 502 | `{source}: query failed: {backend message}` | `fix the query (see the query guide for {type})` |
@@ -1756,7 +1777,8 @@ When several apply: **3 > 2 > 4 > 1 > 0**.
 | `E_REQUEST` | error | – | 400 / 405 / 413 / 415 | `{detail}` (unknown field, bad value, method, size, content type) | – |
 | `E_NOT_FOUND` | error | – | 404 | `not found` | – |
 
-Every code in this table gets a failing-fixture test (CLAUDE.md).
+Every code in this table gets a failing-fixture test (CLAUDE.md), except `E_INTERNAL`, which no valid fixture can
+trigger. Its test injects a throwing stage through `PipelineDeps`.
 
 ---
 
@@ -1766,8 +1788,9 @@ General:
 - `miraviz --version` prints `<version>\n` and exits 0. `--help` on any command prints usage and exits 0.
 - An unknown command or flag, a missing argument or a bad flag value → `E_USAGE` (exit 2).
 - **`--json`** (every command): stdout gets exactly one compact canonical JSON document (§11) plus `\n`. Nothing is
-  written to stderr except on a crash. Without `--json`: readable text on stdout, diagnostics on stderr as
-  `<severity> <code> <file>#<pointer>: <message> (<suggestion>)`.
+  written to stderr except on a crash (the live server's request log is silenced too). Without `--json`: readable
+  text on stdout, diagnostics on stderr as `<severity> <code> <file>#<pointer>: <message> (<suggestion>)`. All
+  untrusted text has already been through `sanitizeText`, so no terminal escape or bidi control reaches the terminal.
 - **Failure envelope** (any command, `--json`): `{ "ok": false, "diagnostics": Diagnostic[] }` (≤ 50, sorted). The
   exit code comes from `exitCodeFor`.
 - **Stdout caps:** `profile` ≤ 4096 bytes; `validate` ≤ 50 diagnostics; every other command ≤ 16 KiB, where lists are
@@ -1780,19 +1803,20 @@ General:
 | `profile <data-file\|snapshot>` | `--json` | `ShapeSummary` (§5.4), no envelope | 0; 2 input errors |
 | `sources list` | `--json` | `{ ok: true, file: "miraviz.sources.json", sources: Array<{ name, type, flavor?, url, auth: Auth['type'], headers: string[] /* names only */ }> }` (sorted by name) | 0; 2 `E_SOURCES_CONFIG` |
 | `sources test <name>` | `--json` | `{ ok: boolean, result: ProbeResult }` | 0 ok; 4 probe failed; 1 `E_SOURCE_UNKNOWN`; 2 config |
-| `fetch <spec>` | `--data <id>` (repeatable; source entries only), `--from <TimeExpr> --to <TimeExpr>` (both or neither), `--source <dataId>=<name>` (repeatable; same connector type, else `E_SOURCE_TYPE`), `--json` | `{ ok: boolean, entries: FetchEntryResult[], diagnostics: Diagnostic[] }` (`ok` = no errors) | 0; 1 spec errors (nothing fetched); 2; 4 any `F_*` (successful entries are still written) |
+| `fetch <spec>` | `--data <id>` (repeatable; source entries only, a file entry → `E_USAGE`), `--from <TimeExpr> --to <TimeExpr>` (both or neither), `--source <dataId>=<name>` (repeatable; same connector type, else `E_SOURCE_TYPE`), `--json` | `{ ok: boolean, entries: FetchEntryResult[], diagnostics: Diagnostic[] }` (`ok` = no errors) | 0; 1 spec errors (nothing fetched); 2; 4 any `F_*` (successful entries are still written) |
 | `validate <spec>` | `--json` | `{ ok: boolean /* = valid */, valid, errorCount, warningCount, diagnostics, truncated }` | 0 valid (warnings allowed); 1; 2 |
 | `render <spec>` | `--html` `--svg` `--png` (any mix; none → HTML only, D-03), `--theme light\|dark`, `--out <dir>` (created if missing), `--json` | `{ ok: true, outputs: Array<{ format, file, bytes }>, diagnostics /* warnings */ }` | 0; 1; 2 |
-| `init <spec>` | `--from <data-file\|source>`, `--json` | `{ ok: true, file, from?: { file } \| { source } }` | 0; 2 (`E_FILE_EXISTS`, `E_FILE_NOT_FOUND`) |
-| `examples list` | `--json` | `{ ok: true, examples: Array<{ name, title, kind, intent, chart }> }` (sorted by name) | 0 |
-| `examples show <name>` | `--json` | `{ ok: true, name, title, description, spec: Spec, files: string[] }` | 0; 2 unknown name (`E_FILE_NOT_FOUND`) |
-| `examples copy <name>` | `--json` | `{ ok: true, dir, files: string[] }`: copies the spec and data into `<cwd>/<name>/` | 0; 2 (`E_FILE_EXISTS`) |
-| `serve <file.html>` | `--json` | `{ ok: true, file }`: opens `file://` in the default browser via the OS opener (`open` / `xdg-open` / `cmd /c start`); no server, no network | 0; 2 |
+| `init <spec>` (X1) | `--from <data-file\|source>`, `--json` | `{ ok: true, file, from?: { file } \| { source } }` | 0; 2 (`E_FILE_EXISTS`, `E_FILE_NOT_FOUND`) |
+| `examples list` (X1) | `--json` | `{ ok: true, examples: Array<{ name, title, kind, intent, chart }> }` (sorted by name) | 0 |
+| `examples show <name>` (X1) | `--json` | `{ ok: true, name, title, description, spec: Spec, files: string[] }` | 0; 2 (`E_USAGE` if `name` does not match `Id`; `E_FILE_NOT_FOUND` if unknown) |
+| `examples copy <name>` (X1) | `--json` | `{ ok: true, dir, files: string[] }`: copies the spec and data into `<cwd>/<name>/` | 0; 2 (`E_USAGE`, `E_FILE_EXISTS`) |
+| `serve <file.html>` (X1) | `--json` | `{ ok: true, file }`: opens the file in the default browser; no server, no network. Spawned with an argv array and **no shell**, always with the absolute path (so it never starts with `-`): macOS `open <abs>`, Linux `xdg-open <abs>`, Windows `rundll32 url.dll,FileProtocolHandler <file:// URL>` | 0; 2 |
 | `serve --live <spec>` | `--port <n>` (1024–65535, default random), `--no-open`, `--json` | one line `{ ok: true, url, port }` (url = `http://127.0.0.1:<port>/?token=<token>`), then runs until SIGINT/SIGTERM | 0 on signal; 1 spec errors (parse/schema/reference); 2 config/port in use (`E_USAGE`) |
 
 Notes:
-- Examples ship read-only in `plugin/examples/<name>/` (`spec.miraviz.json` + data + `README`), located relative to the
-  CLI bundle. These bundled assets are exempt from the cwd read rule.
+- Examples (X1) ship read-only in `plugin/examples/<name>/` (`spec.miraviz.json` + data + `README`), located relative
+  to the CLI bundle. These bundled assets are exempt from the cwd read rule. The release build copies the repo-root
+  `examples/` into `plugin/examples/`; X1 owns that build step.
 - Human output of `profile` is the same summary as `key: value` lines (≤ 4096 bytes).
 
 ---
@@ -1821,15 +1845,14 @@ Notes:
 | 1 | `Host` equals `127.0.0.1:<port>` or `localhost:<port>` (case-insensitive) | 403 `E_HOST` |
 | 2 | If `Origin` is present, it equals `http://127.0.0.1:<port>` or `http://localhost:<port>` | 403 `E_HOST` |
 | 3 | Token matches (constant-time compare): query `token` for `GET /`, `X-Miraviz-Token` for `/api/*`. A token in an API query string is ignored | 401 `E_TOKEN` |
-| 4 | Route exists; method allowed | 404 `E_NOT_FOUND`; 405 `E_REQUEST` |
+| 4 | Route exists, method allowed, and for `/api/panels/:id/data` the `:id` is a panel id of the spec | 404 `E_NOT_FOUND`; 405 `E_REQUEST` |
 | 5 | API: `Content-Type: application/json` | 415 `E_REQUEST` |
 | 6 | API: body ≤ 4096 bytes | 413 `E_REQUEST` |
-| 7 | Body is a JSON object whose keys ⊆ {`from`, `to`, `source`}; any other key (`query`, `expr`, `url`, `headers`, …) is rejected | 400 `E_REQUEST` |
-| 8 | `from`/`to`: both or neither, each a `TimeExpr` string, resolving to `from < to` | 400 `E_REQUEST` |
+| 7 | Body is a JSON object (no duplicate keys) whose keys ⊆ {`from`, `to`, `source`}; any other key (`query`, `expr`, `url`, `headers`, …) is rejected | 400 `E_REQUEST` |
+| 8 | `from`/`to`: both or neither, each a `TimeExpr` string within the §3.1 bounds, resolving to `from < to` | 400 `E_REQUEST` |
 | 9 | `source`: an object whose keys are source-backed data ids of that panel (`/api/snapshot`: of the spec) and whose values match `SourceName` | 400 `E_REQUEST` |
 | 10 | Each `source` value exists in the sources config | 400 `E_SOURCE_UNKNOWN` |
 | 11 | Each `source` value has the same connector type as the entry's spec source | 400 `E_SOURCE_TYPE` |
-| 12 | `:id` is a panel id of the spec | 404 `E_NOT_FOUND` |
 
 Request body (`PanelRequest`, §5.10): `{ from?: TimeExpr, to?: TimeExpr, source?: Record<dataId, sourceName> }`.
 Missing `from`/`to` → `spec.time`. Timeless panels (pprof-http, files) ignore them: a POST is "capture again".
@@ -1837,13 +1860,16 @@ Missing `from`/`to` → `spec.time`. Timeless panels (pprof-http, files) ignore 
 ### 10.3 Responses
 
 - Errors: `{ "error": { "code": DiagnosticCode, "message": string } }`, using the HTTP status from §8 (`F_*` → 502,
-  `F_TIMEOUT` → 504, `E_INTERNAL` → 500). Bodies never echo request content, URLs, headers or env values.
-- Response body cap 32 MiB: a larger payload → 502 `F_LIMIT`.
+  `F_TIMEOUT` → 504, `E_INTERNAL` → 500, any other `E_*` without its own status → 422). Messages are sanitized and
+  secret-scrubbed (§5.2). Bodies never echo request content, URLs, headers or env values.
+- Response body cap 32 MiB: a larger payload → 502 `F_LIMIT`. Log tables are capped earlier (§6), so a log panel
+  shows truncation rather than failing.
 - Headers on every response: `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`,
   `Referrer-Policy: no-referrer`. HTML: `Content-Security-Policy` = the live CSP (§5.8). JSON:
   `Content-Type: application/json; charset=utf-8` and `Content-Security-Policy: default-src 'none'`.
 - Per-source concurrency (`maxConcurrency`) and timeouts come from the source limits (shared `HttpClient`).
-- Logs (stderr): method, path without query string, status, duration. Never the token, bodies or secrets.
+- Logs (stderr): method, path without query string, status, duration. Never the token, bodies or secrets. Silent
+  under `--json`.
 
 ---
 
@@ -1855,10 +1881,9 @@ Helpers exported by `@miraviz/core` (the `format` and `hydrate` modules are brow
 export declare function canonicalJson(v: unknown): string;
 export declare function roundSig(n: number, digits: number): number;
 export declare function formatNumber(n: number, decimals: number): string;
-export declare function escapeHtml(s: string): string;                 // & < > " '
-export declare function escapeJsonForScript(json: string): string;     // < > & U+2028 U+2029 → \uXXXX
-export declare function parseDuration(d: string): number;              // ms; throws on a bad pattern
-export declare function parseTimeExpr(t: string, nowMs: number | null): number;   // nowMs null + relative → throws (render paths)
+export declare function escapeJsonForScript(json: string): string;     // the five characters of §5.8 → JSON unicode escapes
+export declare function parseDuration(d: string): number;              // ms; throws on a bad pattern or > 3650 d (§3.1)
+export declare function parseTimeExpr(t: string, nowMs: number | null): number;   // nowMs null + relative → throws (render paths); calendar + range bounds (§3.1)
 export declare function autoStep(rangeMs: number, target: number): number;        // ms (§3.3)
 export declare function hydrateOption(o: EChartsOptionJson): unknown;   // swaps $mv: placeholders for functions (§5.5)
 export declare function fnv1a32(s: string): number;
@@ -1891,8 +1916,13 @@ export declare function fnv1a32(s: string): number;
   meta = version only. ECharts is pinned to an exact version (no `^`/`~`) and has `animation: false`.
 - **SVG/PNG:** SSR at fixed size (`theme.size.pageWidth` × computed height); resvg with bundled fonts only
   (`loadSystemFonts: false`) and scale 2.
-- **Escaping:** HTML text escapes `& < > " '`. Embedded JSON per §5.8. SVG per §5.9. Every label, message and name from
-  data or backends is untrusted.
+- **Escaping:** HTML text escapes `& < > " '`. Embedded JSON per §5.8. SVG per §5.9. DOM insertion per §5.8. Every
+  label, message and name from data or backends is untrusted.
+- **Untrusted text (`sanitizeText(s, max)`):** used for every untrusted string that reaches a diagnostic, a summary,
+  terminal output or a live error body. In order: (1) remove ANSI/ESC sequences (`ESC [ … final byte`, `ESC ] … BEL|ST`,
+  and any other `ESC x`); (2) remove C0 controls except tab/newline, DEL, and C1 controls (U+0080–U+009F);
+  (3) remove bidi controls U+202A–U+202E and U+2066–U+2069; (4) collapse runs of whitespace (including tab/newline) to
+  one space and trim; (5) cut to `max` UTF-16 units with "…". The page and SVG do not use it; they rely on escaping.
 - Live mode and `fetch` are not deterministic. Rendering a saved snapshot is.
 - Golden tests compare bytes and update only through `pnpm golden:update`.
 
@@ -1900,17 +1930,17 @@ export declare function fnv1a32(s: string): number;
 
 ## Choices not specified by the plan
 
-1. Model types live in `@miraviz/core` and are re-exported by `@miraviz/adapters`: plan §5.1's import location still holds, and there is no package cycle.
+1. Every cross-package type (model types included) lives in `@miraviz/core` and is re-exported by the implementing package (e.g. `@miraviz/adapters`), so plan §5.1's import location still holds and there is no package cycle (§1.3).
 2. The core render pipeline receives its stages as injected `PipelineDeps`; `cli` wires them; `server` receives a ready `LiveSession`.
 3. `SvgNode`, `serializeSvg` and `composeSvg` live in `@miraviz/core` (plan §4 names no home for them).
 4. The generic table widget, `renderTableSvg` and `logTableData` live in `@miraviz/html`; trace-list table and scatter builders in `@miraviz/render-trace`.
-5. `@miraviz/html` imports `render-flame` and `render-trace` only for their widget scripts.
+5. `@miraviz/html` imports `render-echarts`, `render-flame` and `render-trace` only for `ECHARTS_BUNDLE_JS` and their widget scripts.
 6. Span `startNs`/`endNs` are `bigint` in memory and decimal strings on disk.
 7. Log `ts` is integer epoch ms; entries are stored newest first.
 8. A metric value is `null` for NaN, ±Inf or missing.
 9. `MetricMeta.step` is in milliseconds.
 10. Span attribute arrays and maps are stored as canonical JSON strings.
-11. Panel `data` accepts `string | string[]` (1–4 entries), so overlay comparison, dual axis, scatter correlation and `E_UNIT_MIX` can work.
+11. ~~Choice~~ **Decided by the user as D-15:** panel `data` is a string or a list of 1–4 data ids.
 12. Spec limits: title 120, ask 500, panel title 80, ids 48, ≤ 16 data entries, ≤ 12 panels, ≤ 8 transforms, spec file ≤ 256 KiB.
 13. `title` and `ask` are required; `$schema` accepts any string ≤ 256.
 14. The spec pins the query step at `time.step` (global, one place).
@@ -1937,7 +1967,7 @@ export declare function fnv1a32(s: string): number;
 35. `E_TOO_MANY_SERIES` applies to `line`, `area`, `area-stacked` and `line-dual-axis` (per axis).
 36. The level normalization table and the OTLP severity-number mapping in §3.7.
 37. Sources config is read from cwd only; `flavor` exists only for `prometheus`/`elasticsearch`; VictoriaTraces = `jaeger` with a URL prefix.
-38. `apikey` auth is allowed only for `elasticsearch`; `headers` may not carry `Authorization`/`Cookie`/`X-Api-Key`/`Proxy-Authorization`.
+38. `apikey` auth is allowed only for `elasticsearch`; `headers` may not carry auth, cookie or transport headers (full list in §4).
 39. Per-source limits add `maxResponseBytes` (100 MiB) and `maxConcurrency` (4) to the plan's limits.
 40. `.env.local` format, with `process.env` winning over `.env.local`.
 41. A missing env var for auth is reported as `F_AUTH`.
@@ -1946,10 +1976,10 @@ export declare function fnv1a32(s: string): number;
 44. Monotonic-check details for metric type inference (≥ 3 points, ≤ 1 reset).
 45. Units are inferred from metric-name suffixes and the OTLP unit.
 46. Truncation keeps the latest points, the newest logs, and the first series/spans/traces in input order.
-47. Files are parsed with the same `DEFAULT_LIMITS` as fetches.
+47. ~~Files use DEFAULT_LIMITS~~ **Decided by the user as D-13:** files use `FILE_LIMITS` (200 000 points/series, 5 000 series, 1 000 000 log lines, 100 000 spans/trace, 1 000 traces), bounded by the 500 MB file cap.
 48. Tempo search fetches every found trace by id, so search results carry full spans.
-49. A VictoriaLogs stats query is detected by a `| stats` pipe in the expression.
-50. Pyroscope is queried through `SelectMergeProfile` (pprof output); the query is split at its first `{`.
+49. A VictoriaLogs stats query is detected only by an explicit `| stats` pipe; the SK2 guide must always write it.
+50. Pyroscope is queried through `SelectMergeProfile` with a hand-encoded protobuf request (Connect, `application/proto`); the response is raw pprof; the query is split at its first `{`.
 51. pprof-http `url` is the base without `/debug/pprof`; cpu `seconds` defaults to 10 and extends the timeout.
 52. The HTTP status → `F_*` mapping in §5.2.2.
 53. Probe endpoints for `sources test` (§5.2.3).
@@ -1963,8 +1993,8 @@ export declare function fnv1a32(s: string): number;
 61. `W_STACKED_GAUGE` fires for stacked gauges unless the chain has `rate`/`increase`/`count_over_time`/`group_by_level`.
 62. `W_STALE_SNAPSHOT` also fires when the snapshot's source differs from the spec's.
 63. The gitignore check reads `<cwd>/.gitignore` lines; no git subprocess.
-64. Snapshot files are flat: `.miraviz/snapshots/<specName>.<dataId>.json`, overwritten on re-fetch.
-65. Live "Save snapshot" re-fetches with the page's range and sources, then writes the same snapshot paths plus `<specName>.html`.
+64. Snapshot paths mirror the spec path: `.miraviz/snapshots/<spec rel path minus ext>/<dataId>.json`, overwritten on re-fetch.
+65. Live "Save snapshot" is all or nothing: it re-fetches into memory, renders in memory, then renames temp files over the snapshot paths and `<specName>.html`.
 66. Render outputs go next to the spec by default, named `<specName>.<ext>`; each file is capped at 25 MiB.
 67. PNG is rendered at scale 2 (2400 px wide); SVG/PNG width is 1200 px.
 68. ECharts formatters are `$mv:` placeholder strings, hydrated in the browser and in SSR.
@@ -1977,10 +2007,10 @@ export declare function fnv1a32(s: string): number;
 75. Flame colours come from an FNV-1a hash of the frame name; nodes under 0.5 px are dropped from SVG.
 76. Critical path = repeatedly the child that ends last.
 77. SVG caps: 500 waterfall rows, 50 table rows.
-78. Log-table messages are cut to 2000 chars; live log tables show all fetched lines (≤ `maxLogLines`).
-79. `init` behaviour: no overwrite, a per-kind starter panel, and for sources an intentionally incomplete query.
-80. Examples are bundled under `plugin/examples/` (exempt from the cwd read rule); `copy` writes `<cwd>/<name>/`.
-81. `serve <file.html>` opens the file with the OS opener; it starts no server.
+78. Log-table messages are cut to 500 chars in snapshots and 2000 live; live log tables are capped at 16 MiB of table JSON (newest first); label sets and levels are stored once per distinct value (`dict` columns).
+79. `init` behaviour (X1): no overwrite, a per-kind starter panel, and for sources an intentionally incomplete query.
+80. Examples (X1) are bundled under `plugin/examples/` (exempt from the cwd read rule); `copy` writes `<cwd>/<name>/`.
+81. `serve <file.html>` (X1) opens the file with the OS opener, spawned with no shell; it starts no server.
 82. Live token: `?token=` on the page only, `X-Miraviz-Token` header on the API; Host is checked before the token; Origin is checked when present.
 83. Live request `source` is a map dataId → source name; `from`/`to` are optional `TimeExpr`s; body ≤ 4 KiB; response ≤ 32 MiB.
 84. Live payloads do not re-run semantic validator rules.
@@ -1988,12 +2018,30 @@ export declare function fnv1a32(s: string): number;
 86. Non-profile/validate stdout is capped at 16 KiB; `--data` and `--source` are repeatable.
 87. `sources list` prints header names only, never header values.
 88. Data `file` paths are relative to the spec's directory and must resolve under cwd.
-89. Raw (ungzipped) protobuf pprof files are not auto-detected.
+89. Raw (ungzipped) protobuf pprof files are not auto-detected (the pprof adapter still parses raw protobuf when the format is given).
 90. `E_TIME` checks mixed absolute/relative ranges only once they are resolved (fetch/live).
+91. Ids and source names must start with a letter.
+92. Duplicate JSON keys are rejected (`E_SPEC_PARSE` / `E_SOURCES_CONFIG` / `E_REQUEST`).
+93. Without `miraviz.sources.json`, `validate`/`render` use snapshot provenance for connector types.
+94. SSR SVG ids are rewritten to `p<panelIndex>-<n>`.
+95. The HTTP client does not follow redirects, counts decoded bytes, and scrubs secrets from error text.
+96. `sanitizeText` is applied to untrusted text in diagnostics, summaries and terminal output.
+97. Loki pages are at most 5 000 entries, paged backward with boundary de-duplication.
+98. Prometheus pre-fails only above the 11 000-point backend cap; otherwise it truncates.
+99. Live E_* errors without their own status return HTTP 422.
+100. `filter` regexes reject backreferences, lookarounds and nested quantifiers, and match at most the first 1024 chars of a value.
+101. Live `:id` is looked up before body checks; `PageConfig` carries the resolved `ThemeTokens`.
+102. Widget and page behaviours are listed in §5.8, with the data each needs.
 
 ## Questions for the user
 
-None open. The two conflicts found during A2 are resolved by the user and reflected here:
+None open. The user resolved D-11 to D-15 (D-13, D-14 and D-15 came from the qa review of this PR):
+- **D-13** (file limits): §2 `FILE_LIMITS`, §5.1.
+- **D-14** (ECharts bundle): one prebuilt `ECHARTS_BUNDLE_JS` with every chart type, inlined only when a page has an
+  ECharts panel (§1.1, §5.5, §5.8).
+- **D-15** (panel `data`): a string or a list of 1–4 data ids (§3.6).
+
+The two conflicts found during A2 itself:
 - **D-11** (100k log lines vs < 3 MB HTML): the volume chart uses all lines; the snapshot log table embeds at most
   `SNAPSHOT_LOG_TABLE_MAX_ROWS` = 10 000 newest lines, with a visible notice and the total count; the live page keeps
   its own cap (§3.6, §5.8, §6).
