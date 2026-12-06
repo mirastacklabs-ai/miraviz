@@ -10,6 +10,7 @@ export const ExitCode = {
   BACKEND: 4,
 } as const;
 
+import { fetchCommand } from "./fetch-cmd.js";
 import { sourcesCommand, type Deps, type Io } from "./sources-cmd.js";
 
 export type { Io, Deps } from "./sources-cmd.js";
@@ -63,6 +64,7 @@ export async function run(argv: string[], io: Io, deps: Deps = {}): Promise<numb
     return ExitCode.INPUT;
   }
   if (first === "sources") return sourcesCommand(args.slice(1), json, io, deps);
+  if (first === "fetch") return fetchCommand(args.slice(1), json, io, deps);
   const message = "not implemented yet";
   if (json) io.out(`${JSON.stringify({ error: { code: ExitCode.INTERNAL, message } })}\n`);
   else io.err(`miraviz ${first}: ${message}\n`);

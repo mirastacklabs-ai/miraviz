@@ -25,24 +25,26 @@ export interface Deps {
   /** Replaces `loadEnv(cwd)`. */
   env?: Record<string, string>;
   runtime?: Pick<RuntimeOptions, "http" | "connectors">;
+  /** Replaces the system clock (fetch only; fetchedAt is the one time-dependent snapshot field). */
+  clock?: { nowMs(): number };
 }
 
-const OUT_CAP = 16384;
-const MAX_DIAGNOSTICS = 50;
+export const OUT_CAP = 16384;
+export const MAX_DIAGNOSTICS = 50;
 
 export const SOURCES_USAGE = "sources list | test <name> [--json]";
 
-const bytes = (s: string): number => new TextEncoder().encode(s).length;
+export const bytes = (s: string): number => new TextEncoder().encode(s).length;
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 /** Every untrusted field is sanitized (§11) before it reaches a terminal. */
-function diagLine(d: Diagnostic): string {
+export function diagLine(d: Diagnostic): string {
   const where = `${sanitizeText(d.file ?? "", 128)}#${sanitizeText(d.pointer, 300)}`;
   const hint = d.suggestion ? ` (${sanitizeText(d.suggestion, 300)})` : "";
   return `${d.severity} ${d.code} ${where}: ${sanitizeText(d.message, 300)}${hint}\n`;
 }
 
-function fail(io: Io, json: boolean, diagnostics: Diagnostic[]): number {
+export function fail(io: Io, json: boolean, diagnostics: Diagnostic[]): number {
   const list = diagnostics.slice(0, MAX_DIAGNOSTICS);
   if (json) io.out(`${canonicalJson({ ok: false, diagnostics: list })}\n`);
   else for (const d of list) io.err(diagLine(d));
