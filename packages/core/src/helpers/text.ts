@@ -157,3 +157,17 @@ export function nullProtoRecord<V>(entries: Iterable<[string, V]>): Record<strin
   }
   return out;
 }
+
+const thousands = (n: number): string => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+
+/**
+ * Panel notice for a capped log table (§6, D-76): "showing 10,000 of 100,000 lines", plus " (fetch hit a limit)" when
+ * the LogData itself was truncated by a fetch limit. `null` when no row was cut.
+ */
+export function logTableNotice(
+  t: { rows: readonly unknown[]; totalRows: number; truncated: boolean },
+  fetchTruncated = false,
+): string | null {
+  if (!t.truncated) return null;
+  return `showing ${thousands(t.rows.length)} of ${thousands(t.totalRows)} lines${fetchTruncated ? " (fetch hit a limit)" : ""}`;
+}

@@ -4,7 +4,7 @@ import { formatTime } from "../format.js";
 import { inDateRange, type Loaded } from "./load-entries.js";
 
 /** Header sources (§6): `<file basename>` or `<source> (<connector>)`, in spec data order. */
-export function headerSources(spec: Spec, loaded: Loaded): string[] {
+export function headerSources(spec: Spec, loaded: Pick<Loaded, "loaded">): string[] {
   const out: string[] = [];
   for (const id of Object.keys(spec.data)) {
     const p = loaded.loaded[id]?.provenance;
@@ -20,7 +20,7 @@ export function headerSources(spec: Spec, loaded: Loaded): string[] {
 }
 
 /** Union of the entry ranges, or null (also when a bound cannot be formatted). */
-export function headerRange(loaded: Loaded): {
+export function headerRange(loaded: Pick<Loaded, "ranges">): {
   range: { from: string; to: string } | null;
   rangeText: string;
 } {

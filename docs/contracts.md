@@ -1357,12 +1357,18 @@ export declare function renderPage(input: PageInput): string;            // dete
 export declare function cspFor(mode: 'snapshot' | 'live'): string;    // returns CSP_SNAPSHOT or CSP_LIVE (core)
 export declare const TABLE_WIDGET_JS: string;                            // virtualized table; registers window.miravizWidgets.table
 export declare function renderTableSvg(t: TableData, theme: ThemeTokens, width: number, maxRows?: number /* 50 */): SvgNode;
-/** Snapshot: { maxRows: SNAPSHOT_LOG_TABLE_MAX_ROWS, messageMax: SNAPSHOT_LOG_MESSAGE_MAX }.
- *  Live: { maxBytes: LIVE_LOG_TABLE_MAX_BYTES, messageMax: 2000 }. Rows are added newest first until a cap is reached. */
-export declare function logTableData(d: LogData, caps: { maxRows?: number; maxBytes?: number; messageMax: number }): TableData;
+/** Snapshot (no `maxBytes`; D-75): `maxRows` defaults to SNAPSHOT_LOG_TABLE_MAX_ROWS, `maxPageBytes` (page-escaped JSON, `<>&`
+ *  and U+2028/9 count 6 bytes) to SNAPSHOT_LOG_TABLE_MAX_PAGE_BYTES (2.5 MB), `messageMax` to SNAPSHOT_LOG_MESSAGE_MAX.
+ *  Live: { maxBytes: LIVE_LOG_TABLE_MAX_BYTES (canonical JSON estimate), messageMax: 2000 }, no row cap unless given.
+ *  Rows are added newest first until a cap is reached (a plain cut, no sampling). NaN, negative or non-integer caps → E_INTERNAL. */
+export declare function logTableData(d: LogData, caps?: { maxRows?: number; maxBytes?: number; maxPageBytes?: number; messageMax?: number }): TableData;
+/** D-76: the single source of the log-table notice text; lives in core (§1.4) and is re-exported by html. Null when nothing was cut;
+ *  `fetchTruncated` (LogData.truncation.truncated) appends " (fetch hit a limit)". */
+export declare function logTableNotice(t: { rows: readonly unknown[]; totalRows: number; truncated: boolean }, fetchTruncated?: boolean): string | null;
 // constants (declared in core, §1.3):
 //   SNAPSHOT_LOG_TABLE_MAX_ROWS = 10000      (D-11)
 //   SNAPSHOT_LOG_MESSAGE_MAX    = 500        (chars per message in snapshot tables)
+//   SNAPSHOT_LOG_TABLE_MAX_PAGE_BYTES = 2621440 (D-75: page-escaped JSON budget of a snapshot log table)
 //   LIVE_LOG_TABLE_MAX_BYTES    = 16777216   (16 MiB of canonical TableData JSON per live response)
 ```
 
@@ -1601,7 +1607,9 @@ Pipeline behaviour:
   memory; (2) validate and render the static HTML in memory from those datasets; (3) only if every step succeeded,
   write each snapshot and `<specName>.html` to temp files in their target directories, then rename all of them. Any
   failure writes nothing and returns the error. This deliberately overwrites the snapshots from `fetch` and the
-  HTML from `render` (same paths); the page says so on the button's tooltip.
+  HTML from `render` (same paths); the page says so on the button's tooltip. Temp files are exclusive and uniquely
+  named; the saved `<specName>.html` has mode 0600 like snapshots (D-68); a symlink at a target is refused
+  (`E_PATH`); an already aborted `signal` (also for a queued save) fails before anything is fetched or written.
 - **init** (task X1): refuses to overwrite (`E_FILE_EXISTS`). `from` names an existing file → a `FileEntry` plus one panel picked
   from its summary: counter → `rate` + `line`; histogram → `histogram_quantile` 0.95 + `line`; gauge/unknown →
   `line`; log → `group_by_level` + `bar`; trace → `trace-list` + `scatter`; profile → `flame` + `flamegraph`.
@@ -1756,7 +1764,8 @@ Table columns:
     lines and the table capped at 10k.
   - Live: messages cut to 2000 chars, rows added newest first while the canonical JSON of the `TableData` stays
     ≤ `LIVE_LOG_TABLE_MAX_BYTES` (16 MiB), so a response stays under the 32 MiB cap.
-  - When capped, the notice is `showing <rows> of <total> lines` (numbers with `,` thousands separators).
+  - When capped, the notice is `showing <rows> of <total> lines` (numbers with `,` thousands separators), plus ` (fetch hit a limit)`
+    when the LogData itself was truncated; text from core `logTableNotice` only (D-76). Snapshot rows: newest 10 000 and ≤ 2.5 MB (D-75).
 - trace (`traceListTable`): `start` time, `traceId` text, `service` text, `root` text, `duration` duration, `spans`
   number, `errors` number.
 
@@ -1962,8 +1971,8 @@ Notes:
 | 7 | Body is a JSON object (no duplicate keys) whose keys ⊆ {`from`, `to`, `source`}; any other key (`query`, `expr`, `url`, `headers`, …) is rejected | 400 `E_REQUEST` |
 | 8 | `from`/`to`: both or neither, each a `TimeExpr` string within the §3.1 bounds, resolving to `from < to` | 400 `E_REQUEST` |
 | 9 | `source`: an object whose keys are source-backed data ids of that panel (`/api/snapshot`: of the spec) and whose values match `SourceName` | 400 `E_REQUEST` |
-| 10 | Each `source` value exists in the sources config | 400 `E_SOURCE_UNKNOWN` |
-| 11 | Each `source` value has the same connector type as the entry's spec source | 400 `E_SOURCE_TYPE` |
+| 10 | Each `source` value exists in the sources config | 400 `E_SOURCE_UNKNOWN` (fixed text, D-70) |
+| 11 | Each `source` value has the same connector type as the entry's spec source | 400 `E_SOURCE_TYPE` (fixed text, D-70) |
 
 Request body (`PanelRequest`, §5.10): `{ from?: TimeExpr, to?: TimeExpr, source?: Record<dataId, sourceName> }`.
 Missing `from`/`to` → `spec.time`. Timeless panels (pprof-http, files) ignore them: a POST is "capture again".
@@ -1972,7 +1981,13 @@ Missing `from`/`to` → `spec.time`. Timeless panels (pprof-http, files) ignore 
 
 - Errors: `{ "error": { "code": DiagnosticCode, "message": string } }`, using the HTTP status from §8 (`F_*` → 502,
   `F_TIMEOUT` → 504, `E_INTERNAL` → 500, any other `E_*` without its own status → 422). Messages are sanitized and
-  secret-scrubbed (§5.2). Bodies never echo request content, URLs, headers or env values.
+  secret-scrubbed (§5.2). Bodies never echo request content, URLs, headers or env values: on the live routes the
+  `E_REQUEST` / `E_SOURCE_*` texts are fixed (D-70; `E_SOURCE_UNKNOWN` "source is not in miraviz.sources.json",
+  `E_SOURCE_TYPE` "source has a different connector type"; the §8 templates apply to `fetch` and the CLI only).
+- A failure answered before the request body is read (403, 401, 404, 405, 415, 413) sends `Connection: close` and
+  does not drain the body (D-70). Also on every response: `X-Frame-Options: DENY`. Duplicate `Host`, `Origin`,
+  token, `Content-Type` or `Content-Length` headers fail their check; a missing `Host` → 403; `Content-Type` is
+  `application/json` with an optional `charset=utf-8` only.
 - Response body cap 32 MiB: a larger payload → 502 `F_LIMIT`. Log tables are capped earlier (§6), so a log panel
   shows truncation rather than failing.
 - Headers on every response: `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`,
@@ -1981,6 +1996,8 @@ Missing `from`/`to` → `spec.time`. Timeless panels (pprof-http, files) ignore 
 - Per-source concurrency (`maxConcurrency`) and timeouts come from the source limits (shared `HttpClient`).
 - Logs (stderr): method, path without query string, status, duration. Never the token, bodies or secrets. Silent
   under `--json`.
+- Known exposure (D-69): the token in the opened URL is briefly visible to other local users in the process list of
+  the browser-open command. Accepted: the URL form is fixed above and the server is loopback-only.
 
 ---
 

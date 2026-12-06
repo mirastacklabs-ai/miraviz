@@ -71,6 +71,9 @@ importers:
       '@miraviz/render-flame':
         specifier: workspace:*
         version: link:../render-flame
+      '@miraviz/server':
+        specifier: workspace:*
+        version: link:../server
       '@miraviz/snapshot':
         specifier: workspace:*
         version: link:../snapshot
@@ -163,7 +166,11 @@ importers:
         specifier: workspace:*
         version: link:../themes
 
-  packages/server: {}
+  packages/server:
+    dependencies:
+      '@miraviz/core':
+        specifier: workspace:*
+        version: link:../core
 
   packages/snapshot:
     dependencies:

@@ -12,6 +12,7 @@ export const ExitCode = {
 
 import { fetchCommand } from "./fetch-cmd.js";
 import { profileCommand } from "./profile-cmd.js";
+import { serveCommand } from "./serve-cmd.js";
 import { renderCommand } from "./render-cmd.js";
 import { validateCommand } from "./validate-cmd.js";
 import { sanitizeText } from "@miraviz/core";
@@ -75,6 +76,7 @@ export async function run(argv: string[], io: Io, deps: Deps = {}): Promise<numb
   if (first === "profile") return profileCommand(args.slice(1), json, io, deps);
   if (first === "sources") return sourcesCommand(args.slice(1), json, io, deps);
   if (first === "fetch") return fetchCommand(args.slice(1), json, io, deps);
+  if (first === "serve") return serveCommand(args.slice(1), json, io, deps);
   if (first === "render") return renderCommand(args.slice(1), json, io, deps);
   if (first === "validate") return validateCommand(args.slice(1), json, io, deps);
   return fail(io, json, [
