@@ -37,7 +37,7 @@ intent. The CLI draws it from the actual data. `schema/v1.json` is the source of
 - **`panels`**: 1 to 12 panels, each with an `id`, `title`, `intent`, `data` (one data id, or 1 to 4), a `chart` and a `rationale` (at most 200 characters, shown in the page).
 - **`intent`** says why: `trend`, `distribution`, `ranking`, `comparison`, `composition`, `correlation`, `single-value`, `log-volume`, `log-table`, `trace-waterfall`, `trace-list`, `flame` or `flame-diff`. Each intent allows only some charts; a wrong pair is `E_INTENT_CHART_MISMATCH`.
 - **`chart`**: `line`, `area`, `area-stacked`, `bar`, `bar-horizontal`, `bar-grouped`, `bar-stacked`, `line-dual-axis`, `scatter`, `histogram`, `heatmap`, `boxplot`, `stat`, `gauge`, `table`, `waterfall` or `flamegraph`.
-- **`transform`**: a closed list of operations that run after the fetch (`rate`, `sum`, `histogram_quantile`, `topk`, `filter`, `window`, `resample`, `group_by_level`, `diff` and more). No expressions and no code.
+- **`transform`**: a closed list of operations that run after the fetch (`rate`, `sum`, `histogram_quantile`, `bucketize`, `topk`, `filter`, `window`, `resample`, `group_by_level`, `diff` and more). No expressions and no code.
 - **`layout`**: `{ "columns": 1-4 }`. **`theme`**: `light` or `dark`.
 
 ## Full references
