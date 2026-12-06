@@ -53,7 +53,9 @@ scripts/dev.sh install | lint | typecheck | test | build | format
 ```
 - `test` builds first (the e2e test runs `plugin/bin/miraviz`); `build` writes the gitignored `plugin/bin/miraviz.mjs`.
 - Use these for every install/build/test; never run node/pnpm on the host.
-- Integration backends: the docker compose stack from P11 only. Never point tests at real or shared endpoints.
+- Integration backends: the docker compose stack from P11 only, via `scripts/it.sh up|seed|smoke|down|status <profile>`
+  (profiles metrics, logs, logs-compat, traces, profiles; one at a time; see `tests/integration/README.md`).
+  Never point tests at real or shared endpoints.
 - Long runs: one background waiter, tailing the log, that exits on success, on failure
   (`FAIL|ERROR|Traceback|exit [1-9]`) or on job death. Stop compose stacks when done.
 

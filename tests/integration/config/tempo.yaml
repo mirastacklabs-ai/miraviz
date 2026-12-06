@@ -1,0 +1,40 @@
+# Single-binary Tempo for local integration tests: local storage, OTLP receivers, no auth.
+stream_over_http_enabled: true
+server:
+  http_listen_port: 3200
+  log_level: warn
+distributor:
+  receivers:
+    otlp:
+      protocols:
+        http:
+          endpoint: 0.0.0.0:4318
+        grpc:
+          endpoint: 0.0.0.0:4317
+ingester:
+  max_block_duration: 5m
+compactor:
+  compaction:
+    block_retention: 1h
+storage:
+  trace:
+    backend: local
+    wal:
+      path: /var/tempo/wal
+      ingestion_time_range_slack: 24h
+    local:
+      path: /var/tempo/blocks
+# Seeded spans are minutes old; the default 2m slack would hide them from search.
+live_store:
+  complete_block_timeout: 24h
+  wal:
+    ingestion_time_range_slack: 24h
+block_builder:
+  wal:
+    ingestion_time_range_slack: 24h
+# Search the live store for the whole test lifetime instead of only the last 15-30 min
+# (the backend is only consulted for data older than 24h, which never exists here).
+query_frontend:
+  search:
+    query_backend_after: 24h
+    query_ingesters_until: 24h
