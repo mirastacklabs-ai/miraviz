@@ -1,0 +1,68 @@
+# Troubleshooting
+
+## `miraviz: command not found`
+
+Run it through Node: `node ${CLAUDE_PLUGIN_ROOT}/bin/miraviz.mjs <args>` (plugin) or `node plugin/bin/miraviz.mjs <args>` (source build).
+See [install](install.md).
+
+## `Node.js >= 22.12 is required`
+
+Upgrade Node. The launcher exits with code 3 and prints the version it found.
+
+## `bundle missing`
+
+You are running from a clone that has not been built. Run `scripts/dev.sh build`.
+
+## `E_SOURCES_CONFIG`: not found in the working directory
+
+`fetch`, `serve --live` and `sources` read `miraviz.sources.json` from the current directory only (no upward search). `cd` to the directory that holds it.
+
+## `F_AUTH`: env var NAME is not set
+
+The source names an environment variable that is missing or empty. Put `NAME=value` in `.env.local` in the working directory, or export it. The real environment wins over the file.
+Other `F_AUTH` messages mean the backend rejected the credentials: check the token and the `auth` type.
+
+## `F_UNREACHABLE`
+
+The URL is wrong or the backend is down. Run `miraviz sources test <name>`. Check the scheme, host, port and any path prefix
+(for VictoriaTraces, the Jaeger API prefix belongs in `url`).
+
+## `F_TIMEOUT` or `F_LIMIT`
+
+Narrow the time range, aggregate in the query (`sum by`, `rate`, `topk`), pin a larger step with `time.step`, or raise `limits` for that source.
+
+## `F_QUERY`
+
+The backend rejected the query and its message is shown. Fix the query; see the query guide for the connector in the [sources page](sources.md).
+
+## `E_NO_SNAPSHOT` or `W_STALE_SNAPSHOT`
+
+A source entry has no snapshot, or the snapshot came from a different query or source. Run `miraviz fetch <spec>` (add `--data <id>` for one entry).
+
+## `E_COUNTER_NO_RATE`, `E_TOO_MANY_SERIES`, `E_INTENT_CHART_MISMATCH`
+
+Validation caught a misleading chart. Apply the suggestion in the diagnostic and see [error codes](errors.md).
+
+## `E_PATH`: outside the working directory
+
+Paths must be under the current directory. Move the file, or for outputs use `--out <dir>`.
+
+## `E_FILE_EXISTS`
+
+`init` and `examples copy` never overwrite. Choose another name.
+
+## `E_FORMAT_UNKNOWN` or `E_PARSE`
+
+The file is not one of the supported formats, or is damaged. The suggestion lists supported formats; re-export the data.
+
+## The live page shows 401 or 403
+
+The token is for one server process, so use the URL printed by the current `serve --live` run, and open it at `127.0.0.1`. A reverse proxy or another host name is refused (`E_HOST`).
+
+## The browser does not open
+
+`serve` ignores a missing opener and still prints the URL. Open it yourself, or use `--no-open`.
+
+## Still stuck
+
+Run the command with `--json` and read the diagnostics: each has a code, a pointer and a suggestion. For `E_INTERNAL`, open an issue with the spec attached.
