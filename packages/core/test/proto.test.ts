@@ -164,6 +164,13 @@ describe("protoWrite / protoReader", () => {
     expect(readAll(protoWrite([{ field: 1, value: -(1n << 63n) }]))).toHaveLength(1);
   });
 
+  it("accepts exactly [-2^63, 2^64-1] and nothing outside", () => {
+    for (const ok of [(1n << 64n) - 1n, -(1n << 63n)])
+      expect(() => protoWrite([{ field: 1, value: ok }])).not.toThrow();
+    for (const bad of [1n << 64n, -(1n << 63n) - 1n])
+      expect(() => protoWrite([{ field: 1, value: bad }])).toThrow(RangeError);
+  });
+
   it("rejects invalid field numbers when writing", () => {
     expect(() => protoWrite([{ field: 0, value: 1n }])).toThrow(RangeError);
   });

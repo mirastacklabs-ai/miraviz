@@ -114,6 +114,10 @@ describe("formatValue", () => {
     expect(formatValue(1048576, "bytes")).toBe("1 MiB");
     expect(formatValue(999999, "bits/s")).toBe("1 Mbit/s");
   });
+  it("carries at the 3-digit rounding boundary (59.996 min, 999.5)", () => {
+    expect(formatValue(59.996 * 60, "seconds")).toBe("1 h");
+    expect(formatValue(999.5)).toBe("1k");
+  });
   it("keeps a value below the step ratio in its unit when it rounds to 1020..1023 (3 digits)", () => {
     // §5.9 "3 significant digits": 1023.7 prints as 1020 B (not yet 1024), the next unit starts at 1024
     expect(formatValue(1023.7, "bytes")).toBe("1020 B");
