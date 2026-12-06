@@ -1359,12 +1359,22 @@ Page skeleton. Elements appear in this order, with no whitespace between tags an
   JSON unicode escapes, each written as a backslash followed by `u` and four hex digits: less-than → `u003c`,
   greater-than → `u003e`, ampersand → `u0026`, LINE SEPARATOR (U+2028) → `u2028`, PARAGRAPH SEPARATOR (U+2029) →
   `u2029`.
+- **Page meta line (D-29):** `{sources}` joined with `, `, then ` · ` and `{range}` (`header.rangeText`); the separator
+  is dropped when either part is empty. No widget `<script>` element is emitted when no widget is used.
+- **Input validation:** `renderPage` throws `E_INTERNAL` when `input.mode` differs from `config.mode`, when a live page
+  carries non-empty `data.panels`, or when `config.columns` is not an integer in 1..4.
+- **Notices (D-28):** the shell renders each panel's `PanelData.notices` in a `.mv-notices` block between the panel
+  heading and `.mv-body`, for every widget including echarts. Widgets must not render notices themselves. The live
+  shell drops a response when a newer request for the same panel was made, and rejects a payload whose
+  `config.id` differs from the requested panel id or whose `data.notices` is not an array (shown as `E_INTERNAL`).
 - **Build-time check:** every inlined script (`ECHARTS_BUNDLE_JS`, widget scripts, bootstraps) must not contain
   `</script` or `<!--` (case-insensitive). The html package's build fails otherwise.
 - The bootstrap reads both JSON blocks, rebuilds each option (`joinOption`, §6), calls `hydrateOption`, and calls
   `echarts.init` (canvas renderer) per `echarts` panel. It calls `echarts.connect('mv-time')` for every panel with
   `timeAxis: true` (synced cursor and zoom). Widget panels are handed to
-  `window.miravizWidgets[widget](el, data, config, tokens)`, where `tokens` = `PageConfig.tokens` (§6).
+  `window.miravizWidgets[widget](el, data, config, tokens)` (D-28), where `el` is the panel's `.mv-body`, `data` is the
+  full `PanelData` (the widget payload is `data.widget`), `config` is the `PanelConfig`, and `tokens` =
+  `PageConfig.tokens` (§6).
 - The snapshot bootstrap makes no network requests. The live bootstrap calls only `/api/*` on its own origin (§10).
 - **DOM safety (XSS):** widgets, bootstraps and the live page insert data only through `textContent`,
   `createElement`/`setAttribute` (attribute names fixed in code, never `on*`, `href` or `src`), or ECharts options.
@@ -1383,7 +1393,7 @@ Page skeleton. Elements appear in this order, with no whitespace between tags an
 | echarts panels | hover tooltip; legend toggle (ECharts legend); time-axis zoom/brush; synced cursor + zoom across `timeAxis` panels | option, `timeAxis` |
 | flame widget | click a frame to zoom (it becomes the full width); click the root to reset; search box highlights matching frames (case-insensitive substring) and shows their total share | `FlameWidgetData` |
 | waterfall widget | expand/collapse a span's subtree; click a span to show its attrs; critical-path spans highlighted with `color.criticalPath` | `WaterfallData` |
-| table widget | virtualized scrolling (rows at `tableRowHeight`); a filter box: case-insensitive substring over all text columns; a level column renders in `levels` colours; notices shown above the table | `TableData`, `PanelData.notices` |
+| table widget | virtualized scrolling (rows at `tableRowHeight`); a filter box: case-insensitive substring over all text columns; a level column renders in `levels` colours (notices are rendered by the shell, D-28) | `TableData` |
 | every panel | rationale as subtitle (with a `title` tooltip); notices (truncation, "1 of N") | `PanelConfig`, `PanelData` |
 | live page | time picker (presets plus absolute from/to); after a zoom brush on a time panel, a "query this range" button that sends the brushed range as ISO; refresh; auto-refresh selector (off, 10/30/60/300 s); per-data-entry source dropdown; per-panel loading, error (code + message, as text) and truncated states; "capture again" instead of the time picker on timeless panels; "Save snapshot" button | `LiveConfig`, §10 |
 

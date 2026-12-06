@@ -9,7 +9,7 @@
     "node": ">=22.12"
   },
   "scripts": {
-    "build": "pnpm --filter @miraviz/cli build",
+    "build": "pnpm --filter @miraviz/render-echarts build:bundle && pnpm --filter @miraviz/html build:browser && pnpm --filter @miraviz/cli build",
     "test": "pnpm build && vitest run",
     "lint": "eslint .",
     "typecheck": "tsc -p tsconfig.json --noEmit",
