@@ -44,7 +44,7 @@ export function buildUrl(source: ResolvedSource, req: HttpRequest): URL {
   }
   const url = new URL(source.url.href);
   const base = url.pathname.replace(/\/+$/, "");
-  url.pathname = `${base}/${req.path.map(encodeURIComponent).join("/")}`;
+  url.pathname = `${base}/${req.path.map(encodeURIComponent).join("/")}${req.trailingSlash === true ? "/" : ""}`;
   url.search = "";
   url.hash = "";
   const params = req.params ?? {};
@@ -178,7 +178,11 @@ export function createSharedHttp(opts: { fetch?: FetchFn } = {}): SharedHttp {
       headers[lower] = v;
     }
 
-    const { timeoutMs } = source.limits;
+    const extra =
+      req.extraTimeoutMs !== undefined && Number.isFinite(req.extraTimeoutMs)
+        ? Math.max(0, req.extraTimeoutMs)
+        : 0;
+    const timeoutMs = source.limits.timeoutMs + extra;
     const maxResponseBytes =
       req.maxBytes === undefined
         ? source.limits.maxResponseBytes
