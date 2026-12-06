@@ -1,0 +1,22 @@
+{
+  "sources": {
+    "prom-prod": { "type": "prometheus", "url": "http://localhost:9090" },
+    "vm-prod": {
+      "type": "prometheus",
+      "flavor": "victoriametrics",
+      "url": "http://localhost:8428"
+    },
+    "loki-prod": { "type": "loki", "url": "http://localhost:3100" },
+    "vlogs-prod": { "type": "victorialogs", "url": "http://localhost:9428" },
+    "es-prod": {
+      "type": "elasticsearch",
+      "url": "http://localhost:9200",
+      "auth": { "type": "apikey", "keyEnv": "ES_API_KEY" }
+    },
+    "jaeger-prod": { "type": "jaeger", "url": "http://localhost:16686" },
+    "tempo-prod": { "type": "tempo", "url": "http://localhost:3200" },
+    "zipkin-prod": { "type": "zipkin", "url": "http://localhost:9411" },
+    "pyroscope-prod": { "type": "pyroscope", "url": "http://localhost:4040" },
+    "app-pprof": { "type": "pprof-http", "url": "http://localhost:6060" }
+  }
+}

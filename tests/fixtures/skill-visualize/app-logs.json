@@ -1,0 +1,44 @@
+{
+  "status": "success",
+  "data": {
+    "resultType": "streams",
+    "result": [
+      {
+        "stream": {
+          "app": "checkout",
+          "level": "info",
+          "namespace": "prod"
+        },
+        "values": [
+          ["1700000000000000000", "order placed"],
+          ["1700000020000000001", "order placed"],
+          ["1700000040000000002", "cart loaded"],
+          ["1700000060000000003", "order placed"]
+        ]
+      },
+      {
+        "stream": {
+          "app": "checkout",
+          "level": "warn",
+          "namespace": "prod"
+        },
+        "values": [
+          ["1700000080000000004", "slow upstream response"],
+          ["1700000100000000005", "retrying payment"]
+        ]
+      },
+      {
+        "stream": {
+          "app": "checkout",
+          "level": "error",
+          "namespace": "prod"
+        },
+        "values": [
+          ["1700000120000000006", "payment timeout"],
+          ["1700000140000000007", "payment timeout"],
+          ["1700000160000000008", "upstream timeout"]
+        ]
+      }
+    ]
+  }
+}
