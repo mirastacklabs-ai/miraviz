@@ -1103,6 +1103,8 @@ Definitions:
 - `selfPct`: 1 decimal. `highCardinality` threshold: cardinality > 50.
 - Build-time string caps (cut with "…"): `source.file` ≤ 200, `source.source` ≤ 48, `metric.name` ≤ 200, label and
   service names ≤ 64.
+- A metric dataset with no points (D-31): `time.start`/`time.end` take the snapshot range when there is one (else the
+  epoch), and the hint `no data points` is always added first.
 - `messageTemplate`: replace UUIDs, hex runs ≥ 8, IPv4 addresses, numbers and `"…"` quoted strings with `<*>`; collapse
   whitespace; cut to 120 chars.
 - Hints, in this order, deduplicated, at most 5. Exact text: `counter: use rate`;
