@@ -5,7 +5,7 @@ import type { LiveSession, PipelineDeps, SourcesConfig } from "../contracts/inde
 import { MiravizError } from "../errors.js";
 import { SOURCES_FILE } from "../sources/index.js";
 import { parseSpec } from "../spec/parse-spec.js";
-import { referenceIssues } from "./fetch-reference.js";
+import { runRules } from "../validator/run.js";
 import { liveHtml } from "./live-html.js";
 import { livePanel } from "./live-panel.js";
 import type { LiveContext } from "./live-request.js";
@@ -34,8 +34,8 @@ export async function live(deps: PipelineDeps, specPath: string): Promise<LiveSe
     }
     sources = { sources: {} };
   }
-  const issues = referenceIssues(spec, sources, specFile);
-  if (issues.length > 0) throw new MiravizError(issues);
+  const issues = runRules({ spec, specFile, sources, entries: {}, panels: [] }, "reference");
+  if (issues.some((d) => d.severity === "error")) throw new MiravizError(issues);
 
   const config = sources;
   let runtime: ReturnType<PipelineDeps["connectors"]> | undefined;

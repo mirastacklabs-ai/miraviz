@@ -101,7 +101,10 @@ interface Started {
   opened: string[];
 }
 
-function start(argv: string[], opts: { fetch?: typeof globalThis.fetch } = {}): Started {
+function start(
+  argv: string[],
+  opts: { fetch?: typeof globalThis.fetch; realStages?: boolean } = {},
+): Started {
   let out = "";
   let err = "";
   let stop: () => void = () => undefined;
@@ -120,7 +123,7 @@ function start(argv: string[], opts: { fetch?: typeof globalThis.fetch } = {}): 
       clock: { nowMs: () => Date.parse("2026-12-06T12:00:00.000Z") },
       openUrl: (u) => opened.push(u),
       untilShutdown: () => shutdown,
-      stages: fakeStages,
+      ...(opts.realStages === true ? {} : { stages: fakeStages }),
     },
   );
   return { code, out: () => out, err: () => err, stop: () => stop(), opened };
@@ -227,6 +230,37 @@ describe("serve --live --json", () => {
       "--json",
     ]);
     expect(JSON.parse(await firstLine(s)).port).toBe(free);
+    s.stop();
+    expect(await s.code).toBe(0);
+  });
+});
+
+describe("serve --live: real pipeline stages", () => {
+  it("POST /api/panels/<id>/data returns a real PanelPayload (no E_INTERNAL)", async () => {
+    put("s.miraviz.json", SPEC);
+    put("miraviz.sources.json", SOURCES);
+    const okFetch = (async () =>
+      new Response('{"status":"success","data":{"resultType":"matrix","result":[]}}', {
+        status: 200,
+      })) as unknown as typeof globalThis.fetch;
+    const s = start(["serve", "--live", "s.miraviz.json", "--no-open", "--json"], {
+      realStages: true,
+      fetch: okFetch,
+    });
+    const j = JSON.parse(await firstLine(s));
+    const token = new URL(j.url).searchParams.get("token") as string;
+    const r = await http(`http://127.0.0.1:${j.port}/api/panels/p1/data`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-miraviz-token": token },
+      body: "{}",
+    });
+    expect(r.status).toBe(200);
+    const p = JSON.parse(r.text);
+    expect(p.config).toMatchObject({ id: "p1", widget: "echarts", chart: "line", timeAxis: true });
+    expect(p.config.option).toBeTruthy();
+    expect(Array.isArray(p.data.seriesData)).toBe(true);
+    expect(r.text).not.toContain("E_INTERNAL");
+    expect(r.text).not.toContain(SECRET);
     s.stop();
     expect(await s.code).toBe(0);
   });

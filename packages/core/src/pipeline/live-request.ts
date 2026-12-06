@@ -4,6 +4,7 @@ import { dirname, resolve } from "node:path";
 import { FILE_LIMITS, MAX_FILE_BYTES } from "../constants.js";
 import type {
   ConnectorRuntime,
+  LoadedData,
   Dataset,
   Panel,
   PipelineDeps,
@@ -17,7 +18,18 @@ import type {
 import { MiravizError } from "../errors.js";
 import { SOURCES_FILE } from "../sources/index.js";
 import { autoStep, parseDuration, parseTimeExpr } from "../time.js";
-import { asArray, panelInputIds } from "./live-payload.js";
+import type { Loaded } from "./load-entries.js";
+
+export const asArray = (d: string | string[]): string[] => (typeof d === "string" ? [d] : d);
+
+/** The panel's data ids plus every `diff` baseline, without duplicates, in that order. */
+export function panelInputIds(panel: Panel): string[] {
+  const ids = [...asArray(panel.data)];
+  for (const t of panel.transform ?? []) {
+    if (t.op === "diff" && !ids.includes(t.baseline)) ids.push(t.baseline);
+  }
+  return ids;
+}
 
 export interface LiveContext {
   deps: PipelineDeps;
@@ -124,7 +136,7 @@ export function checkRequest(
     for (const k of keys) {
       const name = overrides[k] as string;
       if (!Object.hasOwn(ctx.sources.sources, name)) {
-        throw new MiravizError("E_SOURCE_UNKNOWN", `source "${name}" is not in ${SOURCES_FILE}`, {
+        throw new MiravizError("E_SOURCE_UNKNOWN", `source is not in ${SOURCES_FILE}`, {
           suggestion: "run miraviz sources list",
         });
       }
@@ -138,11 +150,9 @@ export function checkRequest(
         const same = Object.keys(ctx.sources.sources)
           .filter((n) => (ctx.sources.sources[n] as SourceDef).type === want)
           .sort();
-        throw new MiravizError(
-          "E_SOURCE_TYPE",
-          `source "${name}" is ${def.type}, but data entry "${k}" was written for ${want}`,
-          { suggestion: `pick a source of type ${want}: ${same.join(", ")}` },
-        );
+        throw new MiravizError("E_SOURCE_TYPE", "source has a different connector type", {
+          suggestion: `pick a source of type ${want}: ${same.join(", ")}`,
+        });
       }
     }
   }
@@ -251,4 +261,29 @@ export function panelTimeless(ctx: LiveContext, panel: Panel): boolean {
     if (e === undefined || !("source" in e)) return true;
     return (ctx.sources.sources[e.source] as SourceDef | undefined)?.type === "pprof-http";
   });
+}
+
+/**
+ * What `headerSources` (P3, render-load.ts) needs for the live page and "Save snapshot": per data entry, a file or
+ * the source it is read from (the request's override, else the spec's), so the header reads like a snapshot's.
+ */
+export function headerView(
+  ctx: LiveContext,
+  overrides: Readonly<Record<string, string>> = {},
+): Pick<Loaded, "loaded"> {
+  const loaded: Record<string, LoadedData> = {};
+  for (const id of Object.keys(ctx.spec.data)) {
+    const e = ctx.spec.data[id];
+    if (e === undefined) continue;
+    if (!("source" in e)) {
+      loaded[id] = { provenance: { type: "file", file: e.file } } as unknown as LoadedData;
+      continue;
+    }
+    const name = Object.hasOwn(overrides, id) ? (overrides[id] as string) : e.source;
+    const def = ctx.sources.sources[name] as SourceDef;
+    loaded[id] = {
+      provenance: { type: "source", source: name, connector: def.type },
+    } as unknown as LoadedData;
+  }
+  return { loaded };
 }

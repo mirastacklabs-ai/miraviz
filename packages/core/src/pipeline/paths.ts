@@ -1,8 +1,12 @@
 // contracts §5.10 "Paths": spec and data paths resolve under cwd (E_PATH); write targets are checked after
 // `realpath` of their nearest existing ancestor.
+import { constants } from "node:fs";
 import { lstat, open, realpath } from "node:fs/promises";
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { MiravizError } from "../errors.js";
+
+const O_NONBLOCK = (constants as { O_NONBLOCK?: number }).O_NONBLOCK ?? 0;
+const O_NOFOLLOW = (constants as { O_NOFOLLOW?: number }).O_NOFOLLOW ?? 0;
 
 export function inside(root: string, p: string): boolean {
   const r = relative(root, p);
@@ -84,7 +88,7 @@ export async function readUnderCwd(
   if (!inside(root, real)) throw outside(rel, cwd);
   let text: string;
   try {
-    const fh = await open(real, "r");
+    const fh = await open(real, constants.O_RDONLY | O_NONBLOCK | O_NOFOLLOW);
     try {
       const st = await fh.stat();
       if (!st.isFile()) throw notFound();

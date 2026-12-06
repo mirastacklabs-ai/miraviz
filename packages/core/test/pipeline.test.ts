@@ -14,11 +14,10 @@ async function code(p: Promise<unknown>): Promise<string | undefined> {
 //   validate -> P2, render -> P3, init -> X1 (live: P9, tested in live.test.ts) (contracts §1.4). Delete the row (and keep the real stage's own tests) when that task merges.
 describe("pipeline skeleton (TEMPORARY stubs, see the owner tasks above)", () => {
   const p = createPipeline(deps);
-  it.each([
-    ["validate", () => p.validate("x")],
-    ["render", () => p.render("x", { formats: ["html"] })],
-    ["init", () => p.init("x")],
-  ])("%s rejects with E_INTERNAL not implemented", async (_name, call) => {
-    expect(await code(call())).toBe("E_INTERNAL: not implemented");
-  });
+  it.each([["init", () => p.init("x")]])(
+    "%s rejects with E_INTERNAL not implemented",
+    async (_name, call) => {
+      expect(await code(call())).toBe("E_INTERNAL: not implemented");
+    },
+  );
 });

@@ -3,8 +3,14 @@
 // Semantic rules are not re-run.
 import type { Dataset, PanelPayload, PanelRequest } from "../contracts/index.js";
 import { MiravizError } from "../errors.js";
-import { buildPanelPayload, panelInputIds } from "./live-payload.js";
-import { checkRequest, loadEntries, panelTimeless, type LiveContext } from "./live-request.js";
+import { buildLivePanel } from "./live-build.js";
+import {
+  checkRequest,
+  loadEntries,
+  panelInputIds,
+  panelTimeless,
+  type LiveContext,
+} from "./live-request.js";
 
 export async function livePanel(
   ctx: LiveContext,
@@ -19,19 +25,9 @@ export async function livePanel(
   const loaded = await loadEntries(ctx, panelInputIds(panel), checked, signal);
   const entries: Record<string, Dataset> = Object.create(null) as Record<string, Dataset>;
   for (const [id, l] of loaded) entries[id] = l.dataset;
-  const theme = ctx.spec.theme ?? "light";
   const range =
     checked.range === null || panelTimeless(ctx, panel)
       ? null
       : { fromMs: checked.range.fromMs, toMs: checked.range.toMs };
-  return buildPanelPayload(ctx.deps, {
-    spec: ctx.spec,
-    specFile: ctx.specFile,
-    panelIndex,
-    entries,
-    range,
-    mode: "live",
-    theme: ctx.deps.themes[theme],
-    columns: ctx.spec.layout?.columns ?? 1,
-  });
+  return buildLivePanel(ctx, panelIndex, entries, range, "live");
 }

@@ -85,7 +85,7 @@ export function spec(over: Record<string, unknown> = {}): Record<string, unknown
       {
         id: "p-file",
         title: "Archive",
-        intent: "trend",
+        intent: "single-value",
         data: "archive",
         chart: "stat",
         rationale: "r5",

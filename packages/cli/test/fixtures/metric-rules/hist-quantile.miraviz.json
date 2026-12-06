@@ -1,0 +1,26 @@
+{
+  "version": "1",
+  "title": "histogram quantile",
+  "ask": "fixture",
+  "data": {
+    "h": {
+      "file": "data/hist.json"
+    }
+  },
+  "panels": [
+    {
+      "id": "p",
+      "title": "p",
+      "intent": "trend",
+      "data": "h",
+      "chart": "line",
+      "rationale": "fixture",
+      "transform": [
+        {
+          "op": "histogram_quantile",
+          "q": 0.95
+        }
+      ]
+    }
+  ]
+}

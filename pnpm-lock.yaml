@@ -65,6 +65,9 @@ importers:
       '@miraviz/profile':
         specifier: workspace:*
         version: link:../profile
+      '@miraviz/render-echarts':
+        specifier: workspace:*
+        version: link:../render-echarts
       '@miraviz/server':
         specifier: workspace:*
         version: link:../server
@@ -74,6 +77,9 @@ importers:
       '@miraviz/themes':
         specifier: workspace:*
         version: link:../themes
+      '@miraviz/transform':
+        specifier: workspace:*
+        version: link:../transform
 
   packages/connectors:
     dependencies:
@@ -101,6 +107,9 @@ importers:
       '@miraviz/render-echarts':
         specifier: workspace:*
         version: link:../render-echarts
+      '@miraviz/render-trace':
+        specifier: workspace:*
+        version: link:../render-trace
       '@miraviz/themes':
         specifier: workspace:*
         version: link:../themes
@@ -135,7 +144,14 @@ importers:
 
   packages/render-flame: {}
 
-  packages/render-trace: {}
+  packages/render-trace:
+    dependencies:
+      '@miraviz/core':
+        specifier: workspace:*
+        version: link:../core
+      '@miraviz/themes':
+        specifier: workspace:*
+        version: link:../themes
 
   packages/server:
     dependencies:

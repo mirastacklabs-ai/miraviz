@@ -36,7 +36,7 @@ describe("launcher e2e", () => {
   });
 
   it("stub command exits 3", () => {
-    const r = launch(["validate", "spec.json"]);
+    const r = launch(["serve", "spec.json"]);
     expect(r.code).toBe(3);
     expect(r.err).toContain("not implemented yet");
   });

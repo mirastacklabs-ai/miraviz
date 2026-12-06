@@ -6,6 +6,7 @@ import type {
   ConnectorType,
   Dataset,
   Diagnostic,
+  DiagnosticCode,
   FetchEntryResult,
   FetchOptions,
   FetchResult,
@@ -27,7 +28,8 @@ import { SOURCES_FILE } from "../sources/index.js";
 import { didYouMean, didYouMeanText } from "../spec/did-you-mean.js";
 import { parseSpec } from "../spec/parse-spec.js";
 import { autoStep, parseDuration, parseTimeExpr } from "../time.js";
-import { diag, referenceIssues } from "./fetch-reference.js";
+import { makeDiagnostic } from "../validator/diag.js";
+import { runRules } from "../validator/run.js";
 import { checkWriteTarget, readUnderCwd, relPosix } from "./paths.js";
 
 const SPEC_MAX_BYTES = 262144;
@@ -90,6 +92,20 @@ interface Planned {
   sourceName: string;
   def: SourceDef;
 }
+
+/** A diagnostic with the registry severity, sanitized, naming the spec file. */
+function diag(
+  code: DiagnosticCode,
+  pointer: string,
+  message: string,
+  suggestion: string | undefined,
+  file: string,
+): Diagnostic {
+  return makeDiagnostic({ specFile: file }, code, pointer, message, suggestion);
+}
+
+/** Placeholder range that satisfies the `time` rule when `--from`/`--to` define the range (D-37). */
+const FLAG_TIME = { from: "now-1h", to: "now" } as const;
 
 function usage(detail: string): MiravizError {
   return new MiravizError("E_USAGE", detail, { suggestion: "run miraviz fetch --help" });
@@ -248,8 +264,17 @@ export async function fetch(
   }
   // D-37: --from and --to together define the range, so the spec needs no `time`.
   const flagRange = opts.from !== undefined && opts.to !== undefined;
-  const issues = referenceIssues(spec, sources, specFile, flagRange);
-  if (issues.length > 0) throw new MiravizError(issues);
+  const issues = runRules(
+    {
+      spec: flagRange && spec.time === undefined ? { ...spec, time: FLAG_TIME } : spec,
+      specFile,
+      sources,
+      entries: {},
+      panels: [],
+    },
+    "reference",
+  );
+  if (issues.some((d) => d.severity === "error")) throw new MiravizError(issues);
 
   // 2. selection and overrides (nothing is fetched if any of it is wrong).
   const planned = plan(spec, sources, opts, specFile);

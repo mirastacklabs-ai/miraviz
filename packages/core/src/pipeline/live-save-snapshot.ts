@@ -14,14 +14,17 @@ import type {
 } from "../contracts/index.js";
 import { MiravizError, isMiravizError } from "../errors.js";
 import { serializeDataset } from "../serialize.js";
+import { buildLivePanel } from "./live-build.js";
 import {
-  buildPanelPayload,
-  datasetExtent,
-  headerRange,
-  headerSources,
+  checkRequest,
+  headerView,
+  loadEntries,
   panelInputIds,
-} from "./live-payload.js";
-import { checkRequest, loadEntries, panelTimeless, type LiveContext } from "./live-request.js";
+  panelTimeless,
+  type LiveContext,
+} from "./live-request.js";
+import { extentOf, type TimeRange } from "./load-entries.js";
+import { headerRange, headerSources } from "./render-load.js";
 import { checkWriteTarget, relPosix } from "./paths.js";
 
 const OUTPUT_MAX_BYTES = 26214400; // 25 MiB (§5.10 output cap)
@@ -102,14 +105,20 @@ async function writeAll(cwd: string, outputs: Output[]): Promise<void> {
     }
     for (const o of outputs) {
       current = o.target;
-      if (await exists(o.target)) {
+      const st = await lstat(o.target).catch(() => undefined);
+      if (st?.isSymbolicLink()) {
+        // A backup of a symlink would turn it into a regular file on rollback: refuse it.
+        throw Object.assign(new Error("symlink"), { code: "ELOOP" });
+      }
+      if (st !== undefined) {
+        // Recorded before it is created, so a failed copy is cleaned up with the rest.
         const bak = tempName(o.target, "bak");
+        o.bak = bak;
         try {
           await link(o.target, bak);
         } catch {
           await copyFile(o.target, bak, constants.COPYFILE_EXCL);
         }
-        o.bak = bak;
       }
       await rename(o.tmp, o.target);
       o.committed = true;
@@ -131,6 +140,8 @@ async function writeAll(cwd: string, outputs: Output[]): Promise<void> {
   for (const o of outputs) if (o.bak !== undefined) await unlink(o.bak).catch(() => undefined);
 }
 
+const cancelled = (): MiravizError => new MiravizError("E_INTERNAL", "request was cancelled");
+
 export async function liveSaveSnapshot(
   ctx: LiveContext,
   req: PanelRequest,
@@ -138,6 +149,7 @@ export async function liveSaveSnapshot(
 ): Promise<{ files: string[] }> {
   const { deps, spec, specFile, specAbs } = ctx;
   const { cwd } = deps;
+  if (signal.aborted) throw cancelled();
   const nowMs = deps.clock.nowMs();
   const checked = checkRequest(ctx, req, null, nowMs);
   const fetchedAt = new Date(nowMs).toISOString();
@@ -157,23 +169,21 @@ export async function liveSaveSnapshot(
   const payloads = spec.panels.map((panel, panelIndex) => {
     const own: Record<string, Dataset> = Object.create(null) as Record<string, Dataset>;
     for (const id of panelInputIds(panel)) own[id] = entries[id] as Dataset;
-    return buildPanelPayload(deps, {
-      spec,
-      specFile,
+    return buildLivePanel(
+      ctx,
       panelIndex,
-      entries: own,
-      range: panelTimeless(ctx, panel) ? null : range,
-      mode: "snapshot",
-      theme: tokens,
-      columns,
-    });
+      own,
+      panelTimeless(ctx, panel) ? null : range,
+      "snapshot",
+    );
   });
-  const ranges = dataIds.map((id) => {
+  const ranges: Record<string, TimeRange | undefined> = {};
+  for (const id of dataIds) {
     const l = loaded.get(id);
-    if (l === undefined) return null;
-    if (l.source !== undefined && !l.source.timeless) return range;
-    return datasetExtent(l.dataset);
-  });
+    if (l === undefined) continue;
+    ranges[id] =
+      l.source !== undefined && !l.source.timeless ? (range ?? undefined) : extentOf(l.dataset);
+  }
   const config: PageConfig = {
     v: 1,
     mode: "snapshot",
@@ -184,8 +194,8 @@ export async function liveSaveSnapshot(
     tokens,
     columns,
     header: {
-      sources: headerSources(spec, ctx.sources, checked.overrides),
-      ...headerRange(ranges),
+      sources: headerSources(spec, headerView(ctx, checked.overrides)),
+      ...headerRange({ ranges }),
     },
     panels: payloads.map((p) => p.config),
   };
@@ -238,7 +248,7 @@ export async function liveSaveSnapshot(
     target: htmlTarget,
     tmp: tempName(htmlTarget, "tmp"),
     write: async (tmp) => {
-      const fh = await open(tmp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o644);
+      const fh = await open(tmp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o600);
       try {
         await fh.writeFile(htmlBytes);
         await fh.sync();
@@ -248,8 +258,21 @@ export async function liveSaveSnapshot(
     },
     committed: false,
   });
-  for (const o of outputs) await checkWriteTarget(cwd, o.target);
-  if (signal.aborted) throw new MiravizError("E_INTERNAL", "request was cancelled");
+  for (const o of outputs) {
+    await checkWriteTarget(cwd, o.target);
+    // Q05: a symlink at a target is refused (a backup of it would not restore it).
+    if ((await lstat(o.target).catch(() => undefined))?.isSymbolicLink()) {
+      throw new MiravizError(
+        "E_PATH",
+        `cannot write "${relPosix(cwd, o.target)}": it is a symlink`,
+        {
+          suggestion: "remove the symlink or pick another spec location",
+          file: relPosix(cwd, o.target),
+        },
+      );
+    }
+  }
+  if (signal.aborted) throw cancelled();
   await writeAll(cwd, outputs);
   return { files: outputs.map((o) => relPosix(cwd, o.target)) };
 }

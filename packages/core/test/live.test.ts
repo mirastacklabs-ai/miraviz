@@ -1,11 +1,13 @@
 // P9: the live session (contracts §5.10 "Live panel", "saveSnapshot", §6 LiveConfig, §10.2 checks 8–11).
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -27,6 +29,7 @@ import {
   SOURCES,
   logs,
   makeDeps,
+  profile as profileData,
   metric,
   spec,
   writeSpec,
@@ -279,8 +282,8 @@ describe("panel", () => {
     const p = await s.panel("p-cmp", {}, signal);
     expect(p.data.truncation).toEqual(t);
     expect(p.data.warnings.map((w) => [w.code, w.pointer, w.message])).toEqual([
-      ["W_TRUNCATED", "/data/latency", "data was truncated at maxSeries=500"],
-      ["W_TRUNCATED", "/data/errors", "data was truncated at maxSeries=500"],
+      ["W_TRUNCATED", "/data/latency", 'data "latency" was truncated at a fetch limit'],
+      ["W_TRUNCATED", "/data/errors", 'data "errors" was truncated at a fetch limit'],
     ]);
   });
 
@@ -386,13 +389,13 @@ describe("panel request checks 7–11 (contracts §10.2), in order", () => {
       .panel("p-lat", { source: { latency: "logs" } }, signal)
       .catch((e: unknown) => e);
     expect((t as MiravizError).diagnostics[0]?.message).toBe(
-      'source "logs" is loki, but data entry "latency" was written for prometheus',
+      "source has a different connector type",
     );
     const u = await s
       .panel("p-lat", { source: { latency: "nope" } }, signal)
       .catch((e: unknown) => e);
     expect((u as MiravizError).diagnostics[0]?.message).toBe(
-      'source "nope" is not in miraviz.sources.json',
+      "source is not in miraviz.sources.json",
     );
   });
 
@@ -572,6 +575,56 @@ describe("saveSnapshot (all or nothing)", () => {
       "E_SOURCE_TYPE",
     );
     expect(rec.fetches).toEqual([]);
+  });
+});
+
+describe("saveSnapshot hardening (PR #22 review)", () => {
+  it("Q01: the saved html is written with mode 0600", async () => {
+    const { s } = await session();
+    await s.saveSnapshot({}, signal);
+    expect(statSync(join(cwd, "s.html")).mode & 0o777).toBe(0o600);
+  });
+
+  it("Q05: a symlink at a target is refused: E_PATH, the pointee and the link are untouched", async () => {
+    const { s } = await session();
+    writeFileSync(join(cwd, "real.html"), "keep");
+    symlinkSync(join(cwd, "real.html"), join(cwd, "s.html"));
+    expect(await codeOf(s.saveSnapshot({}, signal))).toBe("E_PATH");
+    expect(readFileSync(join(cwd, "real.html"), "utf8")).toBe("keep");
+    expect(lstatSync(join(cwd, "s.html")).isSymbolicLink()).toBe(true);
+    expect(readdirSync(cwd).filter((n) => n.includes(".save."))).toEqual([]);
+    expect(existsSync(join(cwd, ".miraviz", "snapshots", "s", "latency.json"))).toBe(false);
+  });
+
+  it("Q06: an already aborted signal fails before anything is fetched or written", async () => {
+    const { s, rec } = await session();
+    const ac = new AbortController();
+    ac.abort();
+    expect(await codeOf(s.saveSnapshot({}, ac.signal))).toBe("E_INTERNAL");
+    expect(rec.fetches).toEqual([]);
+    expect(existsSync(join(cwd, "s.html"))).toBe(false);
+  });
+
+  it("Q06: a queued save whose signal aborts while it waits does not run", async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((r) => (release = r));
+    const { s, rec } = await session({
+      handler: async (call) => {
+        await gate;
+        const d =
+          call.source === "logs" ? logs() : call.source === "pprof" ? profileData() : metric();
+        return { dataset: d, format: "prometheus-matrix", truncation: d.truncation };
+      },
+    });
+    const first = s.saveSnapshot({}, signal);
+    const ac = new AbortController();
+    const second = s.saveSnapshot({}, ac.signal);
+    ac.abort();
+    release();
+    await first;
+    const afterFirst = rec.fetches.length;
+    expect(await codeOf(second)).toBe("E_INTERNAL");
+    expect(rec.fetches.length).toBe(afterFirst); // the second save never fetched
   });
 });
 

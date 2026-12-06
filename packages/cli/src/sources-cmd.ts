@@ -32,7 +32,7 @@ export interface Deps {
   openUrl?: (url: string) => void;
   /** serve --live: resolves when the server should stop (default: SIGINT or SIGTERM). */
   untilShutdown?: () => Promise<void>;
-  /** Replaces individual pipeline stages (tests only). */
+  /** Replaces pipeline stages that have not landed in the CLI yet (tests inject fakes; production passes none). */
   stages?: Partial<PipelineDeps>;
 }
 

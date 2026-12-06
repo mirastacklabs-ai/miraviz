@@ -1,0 +1,20 @@
+{
+  "version": "1",
+  "title": "20 series",
+  "ask": "fixture",
+  "data": {
+    "q": {
+      "file": "data/series20.json"
+    }
+  },
+  "panels": [
+    {
+      "id": "p",
+      "title": "p",
+      "intent": "trend",
+      "data": "q",
+      "chart": "line",
+      "rationale": "fixture"
+    }
+  ]
+}

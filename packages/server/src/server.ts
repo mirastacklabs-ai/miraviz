@@ -38,6 +38,9 @@ const COMMON_HEADERS: OutgoingHttpHeaders = {
   "X-Frame-Options": "DENY",
 };
 
+/** Requests whose body was read to the end; a failure answered before that closes the connection (no body drain). */
+const bodyRead = new WeakSet<IncomingMessage>();
+
 const sha256 = (s: string): Buffer => createHash("sha256").update(s, "utf8").digest();
 
 /** All values of a header, from the raw list (so duplicates are seen, not merged or dropped). */
@@ -87,7 +90,7 @@ function failureFrom(e: unknown): HttpFailure {
 }
 
 /** Reads at most `max` bytes; null when the body is larger (the rest is discarded). */
-function readBody(req: IncomingMessage, max: number): Promise<Buffer | null> {
+export function readBody(req: IncomingMessage, max: number): Promise<Buffer | null> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     let size = 0;
@@ -107,6 +110,12 @@ function readBody(req: IncomingMessage, max: number): Promise<Buffer | null> {
       if (!over) resolve(Buffer.concat(chunks));
     });
     req.on("error", reject);
+    // A client that disconnects mid-body must not leave this promise pending.
+    const gone = (): void => {
+      if (!req.complete && !over) reject(new Error("request aborted"));
+    };
+    req.on("aborted", gone);
+    req.on("close", gone);
   });
 }
 
@@ -199,6 +208,7 @@ export const startLiveServer: StartLiveServerFn = async (
       throw tooLarge();
     const bytes = await readBody(req, MAX_BODY_BYTES);
     if (bytes === null) throw tooLarge();
+    bodyRead.add(req);
     // 7
     let text: string;
     try {
@@ -334,9 +344,9 @@ export const startLiveServer: StartLiveServerFn = async (
       res.on("close", done);
       handle(req, res).catch((e: unknown) => {
         const f = failureFrom(e);
-        // Unread request bodies are discarded; a 413 also closes the connection.
-        req.resume();
-        sendFailure(res, f);
+        // A failure before the body was read closes the connection instead of draining the body.
+        if (bodyRead.has(req)) sendFailure(res, f);
+        else sendFailure(res, f, { Connection: "close" });
       });
     },
   );

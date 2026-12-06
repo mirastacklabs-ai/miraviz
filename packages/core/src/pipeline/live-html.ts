@@ -1,7 +1,9 @@
 // contracts §5.10 LiveSession.liveHtml, §6 LiveConfig: the live page shell (renderPage mode 'live', empty PageData).
-import type { LiveConfig, PageConfig, SourceDef } from "../contracts/index.js";
-import { basePanelConfig, headerSources } from "./live-payload.js";
-import { panelTimeless, type LiveContext } from "./live-request.js";
+import type { LiveConfig, Panel, PageConfig, PanelConfig, SourceDef } from "../contracts/index.js";
+import type { ThemeTokens } from "@miraviz/themes";
+import { headerView, panelTimeless, asArray, type LiveContext } from "./live-request.js";
+import { isTimeAxis, widgetOf } from "./panel-payload.js";
+import { headerSources } from "./render-load.js";
 
 const TIME_PRESETS = ["now-5m", "now-15m", "now-1h", "now-6h", "now-24h", "now-7d"];
 const REFRESH_INTERVALS_SEC = [10, 30, 60, 300];
@@ -38,8 +40,23 @@ function liveConfig(ctx: LiveContext): LiveConfig {
   };
 }
 
+/** PanelConfig without data-derived parts (`option`, computed heights): the live page's initial config. */
+function basePanelConfig(panel: Panel, theme: ThemeTokens): PanelConfig {
+  return {
+    id: panel.id,
+    title: panel.title,
+    rationale: panel.rationale,
+    intent: panel.intent,
+    chart: panel.chart,
+    widget: widgetOf(panel.chart),
+    timeAxis: isTimeAxis(panel),
+    height: panel.chart === "stat" ? theme.size.statHeight : theme.size.panelHeight,
+    dataIds: asArray(panel.data),
+  };
+}
+
 export function livePageConfig(ctx: LiveContext): PageConfig {
-  const { deps, spec, sources } = ctx;
+  const { deps, spec } = ctx;
   const theme = spec.theme ?? "light";
   const tokens = deps.themes[theme];
   return {
@@ -52,7 +69,7 @@ export function livePageConfig(ctx: LiveContext): PageConfig {
     tokens,
     columns: spec.layout?.columns ?? 1,
     // The live page has no loaded range yet; the picker starts from live.initialRange.
-    header: { sources: headerSources(spec, sources), range: null, rangeText: "" },
+    header: { sources: headerSources(spec, headerView(ctx)), range: null, rangeText: "" },
     panels: spec.panels.map((p) => basePanelConfig(p, tokens)),
     live: liveConfig(ctx),
   };

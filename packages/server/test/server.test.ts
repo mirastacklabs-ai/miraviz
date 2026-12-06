@@ -1,5 +1,6 @@
 // P9: live server security and API tests (contracts §5.11, §10). Real HTTP on 127.0.0.1, port 0; fake stages only.
 import {
+  createServer as createHttpServer,
   request as httpRequest,
   type IncomingHttpHeaders,
   type OutgoingHttpHeaders,
@@ -17,6 +18,7 @@ import {
   type PipelineDeps,
 } from "@miraviz/core";
 import { startLiveServer, type LiveServer } from "../src/index.js";
+import { readBody } from "../src/server.js";
 import {
   logs as logData,
   makeDeps,
@@ -643,5 +645,65 @@ describe("logs", () => {
     expect(all).not.toContain(token);
     expect(all).not.toContain("secret-query");
     expect(all).not.toContain("now-1h");
+  });
+});
+
+describe("PR #22 review fixes", () => {
+  it("Q02: E_SOURCE_UNKNOWN / E_SOURCE_TYPE never echo the client-sent source name", async () => {
+    await start();
+    const u = await api("/api/panels/p-lat/data", { source: { latency: "zz-secret-name" } });
+    expect([u.status, errCode(u)]).toEqual([400, "E_SOURCE_UNKNOWN"]);
+    expect(u.text).not.toContain("zz-secret-name");
+    expect(u.json?.error?.message).toBe("source is not in miraviz.sources.json");
+    const t = await api("/api/panels/p-lat/data", { source: { latency: "logs" } });
+    expect([t.status, errCode(t)]).toEqual([400, "E_SOURCE_TYPE"]);
+    expect(t.json?.error?.message).toBe("source has a different connector type");
+  });
+
+  it("Q03: readBody rejects when the client disconnects mid-body (no pending promise)", async () => {
+    let srv: ReturnType<typeof createHttpServer> | undefined;
+    const settled = new Promise<string>((resolve) => {
+      srv = createHttpServer((req) => {
+        readBody(req, 4096).then(
+          () => resolve("resolved"),
+          () => resolve("rejected"),
+        );
+      });
+      (srv as NonNullable<typeof srv>).listen(0, "127.0.0.1", () => {
+        const { port } = (srv as NonNullable<typeof srv>).address() as { port: number };
+        const c = connect(port, "127.0.0.1", () => {
+          c.write("POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 100\r\n\r\n0123456789");
+          setTimeout(() => c.destroy(), 30);
+        });
+        c.on("error", () => undefined);
+      });
+    });
+    const result = await Promise.race([
+      settled,
+      new Promise((r) => setTimeout(() => r("pending"), 3000)),
+    ]);
+    srv?.close();
+    expect(result).toBe("rejected");
+  });
+
+  it("Q04: failures answered before the body is read close the connection", async () => {
+    await start();
+    const good = { "content-type": "application/json", "x-miraviz-token": token };
+    const cases: Array<[number, Promise<Res>]> = [
+      [403, api("/api/panels/p-lat/data", {}, { host: "evil.test" })],
+      [401, api("/api/panels/p-lat/data", {}, { headers: { "x-miraviz-token": "wrong" } })],
+      [404, api("/api/panels/nope/data", {})],
+      [405, send({ method: "GET", path: "/api/snapshot", headers: good })],
+      [415, api("/api/panels/p-lat/data", {}, { headers: { "content-type": "text/plain" } })],
+      [413, api("/api/panels/p-lat/data", {}, { raw: "x".repeat(5000) })],
+    ];
+    for (const [status, p] of cases) {
+      const r = await p;
+      expect(r.status).toBe(status);
+      expect(r.headers.connection).toBe("close");
+    }
+    // after the body was read, a failure may keep the connection alive
+    const bad = await api("/api/panels/p-lat/data", {}, { raw: "not json" });
+    expect(bad.status).toBe(400);
   });
 });

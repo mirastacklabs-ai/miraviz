@@ -541,7 +541,7 @@ every entry of a panel MUST end with the same kind.
 |---|---|---|
 | trend, ranking, comparison, composition, correlation, single-value | `metric` | – |
 | distribution | `metric` | `histogram`/`heatmap` need `meta.type` = `histogram` (suggest `bucketize`); `boxplot` any type |
-| log-volume | `metric` | from a LogQL/LogsQL metric query, or log data plus `group_by_level` / `count_over_time` (suggest `group_by_level`) |
+| log-volume | `metric` | from a LogQL/LogsQL metric query (metric data counts only from a loki/victorialogs source or a log entry; a file's metric data is rejected, D-50), or log data plus `group_by_level` / `count_over_time` (suggest `group_by_level`) |
 | log-table | `log` | – |
 | trace-waterfall, trace-list | `trace` | – |
 | flame | `profile` | – |
@@ -957,10 +957,16 @@ export declare function createConnectorRuntime(opts: { config: SourcesConfig; en
   sent, and the adapter truncates to `maxPointsPerSeries` (latest points, `W_TRUNCATED`).
 - Connectors paginate until exhaustion or a limit. A limit that stops pagination is recorded in `truncation`.
 - **Loki:** page size = `min(remaining, 5000)` (Loki's default `max_entries_limit_per_query`), `direction=backward`.
-  The next page uses `end` = the oldest entry's ns timestamp in the previous page (inclusive). Entries equal to one
-  already kept (same ts, labels, line) are dropped. Stop at `limit` (truncated), on an empty page, or when the oldest
-  entry reaches `start`.
-- **Elasticsearch:** page with `search_after` until `maxLogLines`. A page holds `min(remaining, 10000)` hits.
+  Loki's `end` is exclusive (`[start, end)`), so the next page uses `end` = the oldest entry's ns timestamp + 1 ns;
+  entries equal to one already kept at that timestamp (same ts, labels, line) are dropped (D-54). Stop at `limit`
+  (truncated), on an empty page, or when the oldest entry reaches `start`. A page with entries but none new stops
+  silently only if it is short (normal end); a full page with none new (more than a page at one ns, or a backend
+  ignoring `end`) stops and flags truncation. The sum of all page bodies is capped by `maxResponseBytes`; reaching
+  it stops paging, keeps the newest lines and flags truncation (D-56).
+- **Elasticsearch:** page with `search_after` until `maxLogLines`. A page asks for `min(remaining + 1, 10000)` hits; the
+  extra hit on the final page flags truncation exactly. `timed_out` or `_shards.failed > 0` is `F_QUERY` with the first
+  failure reason (D-55). `maxResponseBytes` caps the sum of page bodies as for Loki (D-56). `search_after` with
+  equal timestamps across shards may skip or repeat documents (no PIT in v1, D-57).
 - **Jaeger `minDuration`:** `ms s m h` pass through unchanged; `d`/`w` are converted to hours (`2d` → `48h`), since Go
   durations lack them.
 - **VictoriaLogs stats:** an expression is a stats query only if it matches `\|\s*stats\b`. The SK2 LogsQL guide must
@@ -987,7 +993,7 @@ export declare function createConnectorRuntime(opts: { config: SourcesConfig; en
 | `prometheus` | `POST /api/v1/query_range` (form: `query`) | `start`,`end` (s, ≤ 3 decimals), `step` (s) | `prometheus-matrix` | `GET /api/v1/status/buildinfo`; ok only on 2xx JSON with `status:"success"` (D-47) |
 | `loki` | `GET /loki/api/v1/query_range` (`query`, `limit`, `direction=backward`) | `start`,`end` (ns), `step` (s) | `loki-streams`, or `prometheus-matrix` for metric queries (by `resultType`) | `GET /loki/api/v1/labels` |
 | `victorialogs` | expr matching `\|\s*stats\b` → `GET /select/logsql/stats_query_range` (`query`, `step`); else `GET /select/logsql/query` (`query`, `limit`) | `start`,`end` (RFC 3339) | `prometheus-matrix` / `ndjson-logs` | `GET /health` |
-| `elasticsearch` | `POST /<index>/_search` (path segments `[index, "_search"]`; `index` matches the §3.5 pattern), body `{query:{bool:{filter:[<query>,{range:{<timeField>:{gte,lte,format:"epoch_millis"}}}]}}, sort:[{<timeField>:"desc"},{"_doc":"asc"}], size:≤10000, search_after}` | range filter on `timeField` | `es-search` with `fieldMap` from `timeField` + `fields` | `GET /` |
+| `elasticsearch` | `POST /<index>/_search` (path segments `[index, "_search"]`; `index` matches the §3.5 pattern, re-checked by the connector), body `{query:{bool:{filter:[<query>,{range:{<timeField>:{gte,lte,format:"epoch_millis"}}}]}}, sort:[{<timeField>:"desc"},{"_doc":"asc"}], size:≤10000, search_after}` (range inclusive on both ends; the query DSL goes to `_search` only) | range filter on `timeField` | `es-search` with `fieldMap` from `timeField` + `fields` | `GET /` |
 | `jaeger` | `GET /api/traces/<traceId>`, or `GET /api/traces` (`service`, `operation`, `tags` as JSON, `minDuration`, `limit`) | `start`,`end` (µs), search only | `jaeger` | `GET /api/services` |
 | `tempo` | `GET /api/traces/<traceId>` (`Accept: application/json`), or `GET /api/search` (`q`, `limit`) + per-id fetch | `start`,`end` (s), search only | `otlp-traces` | `GET /api/echo` |
 | `zipkin` | `GET /api/v2/trace/<traceId>`, or `GET /api/v2/traces` (`serviceName`, `spanName`, `limit`) | `endTs`, `lookback` (ms), search only | `zipkin-v2` | `GET /api/v2/services` |
@@ -1217,7 +1223,9 @@ export interface Rule {
 export declare const RULES: readonly Rule[];
 
 export declare function parseSpec(text: string, file: string): { spec?: Spec; diagnostics: Diagnostic[] };   // E_SPEC_PARSE, E_SCHEMA, E_UNKNOWN_FIELD
-export declare function runRules(ctx: RuleContext, phase: Rule['phase'] | 'post-data'): Diagnostic[];
+export declare function runRules(ctx: RuleContext, phase: Rule['phase'] | 'post-data', rules?: readonly Rule[] /* default RULES; tests, MT5 (D-48) */): Diagnostic[];
+/** Data phase (pure): load diagnostics (re-sanitized), E_NO_SNAPSHOT, W_STALE_SNAPSHOT, W_TRUNCATED. `truncations` (id → Truncation) supplies `{limit}={max}` (D-48). */
+export declare function checkEntryStates(ctx: RuleContext, truncations?: Readonly<Record<string, Truncation>>): Diagnostic[];
 export declare function sortDiagnostics(d: Diagnostic[]): Diagnostic[];
 export declare function didYouMean(input: string, candidates: readonly string[], max?: number /* 3 */): string[];
 
@@ -1246,7 +1254,11 @@ Phases, in order. Each phase runs only if the earlier phases produced no errors,
    inputs are not all loaded are skipped.
 
 Sort order: errors before warnings; then by pointer, comparing segments left to right (both numeric → numeric
-order, else UTF-16 string order; a prefix sorts first); then by code.
+order, else UTF-16 string order; a prefix sorts first); then by code; then message, suggestion and `file` (ties, D-52).
+
+Pipeline `validate` (D-60): parse/schema errors and reference errors stop the run. Otherwise it loads every entry
+(data phase), runs the post-data pass, applies the transforms and runs the semantic rules; data-phase errors do not
+stop the semantic phase (panels with an unloaded input are skipped). The result is sorted and cut to 50.
 
 `didYouMean`: case-insensitive Damerau-Levenshtein distance ≤ `max(1, floor(len/3))`. Sorted by distance, then
 candidate. Suggestion text: `did you mean "a", "b"?`.
@@ -1260,7 +1272,7 @@ Rules (binding trigger conditions):
 | `time` | `E_TIME` | reference (post-data without the sources config) | D-12 rule (§3.2) violated; `from ≥ to` when both are absolute or both relative (relative compares offsets; a mixed pair is checked when `fetch`/live resolves it, also as `E_TIME`); `window.start ≥ end` | `/time` or the field |
 | `source-unknown` | `E_SOURCE_UNKNOWN` | reference | `source` not in the sources config (skipped when the config is absent, §4) | `/data/<id>/source` |
 | `query-shape` | `E_QUERY_SHAPE` | reference (post-data without the sources config) | `checkQueryShape(type, query)` returns issues; `type` from the config, else from the snapshot `provenance.connector` (then the rule runs in the post-data pass); skipped if neither exists | `/data/<id>/query<issue.pointer>` |
-| `path` | `E_PATH` | reference | `file` resolves outside cwd (after `realpath`) | `/data/<id>/file` |
+| `path` | `E_PATH` | reference | `file` resolves outside cwd, checked lexically on the normalized spec directory + `file` (D-51); the loader repeats it after `realpath` | `/data/<id>/file` |
 | `intent-chart` | `E_INTENT_CHART_MISMATCH` | reference | chart not in the intent → charts table (§3.6) | `/panels/<i>/chart` |
 | `transform-kind` | `E_TRANSFORM_KIND` | semantic | `TransformOutcome` error of that code | `/panels/<i>/transform/<j>/op` |
 | `unknown-label` | `E_UNKNOWN_LABEL` | semantic | label in `by`, `filter.label` or `encoding.color` missing from the step's `labels` (color: final step) | the label value |
@@ -1303,6 +1315,7 @@ export interface TraceListRow {
 }
 export declare function buildWaterfall(d: TraceData): WaterfallData;                             // §6
 export declare function renderWaterfallSvg(w: WaterfallData, theme: ThemeTokens, width: number): SvgNode;
+export declare function waterfallSvgHeight(w: WaterfallData, theme: ThemeTokens): number;       // D-66; +1 row when traceCount > 1
 export declare const WATERFALL_WIDGET_JS: string;   // registers window.miravizWidgets.waterfall
 export declare function traceList(d: TraceData): TraceListRow[];                                // startMs desc, then traceId
 export declare function traceListTable(rows: TraceListRow[]): TableData;                        // §6
@@ -1317,7 +1330,10 @@ Rules:
 - Trace: root = a span whose `parentId` is absent or not in the trace (several → earliest start, then spanId). Trace
   duration = max `endNs` − min `startNs`. Span order: DFS pre-order, children by `startNs` then `spanId`.
   **Critical path:** from the root, repeatedly step to the child with the latest `endNs` (ties: smallest spanId), and
-  mark each span on the way. SVG waterfall shows at most 500 span rows, then one row `+N more spans`.
+  mark each span on the way (spans already on the path are skipped, D-66). SVG waterfall shows at most 500 span rows,
+  then one row `+N more spans`. When `traceCount > 1` the widget head and an SVG header row read "trace 1 of N".
+  Span names, attribute keys and span/trace ids are cut to 256 UTF-16 units, surrogate-safe (D-67); an empty
+  service is shown as `(unknown)` (D-66). Duplicate spanIds resolve by a total order, not input order (D-66).
 
 ### 5.8 HTML (`@miraviz/html`)
 
@@ -1556,7 +1572,11 @@ Pipeline behaviour:
 - **render:** runs validate (all phases) first. Any error → `MiravizError` and no output. Then for each panel: load →
   transforms → downsample → build the payload (§6). It never resolves `now`, never calls connectors and never touches
   the network. Outputs go to `outDir ?? dirname(spec)` as `<specName>.html|.svg|.png`, overwriting.
-  Default `formats` = `['html']` (D-03).
+  Default `formats` = `['html']` (D-03). `validate` and `render` share one entry loader (D-65); `render` uses the data
+  and transform outcomes `validate` produced. `--out` may be anywhere and is created if missing; without it every
+  target must resolve under cwd (D-62). All outputs are written as exclusive temp files, then renamed together; a
+  failure removes the temps and writes nothing (D-63). `RenderResult.diagnostics` = validate's warnings plus panel
+  `W_TRUNCATED` warnings, one per dataId, sorted (D-64). Widget heights, notices and the flame row cap: D-61.
 - Output cap: each output file ≤ 25 MiB, else `E_OUTPUT_TOO_LARGE` and nothing is written.
 - **fetch:** validates the parse, schema and reference phases first. Then fetches every selected source entry
   (default: all) with `range` resolved once from `--from/--to` or `spec.time` (pprof-http: `null`). `--data <id>`
@@ -1572,7 +1592,9 @@ Pipeline behaviour:
   memory; (2) validate and render the static HTML in memory from those datasets; (3) only if every step succeeded,
   write each snapshot and `<specName>.html` to temp files in their target directories, then rename all of them. Any
   failure writes nothing and returns the error. This deliberately overwrites the snapshots from `fetch` and the
-  HTML from `render` (same paths); the page says so on the button's tooltip.
+  HTML from `render` (same paths); the page says so on the button's tooltip. Temp files are exclusive and uniquely
+  named; the saved `<specName>.html` has mode 0600 like snapshots (D-68); a symlink at a target is refused
+  (`E_PATH`); an already aborted `signal` (also for a queued save) fails before anything is fetched or written.
 - **init** (task X1): refuses to overwrite (`E_FILE_EXISTS`). `from` names an existing file → a `FileEntry` plus one panel picked
   from its summary: counter → `rate` + `line`; histogram → `histogram_quantile` 0.95 + `line`; gauge/unknown →
   `line`; log → `group_by_level` + `bar`; trace → `trace-list` + `scatter`; profile → `flame` + `flamegraph`.
@@ -1765,7 +1787,7 @@ export declare function writeSnapshot(path: string, s: SnapshotFile, cwd: string
 ```
 - Snapshots never contain secrets: `provenance` has the source **name** only, never the URL, headers or env values.
 - A snapshot is found by path (spec path + data id). Its `spec.file` and `spec.dataId` must match the spec being
-  validated or rendered, else the entry counts as not fetched (`E_NO_SNAPSHOT`). `render` and `validate` use the
+  validated or rendered, else `E_NO_SNAPSHOT` "snapshot was fetched for a different spec or entry" (D-65). Only a missing file (ENOENT) counts as not fetched; other read failures are `E_PATH`. `render` and `validate` use the
   snapshot for every source entry. `profile <snapshot>` reports `SummarySource` with the provenance.
 
 ---
@@ -1825,7 +1847,7 @@ during "Save snapshot").
 | `E_HIST_RAW_BUCKETS` | error | 1 | – | `histogram buckets plotted directly on {chart}` | `add {"op": "histogram_quantile", "q": 0.95} or use intent distribution with chart heatmap` |
 | `E_TOO_MANY_SERIES` | error | 1 | – | `{n} series on {chart} (max 20)` | `add {"op": "topk", "k": 10, "by": "max"} or {"op": "sum", "by": [...]}` |
 | `E_INTENT_CHART_MISMATCH` | error | 1 | – | `chart "{chart}" is not allowed for intent "{intent}"` | `use one of: {charts}` |
-| `E_SIGNAL_CHART_MISMATCH` | error | 1 | – | `chart "{chart}" cannot show {kind} data` | `for {kind} use: {charts}` (plus `add bucketize` / `add diff` / `add group_by_level` where §3.6 says) |
+| `E_SIGNAL_CHART_MISMATCH` | error | 1 | – | `chart "{chart}" cannot show {kind} data`; mixed kinds: `chart "{chart}" cannot mix {a} and {b} data` (D-49) | `for {kind} use: {charts}` (plus `add bucketize` / `add diff` / `add group_by_level` where §3.6 says) |
 | `E_UNKNOWN_LABEL` | error | 1 | – | `label "{label}" is not in the data at this step` | `did you mean "{x}"?` / `labels: {labels}` |
 | `E_UNIT_MIX` | error | 1 | – | `units {u1} and {u2} share one axis` | `use chart line-dual-axis or split into two panels` |
 | `E_SOURCE_UNKNOWN` | error | 1 | 400 | `source "{name}" is not in miraviz.sources.json` | `did you mean "{x}"?` / `run miraviz sources list` |
@@ -1931,8 +1953,8 @@ Notes:
 | 7 | Body is a JSON object (no duplicate keys) whose keys ⊆ {`from`, `to`, `source`}; any other key (`query`, `expr`, `url`, `headers`, …) is rejected | 400 `E_REQUEST` |
 | 8 | `from`/`to`: both or neither, each a `TimeExpr` string within the §3.1 bounds, resolving to `from < to` | 400 `E_REQUEST` |
 | 9 | `source`: an object whose keys are source-backed data ids of that panel (`/api/snapshot`: of the spec) and whose values match `SourceName` | 400 `E_REQUEST` |
-| 10 | Each `source` value exists in the sources config | 400 `E_SOURCE_UNKNOWN` |
-| 11 | Each `source` value has the same connector type as the entry's spec source | 400 `E_SOURCE_TYPE` |
+| 10 | Each `source` value exists in the sources config | 400 `E_SOURCE_UNKNOWN` (fixed text, D-70) |
+| 11 | Each `source` value has the same connector type as the entry's spec source | 400 `E_SOURCE_TYPE` (fixed text, D-70) |
 
 Request body (`PanelRequest`, §5.10): `{ from?: TimeExpr, to?: TimeExpr, source?: Record<dataId, sourceName> }`.
 Missing `from`/`to` → `spec.time`. Timeless panels (pprof-http, files) ignore them: a POST is "capture again".
@@ -1941,7 +1963,13 @@ Missing `from`/`to` → `spec.time`. Timeless panels (pprof-http, files) ignore 
 
 - Errors: `{ "error": { "code": DiagnosticCode, "message": string } }`, using the HTTP status from §8 (`F_*` → 502,
   `F_TIMEOUT` → 504, `E_INTERNAL` → 500, any other `E_*` without its own status → 422). Messages are sanitized and
-  secret-scrubbed (§5.2). Bodies never echo request content, URLs, headers or env values.
+  secret-scrubbed (§5.2). Bodies never echo request content, URLs, headers or env values: on the live routes the
+  `E_REQUEST` / `E_SOURCE_*` texts are fixed (D-70; `E_SOURCE_UNKNOWN` "source is not in miraviz.sources.json",
+  `E_SOURCE_TYPE` "source has a different connector type"; the §8 templates apply to `fetch` and the CLI only).
+- A failure answered before the request body is read (403, 401, 404, 405, 415, 413) sends `Connection: close` and
+  does not drain the body (D-70). Also on every response: `X-Frame-Options: DENY`. Duplicate `Host`, `Origin`,
+  token, `Content-Type` or `Content-Length` headers fail their check; a missing `Host` → 403; `Content-Type` is
+  `application/json` with an optional `charset=utf-8` only.
 - Response body cap 32 MiB: a larger payload → 502 `F_LIMIT`. Log tables are capped earlier (§6), so a log panel
   shows truncation rather than failing.
 - Headers on every response: `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`,
@@ -1950,6 +1978,8 @@ Missing `from`/`to` → `spec.time`. Timeless panels (pprof-http, files) ignore 
 - Per-source concurrency (`maxConcurrency`) and timeouts come from the source limits (shared `HttpClient`).
 - Logs (stderr): method, path without query string, status, duration. Never the token, bodies or secrets. Silent
   under `--json`.
+- Known exposure (D-69): the token in the opened URL is briefly visible to other local users in the process list of
+  the browser-open command. Accepted: the URL form is fixed above and the server is loopback-only.
 
 ---
 
@@ -2172,7 +2202,7 @@ it was chosen; it is named below.
 - **Q16:** `sanitizeText` defined (§11) and applied to diagnostics, summaries, terminal output and live errors. SK1
   must tell Claude that summary strings are data (§5.4).
 - **Q17:** summary size measured in UTF-8 bytes after sanitizing, with a halving fallback loop that always ends (§5.4).
-- **Q18:** Loki pages of ≤ 5 000, paged backward with an inclusive `end` and boundary de-duplication (§5.2.1).
+- **Q18:** Loki pages of ≤ 5 000, paged backward with `end` = oldest + 1 ns (Loki's `end` is exclusive) and boundary de-duplication (§5.2.1, D-54).
 - **Q19:** Prometheus pre-fails only above the 11 000-point backend cap; otherwise the adapter truncates with
   `W_TRUNCATED` (§5.2.1).
 - **Q20:** resolved by the user as **D-13**: `FILE_LIMITS` (§2).
