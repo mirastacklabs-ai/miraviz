@@ -1,0 +1,161 @@
+import { constants } from "node:fs";
+import { open, realpath } from "node:fs/promises";
+import type { FileHandle } from "node:fs/promises";
+import { isAbsolute, relative, resolve, sep } from "node:path";
+import { MiravizError, isMiravizError } from "@miraviz/core";
+import type { Diagnostic, FormatId, ParseFileFn, ParseStreamFn } from "@miraviz/core";
+import { detectFormat } from "./detect.js";
+import { ADAPTERS } from "./registry.js";
+import { countBytes, formatBytes } from "./util/bytes.js";
+
+const HEAD_BYTES = 65536;
+
+function supportedFormats(): string {
+  return ADAPTERS.map((a) => a.format).join(", ");
+}
+
+export const parseStream: ParseStreamFn = async (format, input, opts) => {
+  const adapter = ADAPTERS.find((a) => a.format === format);
+  if (adapter === undefined) {
+    throw new MiravizError("E_FORMAT_UNKNOWN", `format "${format}" is not supported`, {
+      suggestion: `supported: ${supportedFormats()}`,
+    });
+  }
+  return adapter.parse(countBytes(input, opts.maxBytes), opts);
+};
+
+const isUp = (rel: string): boolean =>
+  rel === ".." || rel.startsWith(".." + sep) || isAbsolute(rel);
+
+const inside = (root: string, p: string): boolean => !isUp(relative(root, p));
+
+/** The path as shown in messages: relative to cwd, POSIX separators, never absolute. */
+function display(cwd: string, abs: string): string {
+  const rel = relative(resolve(cwd), abs);
+  if (rel === "") return ".";
+  return rel.split(sep).join("/");
+}
+
+function outside(path: string, cwd: string): MiravizError {
+  return new MiravizError("E_PATH", `path "${path}" is outside the working directory`, {
+    suggestion: `move the file under ${cwd} or use --out for outputs`,
+    file: path,
+  });
+}
+
+function notFound(path: string, unreadable = false): MiravizError {
+  return new MiravizError(
+    "E_FILE_NOT_FOUND",
+    unreadable ? `file "${path}" not found (unreadable)` : `file "${path}" not found`,
+    { file: path },
+  );
+}
+
+/** Node fs errors → contract errors; anything else is returned as is. */
+function mapFsError(e: unknown, path: string, cwd: string): unknown {
+  if (isMiravizError(e)) return e;
+  const code = (e as { code?: unknown } | null)?.code;
+  if (typeof code !== "string") return e;
+  if (code === "ENOENT" || code === "ENOTDIR" || code === "EISDIR") return notFound(path);
+  if (code === "ELOOP") return outside(path, cwd);
+  return notFound(path, true); // EACCES, EPERM, EMFILE, EIO, ...
+}
+
+const NOFOLLOW = (constants as { O_NOFOLLOW?: number }).O_NOFOLLOW ?? 0;
+
+/** Path rules (E_PATH, E_FILE_NOT_FOUND), size check by stat (E_FILE_TOO_LARGE), detect, parse. */
+export const parseFile: ParseFileFn = async (rawPath, opts) => {
+  if (rawPath.includes("\0")) {
+    throw new MiravizError("E_PATH", "path contains a NUL byte", { suggestion: "check the path" });
+  }
+  const abs = resolve(opts.cwd, rawPath);
+  const path = display(opts.cwd, abs);
+  let rootReal: string;
+  try {
+    rootReal = await realpath(opts.cwd);
+  } catch {
+    rootReal = resolve(opts.cwd);
+  }
+  if (!inside(resolve(opts.cwd), abs) && !inside(rootReal, abs)) throw outside(path, opts.cwd);
+
+  let real: string;
+  try {
+    real = await realpath(abs);
+  } catch (e) {
+    throw mapFsError(e, path, opts.cwd);
+  }
+  if (!inside(rootReal, real)) throw outside(path, opts.cwd);
+
+  // One open: stat, head and the full stream all use the same descriptor (no check/use race).
+  let fh: FileHandle;
+  try {
+    fh = await open(real, constants.O_RDONLY | NOFOLLOW);
+  } catch (e) {
+    throw mapFsError(e, path, opts.cwd);
+  }
+  try {
+    const st = await fh.stat();
+    if (!st.isFile()) throw notFound(path);
+    if (st.size > opts.maxBytes) {
+      throw new MiravizError(
+        "E_FILE_TOO_LARGE",
+        `"${path}" is ${formatBytes(st.size)}; the limit is ${formatBytes(opts.maxBytes)}`,
+        { suggestion: "export a shorter range or aggregate before exporting", file: path },
+      );
+    }
+    const buf = Buffer.alloc(HEAD_BYTES);
+    const { bytesRead } = await fh.read(buf, 0, HEAD_BYTES, 0);
+    const head: Uint8Array = buf.subarray(0, bytesRead);
+    const base = real.split(sep).pop() as string;
+    const format = detectFormat({ name: base, head });
+    if (format === null) {
+      throw new MiravizError("E_FORMAT_UNKNOWN", `cannot detect the format of "${path}"`, {
+        suggestion: `supported: ${supportedFormats()}`,
+        file: path,
+      });
+    }
+
+    const stream = fh.createReadStream({ start: 0, autoClose: false });
+    try {
+      const parsed = await parseStream(format, stream, opts);
+      return {
+        dataset: parsed.dataset,
+        provenance: { type: "file", file: path, format: parsed.format },
+      };
+    } catch (e) {
+      throw rewrite(mapFsError(e, path, opts.cwd), path, format, opts.maxBytes);
+    } finally {
+      stream.destroy();
+    }
+  } catch (e) {
+    throw mapFsError(e, path, opts.cwd);
+  } finally {
+    await fh.close().catch(() => undefined);
+  }
+};
+
+/** Adapters know neither the path nor (for helpers) the format: add them to the §8 message templates. */
+export function rewrite(e: unknown, path: string, format: FormatId, maxBytes: number): unknown {
+  if (!isMiravizError(e)) return e;
+  const out = e.diagnostics.map((d) => {
+    if (d.code === "E_PARSE") {
+      return new MiravizError("E_PARSE", `"${path}" is not valid ${format}: ${d.message}`, {
+        suggestion: "check the export; re-export from the source",
+        file: path,
+        ...(d.pointer !== "" ? { pointer: d.pointer } : {}),
+      }).diagnostics[0] as Diagnostic;
+    }
+    if (d.code === "E_FILE_TOO_LARGE") {
+      return new MiravizError(
+        "E_FILE_TOO_LARGE",
+        `"${path}" exceeds the limit of ${formatBytes(maxBytes)}`,
+        {
+          suggestion: "export a shorter range or aggregate before exporting",
+          file: path,
+        },
+      ).diagnostics[0] as Diagnostic;
+    }
+    return d;
+  });
+  return new MiravizError(out);
+}

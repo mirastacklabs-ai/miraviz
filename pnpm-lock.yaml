@@ -39,7 +39,11 @@ importers:
         specifier: ^2.1.8
         version: 2.1.9(@types/node@22.20.7)
 
-  packages/adapters: {}
+  packages/adapters:
+    dependencies:
+      '@miraviz/core':
+        specifier: workspace:*
+        version: link:../core
 
   packages/cli: {}
 
