@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { ERROR_CODES } from "../packages/core/src/index.js";
 import { run } from "../packages/cli/src/index.js";
+import { frontmatter, splitTools } from "./helpers/skill.js";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const DIR = join(ROOT, "plugin/skills/visualize");
@@ -32,34 +33,6 @@ const EXPECTED_TOOLS = [
   "Read",
   "Write(*.miraviz.json)",
 ];
-
-function frontmatter(text: string): Record<string, string> {
-  const m = /^---\n([\s\S]*?)\n---\n/.exec(text);
-  if (!m) throw new Error("no frontmatter");
-  const out: Record<string, string> = {};
-  for (const line of m[1]!.split("\n")) {
-    const i = line.indexOf(":");
-    if (i > 0) out[line.slice(0, i).trim()] = line.slice(i + 1).trim();
-  }
-  return out;
-}
-
-/** Splits "A(x y) B C(z)" on spaces outside parentheses. */
-function splitTools(s: string): string[] {
-  const out: string[] = [];
-  let depth = 0;
-  let cur = "";
-  for (const ch of s) {
-    if (ch === "(") depth++;
-    if (ch === ")") depth--;
-    if (ch === " " && depth === 0) {
-      if (cur) out.push(cur);
-      cur = "";
-    } else cur += ch;
-  }
-  if (cur) out.push(cur);
-  return out;
-}
 
 interface Block {
   info: string;

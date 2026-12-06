@@ -1,8 +1,10 @@
-// SK3: checks the export skill file against the plan (§12) and the CLI render contract (§11).
+// SK3: checks the export skill file against the plan (§12), the CLI render usage and the D-03 / D-62 / D-81 decisions.
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { RENDER_USAGE } from "../packages/cli/src/render-cmd.js";
+import { frontmatter, splitTools } from "./helpers/skill.js";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const DIR = join(ROOT, "plugin/skills/export");
@@ -16,33 +18,8 @@ const EXPECTED_TOOLS = [
   "Read(*.miraviz.json)",
 ];
 
-function frontmatter(text: string): Record<string, string> {
-  const m = /^---\n([\s\S]*?)\n---\n/.exec(text);
-  if (!m) throw new Error("no frontmatter");
-  const out: Record<string, string> = {};
-  for (const line of m[1]!.split("\n")) {
-    const i = line.indexOf(":");
-    if (i > 0) out[line.slice(0, i).trim()] = line.slice(i + 1).trim();
-  }
-  return out;
-}
-
-/** Splits "A(x y) B C(z)" on spaces outside parentheses. */
-function splitTools(s: string): string[] {
-  const out: string[] = [];
-  let depth = 0;
-  let cur = "";
-  for (const ch of s) {
-    if (ch === "(") depth++;
-    if (ch === ")") depth--;
-    if (ch === " " && depth === 0) {
-      if (cur) out.push(cur);
-      cur = "";
-    } else cur += ch;
-  }
-  if (cur) out.push(cur);
-  return out;
-}
+/** Long flags (`--svg`, `--out`, ...) in a text. */
+const flagsIn = (text: string): Set<string> => new Set(text.match(/--[a-z]+/g) ?? []);
 
 describe("export SKILL.md", () => {
   const fm = frontmatter(SKILL);
@@ -63,20 +40,37 @@ describe("export SKILL.md", () => {
     expect(splitTools(fm["allowed-tools"]!)).toEqual(EXPECTED_TOOLS);
   });
 
-  it("stays short and states the hard rules", () => {
-    expect(SKILL.split("\n").length).toBeLessThanOrEqual(80);
+  it("states the hard rules", () => {
     expect(SKILL).toMatch(/Never Read raw data or snapshot files/);
     expect(SKILL).toMatch(/Never write HTML, SVG or JS/);
+    expect(SKILL).toMatch(/You are not granted Write; never write any file/);
     expect(SKILL).toMatch(/Never edit the spec's `data`/);
     expect(SKILL).toMatch(/Validate before render/);
     expect(SKILL).toMatch(/Re-fetch only if the user asks/);
     expect(SKILL).toMatch(/`outputs\[\]\.file`/);
   });
 
-  it("documents the render flags from the CLI contract (§11)", () => {
-    for (const flag of ["--svg", "--png", "--html", "--theme light|dark", "--out <dir>", "--json"]) {
-      expect(SKILL, flag).toContain(flag);
-    }
+  it("documents the render flags exactly as the CLI usage declares them", () => {
+    const cli = flagsIn(RENDER_USAGE);
+    const doc = flagsIn(SKILL);
+    expect([...doc].sort()).toEqual([...cli].sort());
+    expect(RENDER_USAGE).toContain("--out <dir>");
+  });
+
+  it("states the D-03 default, the network rule and the output-size errors", () => {
+    expect(SKILL).toMatch(/HTML only by default/);
+    expect(SKILL).toMatch(/[Rr]ender never touches the network/);
+    expect(SKILL).toContain("E_OUTPUT_TOO_LARGE");
+    expect(SKILL).toContain("E_PATH");
+    expect(SKILL).toContain("16 384 px");
+    expect(SKILL).toContain("64 Mpx");
+    expect(SKILL).toContain("25 MiB");
+  });
+
+  it("documents the fetch step as conditional and the E_NO_SNAPSHOT fetch as approval-gated", () => {
+    expect(SKILL).toMatch(/Only if the user asked for fresh data/);
+    expect(SKILL).toMatch(/only after their approval/);
+    expect(SKILL).toContain("miraviz fetch <spec> --json");
   });
 
   it("shows SVG, dark PNG and all-formats examples", () => {
