@@ -9,8 +9,22 @@ export const GOLDEN_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "..",
 export interface GoldenOptions {
   /** Directory holding the golden files. Default: tests/golden. */
   dir?: string;
-  /** Rewrite instead of compare. Default: process.env.GOLDEN_UPDATE === "1". */
+  /** Rewrite instead of compare. Default: process.env.GOLDEN_UPDATE === "1" (refused on CI). */
   update?: boolean;
+  /** Environment to read GOLDEN_UPDATE and the CI markers from. Default: process.env. */
+  env?: Record<string, string | undefined>;
+}
+
+/** True on a hosted CI runner. Goldens must never be rewritten there: a rewrite would turn every mismatch green.
+ *  A bare `CI` is not used: scripts/dev.sh sets CI=true in every local container, and `pnpm golden:update` must
+ *  work there. */
+export function isHostedCi(env: Record<string, string | undefined>): boolean {
+  return (
+    env["GITHUB_ACTIONS"] === "true" ||
+    ["GITLAB_CI", "BUILDKITE", "CIRCLECI", "TF_BUILD", "JENKINS_URL", "TEAMCITY_VERSION"].some(
+      (k) => env[k] !== undefined && env[k] !== "",
+    )
+  );
 }
 
 function toBuffer(actual: string | Uint8Array): Buffer {
@@ -32,7 +46,16 @@ export function expectGolden(
   const dir = resolve(opts.dir ?? GOLDEN_DIR);
   const file = resolve(dir, name);
   if (!file.startsWith(dir + sep)) throw new Error(`golden name escapes the golden dir: ${name}`);
-  const update = opts.update ?? process.env["GOLDEN_UPDATE"] === "1";
+  const env = opts.env ?? process.env;
+  let update = opts.update;
+  if (update === undefined) {
+    update = env["GOLDEN_UPDATE"] === "1";
+    if (update && isHostedCi(env)) {
+      throw new Error(
+        "GOLDEN_UPDATE=1 is refused on CI: goldens are updated locally and committed",
+      );
+    }
+  }
   const bytes = toBuffer(actual);
 
   if (update) {
