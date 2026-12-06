@@ -806,7 +806,11 @@ Key sniffing on the ≤ 64 KiB head may use a tolerant prefix scan. A wrong gues
 - **csv:** a column named `value` means long format (`timestamp,<label cols…>,value`, one series per distinct label
   tuple). Otherwise wide format: each non-time column is a series with labels `{ series: "<header>" }`.
 - **otlp-metrics:** Gauge → gauge; Sum monotonic → counter; Sum non-monotonic → gauge; Histogram → histogram (expanded
-  to cumulative `le` series); Summary → summary. Labels = resource + scope + point attributes (stringified) plus `__name__`.
+  to cumulative `le` series); Summary → summary. Other kinds (e.g. exponentialHistogram) are skipped; a file with none
+  of the supported kinds → `E_PARSE` `unsupported metric type <kind>` (D-19). Data-point values `"NaN"`, `"Infinity"`,
+  `"-Infinity"` and `""` → null; a non-finite histogram bound → `le="+Inf"`/`"-Inf"`; a non-finite quantile → `E_PARSE`.
+  Labels = resource + scope + point attributes (stringified) plus `__name__`, and `otel_scope_name` /
+  `otel_scope_version` from the instrumentation scope (D-20). Precedence: point > scope > resource.
 - **loki-streams:** each `[tsNs, line]` → entry with `ts = floor(tsNs/1e6)`, labels = stream, level = the `level` or
   `detected_level` label if present.
 - **es-search / ndjson-logs:** fields per `fieldMap`. File defaults: time `@timestamp|_time|timestamp|time|ts`, message
@@ -2201,3 +2205,17 @@ it was chosen; it is named below.
   UTF-8 BOM is ignored by `parseSpec`. The `$defs` key is the literal `query/<type>` (pointer `#/$defs/query~1<type>`,
   §3.4/§3.5). pprof-http `seconds` is rejected unless `profile` is `cpu`. `E_SPEC_PARSE` location stays in the message
   (§5.6, §8). `window.start < end` is the validator's `E_TIME` rule (§5.6).
+
+### MT1 review fixes (PR #10)
+
+- **MT1-1:** `sniffJson` returns "no match" on any mismatched closer and on a scalar that consumes no byte (it used
+  to loop forever on `[}`).
+- **MT1-2:** `parseFile` opens once (`O_NOFOLLOW` where available); stat, head and the stream use that descriptor.
+- **MT1-3:** the containment test is `rel === '..' || rel.startsWith('..' + sep) || isAbsolute(rel)`, so `..data/x`
+  is inside. A NUL byte in a path → `E_PATH`; ENOENT/ENOTDIR/EISDIR → `E_FILE_NOT_FOUND`; an unreadable file →
+  `E_FILE_NOT_FOUND` with "(unreadable)". Messages use the cwd-relative path.
+- **MT1-4:** OTLP non-finite values, bounds and quantiles as in §5.1.2; unsupported kinds (D-19); scope labels (D-20).
+- **MT1-5:** `sampleValue` accepts only decimal/exponent/NaN/±Inf text (no `0x10`). The mid-stream `E_FILE_TOO_LARGE`
+  rewrite reads `"{path}" exceeds the limit of {max}` and keeps every diagnostic.
+- **MT1-6:** `vm-export` detection also accepts a first line longer than the 64 KiB head that has `metric` and
+  `values` but no `timestamps` yet (the key may lie beyond the head).
