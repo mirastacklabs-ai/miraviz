@@ -42,17 +42,17 @@ All packages are `@miraviz/<dir>` under `packages/<dir>`. TypeScript ESM, built 
 
 | Package | Responsibility | Public exports (signatures in §5) |
 |---|---|---|
-| `@miraviz/themes` | Light/dark theme tokens (JSON) and the CSS variables built from them | `ThemeName`, `ThemeTokens`, `themes`, `getTheme`, `themeCss` |
-| `@miraviz/core` | Spec types (generated) and parse; normalized model types; sources-config types and parse; query shapes; time and duration parsing; error registry and `Diagnostic`; validator framework and every rule; did-you-mean; `SvgNode` and its serializer; determinism helpers; value formatting; panel payload types; the render pipeline, whose stages are injected (§5.10) | see §2, §3, §4, §5.6, §5.9, §5.10, §6, §8, §11 |
+| `@miraviz/themes` | Light/dark theme tokens (JSON) and the CSS variables built from them | `ThemeName`, `ThemeTokens`, `NormalizedLevel`, `themes`, `getTheme`, `themeCss` |
+| `@miraviz/core` | **Every cross-package type and function-type alias (§1.3)**; spec types (generated) and parse; normalized model types; sources-config types and parse; query shapes; time and duration parsing; error registry, `Diagnostic`, `MiravizError`, `FetchError`; validator framework and every rule; did-you-mean; `SvgNode` and its serializer; determinism helpers; shared helpers (§1.4); value formatting; panel payload types; the render pipeline, whose stages are injected (§5.10) | see §1.3, §1.4, §2, §3, §4, §5.6, §5.9, §5.10, §6, §8, §11 |
 | `@miraviz/snapshot` | Snapshot file read/write/serialize, snapshot path naming | `SnapshotFile`, `snapshotPath`, `readSnapshot`, `writeSnapshot`, `serializeDataset`, `deserializeDataset` |
 | `@miraviz/adapters` | Format detection and streaming parsers → normalized model, metric type and unit inference. Re-exports the model types from core, so the plan §5.1 import location holds | `ADAPTERS`, `detectFormat`, `parseFile`, `parseStream`, `inferMetricType`, model types |
-| `@miraviz/transform` | The closed set of transform ops (plan §8), LTTB downsampling | `TRANSFORMS`, `applyTransforms`, `downsample`, `lttb` |
+| `@miraviz/transform` | The closed set of transform ops (plan §8), LTTB downsampling | `TRANSFORMS`, `applyTransforms`, `shapeOf`, `downsample`, `lttb` |
 | `@miraviz/profile` | Shape summaries (≤ 4 KB) for all four kinds; message templates | `summarize`, `messageTemplate` |
-| `@miraviz/connectors` | Shared HTTP client (auth, timeouts, byte caps, `F_*` mapping), `.env.local` loading, secret resolution, one connector per protocol (plan §5.3), source probes | `CONNECTORS`, `createConnectorRuntime`, `loadEnv`, `resolveSource`, `FetchError` |
-| `@miraviz/render-echarts` | Panel + data → ECharts option (JSON only); ECharts SSR → SVG string | `ECHARTS_CHARTS`, `buildOption`, `renderOptionSvg`, `echartsModulesFor` |
+| `@miraviz/connectors` | Shared HTTP client (auth, timeouts, byte caps, `F_*` mapping), `.env.local` loading, secret resolution, one connector per protocol (plan §5.3), source probes | `CONNECTORS`, `createConnectorRuntime`, `loadEnv`, `resolveSource` |
+| `@miraviz/render-echarts` | Panel + data → ECharts option (JSON only); ECharts SSR → SVG string; the build script for the single prebuilt ECharts browser bundle (D-14) | `ECHARTS_CHARTS`, `buildOption`, `renderOptionSvg`, `ECHARTS_BUNDLE_JS` |
 | `@miraviz/render-flame` | Flame graph and diff flame graph: tree build, `SvgNode` render, HTML widget data and widget script | `buildFlameTree`, `flameWidgetData`, `renderFlameSvg`, `FLAME_WIDGET_JS` |
 | `@miraviz/render-trace` | Trace waterfall (critical path is visual only) and trace list: widget data, `SvgNode` render, widget script, trace-list table and scatter option | `buildWaterfall`, `renderWaterfallSvg`, `WATERFALL_WIDGET_JS`, `traceList`, `traceListTable`, `traceListScatterOption` |
-| `@miraviz/html` | Self-contained HTML template, inliner, CSP, ECharts custom bundle, bootstraps (snapshot + live), generic virtualized table widget and its `SvgNode` render, log-table data | `renderPage`, `cspFor`, `echartsBundle`, `TABLE_WIDGET_JS`, `renderTableSvg`, `logTableData` |
+| `@miraviz/html` | Self-contained HTML template, inliner, CSP, bootstraps (snapshot + live), generic virtualized table widget and its `SvgNode` render, log-table data | `renderPage`, `cspFor`, `TABLE_WIDGET_JS`, `renderTableSvg`, `logTableData` |
 | `@miraviz/raster` | SVG → PNG via `@resvg/resvg-wasm` with bundled Inter + JetBrains Mono (D-04) | `rasterize` |
 | `@miraviz/server` | Live mode: loopback HTTP server, session token, Host/Origin checks, panel API, size caps | `startLiveServer` |
 | `@miraviz/cli` | Commands, argument parsing, output and caps, exit codes; wires the concrete pipeline | `main(argv): Promise<number>` |
@@ -72,7 +72,7 @@ connectors      → core, adapters
 render-echarts  → core, themes
 render-flame    → core, themes
 render-trace    → core, themes
-html            → core, themes, render-flame, render-trace      (widget scripts only)
+html            → core, themes, render-echarts, render-flame, render-trace   (ECHARTS_BUNDLE_JS and widget scripts only)
 raster          → (none)
 server          → core
 cli             → every package above
@@ -81,10 +81,60 @@ cli             → every package above
 Rules:
 - `core` never imports a stage package. The pipeline (§5.10) receives its stages as a `PipelineDeps` object, which
   `cli` builds. `server` receives a ready `LiveSession` from `cli` (§5.11).
-- **Browser-safe modules:** `core/format` (`formatValue`, `formatTime`), `core/hydrate` (`hydrateOption`) and every
-  `*_WIDGET_JS` source MUST NOT use Node APIs. `html` bundles them into the page at build time.
-- Third-party runtime deps: `echarts` (render-echarts, html), `@resvg/resvg-wasm` (raster). Any other dependency needs
+- **Browser-safe modules:** `core/format` (`formatValue`, `formatTime`), `core/hydrate` (`hydrateOption`),
+  `core/payload` (`splitOption`, `joinOption`), `core/escape` (`escapeHtml`) and every `*_WIDGET_JS` source MUST NOT
+  use Node APIs. `html` bundles them into the page at build time.
+- Third-party runtime deps: `echarts` (render-echarts), `@resvg/resvg-wasm` (raster). Any other dependency needs
   an Apache-2.0-compatible licence and a `THIRD_PARTY_NOTICES.md` entry.
+
+### 1.3 Where types live (no package cycles)
+
+- **Every exported type named in §2–§10 is declared in `@miraviz/core`** (module `core/contracts`), whichever section
+  describes it and whichever package implements it. That covers model, spec, sources, query shapes, `Diagnostic`,
+  `FetchErrorCode`, `ResolvedSource`, `ResolvedRange`, `HttpClient`/`HttpRequest`/`HttpResponse`, `ConnectorRequest`,
+  `ConnectorResult`, `ProbeResult`, `Connector`, `ConnectorRuntime`, `Adapter`, `ParseOptions`, `TransformDef`,
+  `TransformOutcome`, `DatasetShape`, every summary type, `JsonValue`, `EChartsOptionJson`, `EChartsPanelInput`,
+  `FlameNode`/`FlameTree`, `TraceListRow`, the payload types, `SnapshotFile`/`SerializedDataset`, `PageInput`,
+  `LiveSession`, `PipelineDeps`. One exception: `ThemeName`, `ThemeTokens` and `NormalizedLevel` are declared in
+  `@miraviz/themes` and re-exported by core.
+- The classes `MiravizError` and `FetchError` (plus the guards `isMiravizError`, `isFetchError`) live in core.
+- Shared constants live in core: `DEFAULT_LIMITS`, `FILE_LIMITS`, `MAX_FILE_BYTES`, `SUMMARY_MAX_BYTES`,
+  `SNAPSHOT_LOG_TABLE_MAX_ROWS`, `SNAPSHOT_LOG_MESSAGE_MAX`, `LIVE_LOG_TABLE_MAX_BYTES`, `LTTB_MAX_POINTS`.
+- **Function-type aliases.** Every stage function in §5 written as `export declare function name(...)` in a stage
+  package has a core alias `NameFn` (PascalCase of the name + `Fn`, e.g. `ParseFileFn`, `ApplyTransformsFn`,
+  `SummarizeFn`, `BuildOptionFn`, `RenderOptionSvgFn`, `BuildFlameTreeFn`, `RenderPageFn`, `RasterizeFn`). The stage
+  implements it as `export const name: NameFn = …`. `PipelineDeps` (§5.10) is typed only with these aliases.
+- Stage packages re-export the core types they implement, so `import { Span } from '@miraviz/adapters'` works.
+
+### 1.4 Shared helpers (core) and who builds them
+
+Several lanes need these. **A5 builds them**, together with the pipeline skeleton: `createPipeline` with one file per
+`Pipeline`/`LiveSession` method, each a stub that throws `E_INTERNAL "not implemented"` until its owning task fills it
+(validate → P2, render → P3, fetch → P8, live → P9, profile → MT3; `init` → X1).
+
+```ts
+export declare function normalizeLevel(raw: string | undefined): NormalizedLevel;        // §3.7 table
+export declare function labelKey(labels: Labels): string;                                // canonical `{k="v",…}` (§11), keys sorted, values JSON-escaped
+export declare function seriesName(labels: Labels, ctx: { color?: string; varying: string[]; metricName?: string }): string;   // §3.6 naming rule
+export declare function seriesNames(series: MetricSeries[], color?: string): string[];   // applies seriesName to a set
+export declare function niceCeil(n: number): number;                                    // smallest of {1,2,2.5,5}×10^k ≥ n; 0 → 1
+export declare function sanitizeText(s: string, max: number): string;                    // §11 "Untrusted text"
+export declare function escapeHtml(s: string): string;                                  // & < > " ' (browser-safe)
+export declare function nullProtoRecord<V>(entries: Iterable<[string, V]>): Record<string, V>;   // Object.create(null), keys inserted sorted
+
+/** Streaming JSON (MT1, LG1, TR1, PR1): emits each element of the array at `path` (e.g. ['data','result'])
+ *  without holding the whole document; other top-level members are collected as small values (≤ 1 MiB each). */
+export interface JsonStreamEvent { path: Array<string | number>; value: JsonValue }
+export declare function streamJsonArray(input: AsyncIterable<Uint8Array>, arrayPaths: Array<Array<string>>,
+  opts: { maxBytes: number }): AsyncIterable<JsonStreamEvent>;
+export declare function readJsonLines(input: AsyncIterable<Uint8Array>, opts: { maxBytes: number; maxLineBytes: number }): AsyncIterable<JsonValue>;
+
+/** Minimal protobuf wire-format reader/writer (PR1 pprof, PR4 Pyroscope request). */
+export interface ProtoField { field: number; wireType: 0 | 1 | 2 | 5; value: bigint | Uint8Array }
+export interface ProtoReader { next(): ProtoField | null; pos: number }
+export declare function protoReader(buf: Uint8Array): ProtoReader;
+export declare function protoWrite(fields: Array<{ field: number; value: string | bigint | Uint8Array }>): Uint8Array;   // varint/len-delimited only
+```
 
 ---
 
@@ -168,8 +218,13 @@ export interface FetchLimits {
   maxResponseBytes: number;     // default 104857600 (100 MiB) per HTTP response
   maxConcurrency: number;       // default 4 in-flight requests per source
 }
-export declare const DEFAULT_LIMITS: Readonly<FetchLimits>;
+export declare const DEFAULT_LIMITS: Readonly<FetchLimits>;   // fetch limits, plan §5.3 (values above)
+/** D-13: files use separate, higher limits, bounded in practice by MAX_FILE_BYTES.
+ *  maxSeries 5000, maxPointsPerSeries 200000, maxLogLines 1000000, maxSpansPerTrace 100000, maxTracesPerSearch 1000.
+ *  timeoutMs, maxResponseBytes and maxConcurrency do not apply to files (same values as DEFAULT_LIMITS). */
+export declare const FILE_LIMITS: Readonly<FetchLimits>;
 export declare const MAX_FILE_BYTES: 524288000;   // 500 MiB (plan §5.1)
+export declare const LTTB_MAX_POINTS: 2000;       // render-time downsampling still applies to file data
 
 // ---------- provenance ----------
 export type FormatId =
@@ -204,7 +259,12 @@ export type Provenance = FileProvenance | SourceProvenance;
 export interface LoadedData { dataset: Dataset; provenance: Provenance }
 ```
 
-Truncation semantics (adapters and connectors apply the same `FetchLimits`; files use `DEFAULT_LIMITS`):
+Every `Labels` and `attrs` record, and every other record keyed by untrusted strings, is a null-prototype object
+(`nullProtoRecord`, §1.4) whose keys are inserted in sorted order. Code never relies on JS key order for numeric-looking
+keys: output always goes through `canonicalJson` or an explicit sort.
+
+Truncation semantics. Connectors apply `DEFAULT_LIMITS` overlaid with the source's limits. Files use `FILE_LIMITS`
+(D-13). The same keep rules apply to both:
 
 | Limit | What is kept |
 |---|---|
@@ -225,7 +285,7 @@ Hitting a limit never fails: it records a `hits` entry, which surfaces as `W_TRU
 
 | Name | Rule |
 |---|---|
-| `Id` (data ids, panel ids) | `^[a-z0-9]+(-[a-z0-9]+)*$`, 1–48 chars (kebab-case) |
+| `Id` (data ids, panel ids, example names) | `^[a-z][a-z0-9]*(-[a-z0-9]+)*$`, 1–48 chars (kebab-case, starts with a letter) |
 | `SourceName` | same pattern as `Id`, 1–48 chars |
 | `LabelName` | `^[A-Za-z_][A-Za-z0-9_.:-]{0,127}$` |
 | `PlainText` | no control chars: `^[^\u0000-\u001F\u007F]*$` |
@@ -234,9 +294,25 @@ Hitting a limit never fails: it records a `hits` entry, which surfaces as `W_TRU
 | `TimeExpr` | `now`, `now-<Duration>`, or `IsoTime` |
 | `Unit` | `PlainText`, 1–32 chars. Known units get scaled formatting (§5.9). Others are shown as a suffix |
 
+Beyond the patterns, `parseTimeExpr`/`parseDuration` (§11) enforce semantic bounds. An `IsoTime` must be a real
+calendar date and time (round-trips through `Date.UTC`). A `Duration` is ≤ 3650 d. Resolved times lie in
+[0, 4102444800000] (1970 to 2100). A violation → `E_TIME` in a spec, `E_USAGE` on a CLI flag, `E_REQUEST` in a live
+request.
+
+**Schema dialect and validator (A4):** draft 2020-12, validated with Ajv 8 (`ajv/dist/2020`) using the options
+`{ strict: true, allErrors: true, discriminator: true, unicode: false }`. `discriminator` is Ajv's keyword, enabled by
+that option. `unicode: false` makes `minLength`/`maxLength` count UTF-16 code units, as §0 states. Unions whose branch
+a key can decide use `if`/`then`/`else` on `required` (never `oneOf`/`anyOf`). Errors are reported only from the
+selected branch:
+- data entry: has `source` → `SourceEntry`, else `FileEntry`;
+- transforms: `discriminator` on `op`;
+- trace queries (in `checkQueryShape`): has `traceId` → by-id shape, else the search shape.
+
 ### 3.2 Top level
 
 Every object in the schema has `additionalProperties: false` (unknown field → `E_UNKNOWN_FIELD`). Spec file ≤ 256 KiB.
+A JSON object with a duplicate key is rejected by `parseSpec` as `E_SPEC_PARSE` ("duplicate key "x""), and by
+`parseSourcesConfig` as `E_SOURCES_CONFIG`. The parser must detect duplicates, not silently keep the last value.
 
 | Field | Type | Req | Constraints / default |
 |---|---|---|---|
@@ -274,8 +350,10 @@ export interface TimeRange {
 }
 ```
 - **D-12 placement:** the spec does not state a source's connector type (that lives in `miraviz.sources.json`), so
-  JSON Schema cannot express the rule. `v1.json` leaves `time` optional. The `E_TIME` validator rule (reference phase)
-  enforces it once the sources config is resolved. A spec whose only source-backed entries are `pprof-http` may omit `time`.
+  JSON Schema cannot express the rule. `v1.json` leaves `time` optional. The `E_TIME` validator rule enforces it,
+  taking each entry's connector type from the sources config, or, when that file is absent, from the entry's snapshot
+  `provenance.connector` (§5.6). If neither gives the type, the check is skipped for that entry. A spec whose only
+  source-backed entries are `pprof-http` may omit `time`.
 - `now` is resolved once per command (`fetch`) or per request (live server). `render` and `validate` never resolve
   `now` against the clock: they use the ranges recorded in snapshots.
 - After resolution `fromMs < toMs` is required, else `E_TIME`.
@@ -293,14 +371,19 @@ export interface FileEntry {
 }
 export interface SourceEntry {
   source: string;               // SourceName in miraviz.sources.json (E_SOURCE_UNKNOWN)
-  query: QueryObject;           // shape depends on the source's connector type (§3.5, E_QUERY_SHAPE)
+  query: Record<string, unknown>;   // generated type; its shape depends on the connector type (§3.5, E_QUERY_SHAPE)
   metricType?: MetricType;
 }
 ```
-Schema: exactly one of `file` / `source` (`oneOf`; an entry with both or neither → `E_SCHEMA`). `query` is required
-with `source` and forbidden with `file`. At schema level `query` is only `{ "type": "object", "maxProperties": 8 }`; its
-shape is checked by the `E_QUERY_SHAPE` rule against `$defs/query/<type>`. These `$defs` are in `v1.json` but no
-root property references them.
+Schema: `if: { required: ["source"] } then: SourceEntry else: FileEntry`, each `additionalProperties: false`. So
+`{ "file", "source" }` yields `E_UNKNOWN_FIELD` on `file`, and `{}` yields `E_SCHEMA` (missing `file`). `query` is
+required in `SourceEntry`. At schema level `query` is only `{ "type": "object", "maxProperties": 8 }`. Its shape is
+checked by the `E_QUERY_SHAPE` rule against `$defs/query/<type>`. These `$defs` are in `v1.json` but no root property
+references them.
+
+Types (A4): generated with json-schema-to-typescript and `unreachableDefinitions: true`, so `$defs/query/*` produce
+`PrometheusQuery` … `PprofHttpQuery` and `QueryObject`. `Spec` keeps `query: Record<string, unknown>`. Code narrows it
+with the core type guard `isQueryOf(type, q): q is QueryOf<type>`, built on `checkQueryShape` (§3.5).
 
 ### 3.5 Query object shapes (per connector type)
 
@@ -316,7 +399,7 @@ export interface PrometheusQuery   { expr: string }                         // 1
 export interface LokiQuery         { expr: string; limit?: number }         // expr 1–4096; limit 1–100000
 export interface VictoriaLogsQuery { expr: string; limit?: number }         // LogsQL, same limits
 export interface ElasticsearchQuery {
-  index: string;                    // 1–256, PlainText (patterns like "logs-*" allowed)
+  index: string;                    // ^(?!_)[A-Za-z0-9.*,:+-]{1,256}$ or exactly "_all" (patterns like "logs-*,app-*" allowed; no '/', '?', '#', '_' prefix)
   query: Record<string, unknown>;   // query DSL object; canonical JSON ≤ 16384 bytes, depth ≤ 32
   timeField: string;                // 1–128
   fields: {
@@ -330,10 +413,10 @@ export type JaegerQuery =
   | { service: string; operation?: string; tags?: Record<string, string>;  // service/operation 1–256; tags ≤ 20, values ≤ 256
       minDuration?: string; limit: number };                               // minDuration: Duration; limit 1–100
 export type TempoQuery =
-  | { traceId: string }
+  | { traceId: string }                                                     // ^[0-9a-fA-F]{16,32}$
   | { traceql: string; limit: number };                                     // traceql 1–4096; limit 1–100
 export type ZipkinQuery =
-  | { traceId: string }
+  | { traceId: string }                                                     // ^[0-9a-fA-F]{16,32}$
   | { serviceName: string; spanName?: string; limit: number };             // names 1–256; limit 1–100
 export interface PyroscopeQuery    { query: string }                        // 1–4096: "<profile type>{<label selector>}"
 export interface PprofHttpQuery {
@@ -420,24 +503,29 @@ export interface Encoding {
 | trace-list | `scatter` (duration over time), `table` |
 | flame, flame-diff | `flamegraph` |
 
-**Post-transform kind → allowed charts** (`E_SIGNAL_CHART_MISMATCH`; every entry of a panel MUST end with the same kind):
+**Intent → required kind after transforms** (`E_SIGNAL_CHART_MISMATCH`). The check is keyed on (kind, intent, chart):
+the chart must be allowed for the intent (table above), the final kind must be the intent's kind (table below), and
+every entry of a panel MUST end with the same kind.
 
-| Kind after transforms | Charts |
-|---|---|
-| `metric` | `line`, `area`, `area-stacked`, `bar`, `bar-horizontal`, `bar-grouped`, `bar-stacked`, `line-dual-axis`, `scatter`, `boxplot`, `stat`, `gauge`; `histogram` and `heatmap` only when `meta.type` = `histogram` (suggest `bucketize`) |
-| `log` | `table` |
-| `trace` | `waterfall`, `scatter` (intent `trace-list`), `table` |
-| `profile` | `flamegraph` with intent `flame` |
-| `profile-diff` | `flamegraph` with intent `flame-diff` (a plain `profile` with `flame-diff` → suggest `diff`) |
+| Intent | Required final kind | Extra condition |
+|---|---|---|
+| trend, ranking, comparison, composition, correlation, single-value | `metric` | – |
+| distribution | `metric` | `histogram`/`heatmap` need `meta.type` = `histogram` (suggest `bucketize`); `boxplot` any type |
+| log-volume | `metric` | from a LogQL/LogsQL metric query, or log data plus `group_by_level` / `count_over_time` (suggest `group_by_level`) |
+| log-table | `log` | – |
+| trace-waterfall, trace-list | `trace` | – |
+| flame | `profile` | – |
+| flame-diff | `profile-diff` | a plain `profile` → suggest `diff` |
 
-`log-volume` therefore needs metric data: a LogQL/LogsQL metric query, or log data plus `group_by_level` /
-`count_over_time`.
+So `log` + `trace-list` + `table`, `trace` + `log-table` + `table` and `metric` + `trace-list` + `scatter` are all
+`E_SIGNAL_CHART_MISMATCH`.
 
 **Chart rendering semantics** (binding for render-echarts / render-trace / html):
 
 | Chart | Data → marks |
 |---|---|
-| `line`, `area`, `area-stacked`, `bar`, `bar-stacked` | x = time; one series per metric series (all entries' series, in entry order) |
+| `line`, `area`, `area-stacked`, `bar-stacked` | x = time; one series per metric series (all entries' series, in entry order) |
+| `bar` (intent `log-volume`) | x = time; one stacked series per value of the `level` label (or of `encoding.color` if set). Levels are ordered `fatal error warn info debug trace unknown` and coloured from `theme.levels`; other colour labels use the palette |
 | `bar-horizontal` | categories = series names, sorted by value descending (ties by name); value = last non-null point |
 | `bar-grouped` | categories = series names (union across entries); one bar series per data entry; value = last non-null point |
 | `line-dual-axis` | data[0] series on the left axis (`encoding.y`), data[1] series on the right axis (`encoding.y2`) |
@@ -448,20 +536,22 @@ export interface Encoding {
 | `boxplot` | one box per series (min, q1, median, q3, max of non-null points; linear interpolation) |
 | `stat` | one tile per series: last non-null value with the unit |
 | `gauge` | one gauge per series: last non-null value. Range [0,100] for `percent`, [0,1] for `ratio`, else [0, `niceCeil(max)`] |
-| `table` (log) | `logTableData` (§5.8): columns time, level, message, labels; newest first. **D-11:** snapshot HTML/SVG embeds at most `SNAPSHOT_LOG_TABLE_MAX_ROWS` (10 000) newest rows, with a visible notice "showing 10,000 of N lines". A `log-volume` panel is always computed from all lines |
+| `table` (log) | `logTableData` (§5.8): columns time, level, message, labels; newest first. **D-11:** snapshot HTML/SVG embeds at most `SNAPSHOT_LOG_TABLE_MAX_ROWS` (10 000) newest rows, with messages cut to `SNAPSHOT_LOG_MESSAGE_MAX` (500) chars and a visible notice "showing 10,000 of N lines". Live: §6. A `log-volume` panel is always computed from all lines |
 | `table` (trace) | `traceListTable` (§5.7): one row per trace |
 | `waterfall` | the longest trace in the data (ties: smallest `traceId`); header notes "1 of N" when N > 1 |
 | `flamegraph` | `buildFlameTree` (§5.7) |
 
-Series naming: with `encoding.color` the name is that label's value. Otherwise it is the single label whose value
-differs across series. Otherwise it is `{k="v", ...}` over all labels except `__name__`, in key order, or the metric
-name when no labels remain.
+Series naming (`seriesName`, §1.4): with `encoding.color` the name is that label's value. Otherwise, if exactly one
+label differs across the series, it is that label's value. Otherwise it is `labelKey` over all labels except
+`__name__`, or the metric name when no labels remain.
 
 ### 3.7 Transforms (closed set, plan §8)
 
-`Transform` is a `oneOf` discriminated by `op` (schema `discriminator: { propertyName: "op" }`). Each op object is
-`additionalProperties: false`. An op applied to the wrong kind → `E_TRANSFORM_KIND`. An unknown label in `by`/`label`
-→ `E_UNKNOWN_LABEL`, checked against the labels present at that step.
+`Transform` is a `oneOf` discriminated by `op` (Ajv `discriminator: { propertyName: "op" }`, enabled by the Ajv option
+`discriminator: true`, §3.1). Each op object is `additionalProperties: false`. An op applied to the wrong kind →
+`E_TRANSFORM_KIND` (from `applyTransforms`). Transforms never fail on labels: a missing label reads as `""`. The
+`unknown-label` rule (§5.6) is the only emitter of `E_UNKNOWN_LABEL`. It checks each `by`/`label` against the step's
+`DatasetShape.labels`.
 
 ```ts
 export type Transform =
@@ -490,14 +580,14 @@ export type Transform =
 | `histogram_quantile` | metric(histogram) → metric | Groups by `by` (default: all labels except `le`, `__name__`). Per timestamp: sorts buckets by numeric `le` (`+Inf` last) and interpolates linearly inside the bucket (Prometheus semantics: quantile in the `+Inf` bucket → upper bound of the highest finite bucket; no buckets → null). `type` → `gauge`; unit kept |
 | `percentile` | metric → metric | Groups series by `by` (default `[]`). With `step`: one point per epoch-aligned bucket (ts = bucket start) = q-quantile of all non-null raw values in it. Without `step`: one point at the last ts. Quantile = linear interpolation between closest ranks (type 7). `type` → `gauge` |
 | `topk`/`bottomk` | metric → metric | Score per series = max / avg / last non-null. Keeps k highest (lowest). Ties broken by the canonical label string |
-| `filter` | metric → metric, log → log | Metric: series labels. Log: entry labels plus pseudo-label `level` (normalized). `=~`/`!~` are fully anchored JS regexes (≤ 256 chars, compile error → `E_SCHEMA`). A missing label is treated as `""` |
+| `filter` | metric → metric, log → log | Metric: series labels. Log: entry labels plus pseudo-label `level` (normalized). `=~`/`!~` compile as `new RegExp('^(?:' + value + ')$')` with no flags (≤ 256 chars). A compile error, a backreference (`\1`…, `\k<…>`), a lookaround, or a nested quantifier (a quantified group containing a quantifier, e.g. `(a+)+`) → `E_SCHEMA`. Matched text is the label value cut to 1024 chars, which bounds the work on untrusted data. A missing label is treated as `""` |
 | `window` | metric, log, trace → same | Keeps points / entries / spans with `start ≤ t < end` (spans by `startNs`) |
 | `resample` | metric → metric | Epoch-aligned buckets of `step`; ts = bucket start; value = average of non-null values; empty bucket → no point |
 | `count_over_time` | log → metric | Counts entries per epoch-aligned bucket (`step` default `autoStep(range, 100)`); one series per distinct `by` values (default one series `{}`); `level` in `by` uses the normalized level. `type` `gauge`, `unit` `count` |
 | `group_by_level` | log → metric | Same as `count_over_time` with `by: ["level"]` |
 | `bucketize` | metric → metric(histogram) | Bounds from the global min/max of non-null values (log scale needs min > 0, else linear). Per timestamp, counts values ≤ each upper bound (cumulative, Prometheus convention). One series per bucket `{ le: "<bound>" }` plus `{ le: "+Inf" }`. Bounds formatted with §11 rules. `type` `histogram`, `unit` `count` |
 | `self_time` / `total_time` | profile → metric | One series per frame name `{ frame: "<name>" }` with one point `[0, value]`: self = sum of sample values where the frame is the leaf; total = sum of sample values whose stack contains the frame (counted once per stack). `type` `gauge`; unit `nanoseconds` / `bytes` / `count` from `cpu-ns` / `bytes` / `count` |
-| `diff` | profile → profile-diff | Merges identical stacks of this entry (`value`) and of `baseline` (`baseline`); a missing side is 0. `totals` = sums. Renderers colour by `value/totals.value − baseline/totals.baseline` (normalized share) |
+| `diff` | profile → profile-diff | Merges identical stacks of this entry (`value`) and of `baseline` (`baseline`); a missing side is 0. `totals` = sums. Renderers colour by `value/totals.value − baseline/totals.baseline` (normalized share; a share whose total is 0 counts as 0). A baseline that is not `profile` kind, or has a different `unit` → `E_TRANSFORM_KIND`. A baseline that is not loaded → its own entry's load diagnostic (e.g. `E_NO_SNAPSHOT`) and the panel is skipped |
 
 Level normalization (case-insensitive) is used by `filter`, `count_over_time`, `group_by_level`, summaries and
 tables. OTLP `severityNumber` is mapped by the adapter first: 1–4 trace, 5–8 debug, 9–12 info, 13–16 warn, 17–20 error,
@@ -513,8 +603,11 @@ tables. OTLP `severityNumber` is mapped by the adapter first: 1–4 trace, 5–8
 | `fatal` | fatal, crit, critical, panic, alert, emerg, emergency |
 | `unknown` | anything else, or absent |
 
-LTTB downsampling (not in the spec) runs in the pipeline after transforms, for every metric series with more than 2000
-points on a time-axis chart (`line`, `area`, `area-stacked`, `bar`, `bar-stacked`, `line-dual-axis`). It keeps the first
+`TransformContext.range` (used for auto steps): in `render`/`validate`, the entry's `provenance.range` for source
+entries, else the data extent (min..max timestamp). In live mode it is the resolved request range.
+
+LTTB downsampling (not in the spec) runs in the pipeline after transforms, for every metric series with more than
+`LTTB_MAX_POINTS` (2000) points on a time-axis chart (`line`, `area`, `area-stacked`, `bar`, `bar-stacked`, `line-dual-axis`). It keeps the first
 and last points; null points split the series into segments, each downsampled with its share of the budget.
 
 ### 3.8 `layout`
