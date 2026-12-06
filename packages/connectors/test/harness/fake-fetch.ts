@@ -23,7 +23,7 @@
 //   3xx          set status 301/302/307 and headers.location
 import { gunzipSync, gzipSync } from "node:zlib";
 import { isDeepStrictEqual } from "node:util";
-import { DENIED_HEADERS } from "../../src/source.js";
+import { DENIED_HEADERS } from "@miraviz/core";
 
 export interface FixtureRequest {
   method: "GET" | "POST";
