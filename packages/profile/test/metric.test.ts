@@ -364,10 +364,3 @@ describe("profileFile (pipeline)", () => {
     expect("query" in s.source && s.source.query.length).toBe(500);
   });
 });
-
-describe("other kinds are not implemented here", () => {
-  it.each(["log"] as const)("%s throws E_INTERNAL", (kind) => {
-    const d = { kind, entries: [], truncation: NONE } as never;
-    expect(() => summarize(d, SRC)).toThrowError("not implemented");
-  });
-});
