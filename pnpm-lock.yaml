@@ -44,18 +44,33 @@ importers:
       '@miraviz/core':
         specifier: workspace:*
         version: link:../core
+      '@miraviz/snapshot':
+        specifier: workspace:*
+        version: link:../snapshot
 
   packages/cli:
     dependencies:
+      '@miraviz/adapters':
+        specifier: workspace:*
+        version: link:../adapters
       '@miraviz/connectors':
         specifier: workspace:*
         version: link:../connectors
       '@miraviz/core':
         specifier: workspace:*
         version: link:../core
+      '@miraviz/profile':
+        specifier: workspace:*
+        version: link:../profile
+      '@miraviz/snapshot':
+        specifier: workspace:*
+        version: link:../snapshot
 
   packages/connectors:
     dependencies:
+      '@miraviz/adapters':
+        specifier: workspace:*
+        version: link:../adapters
       '@miraviz/core':
         specifier: workspace:*
         version: link:../core
@@ -85,7 +100,11 @@ importers:
         specifier: 0.27.7
         version: 0.27.7
 
-  packages/profile: {}
+  packages/profile:
+    dependencies:
+      '@miraviz/core':
+        specifier: workspace:*
+        version: link:../core
 
   packages/raster: {}
 
@@ -111,7 +130,11 @@ importers:
 
   packages/server: {}
 
-  packages/snapshot: {}
+  packages/snapshot:
+    dependencies:
+      '@miraviz/core':
+        specifier: workspace:*
+        version: link:../core
 
   packages/themes: {}
 

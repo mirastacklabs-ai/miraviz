@@ -44,7 +44,7 @@ All packages are `@miraviz/<dir>` under `packages/<dir>`. TypeScript ESM, built 
 |---|---|---|
 | `@miraviz/themes` | Light/dark theme tokens (JSON) and the CSS variables built from them | `ThemeName`, `ThemeTokens`, `NormalizedLevel`, `themes`, `getTheme`, `themeCss` |
 | `@miraviz/core` | **Every cross-package type and function-type alias (§1.3)**; spec types (generated) and parse; normalized model types; sources-config types and parse; query shapes; time and duration parsing; error registry, `Diagnostic`, `MiravizError`, `FetchError`; validator framework and every rule; did-you-mean; `SvgNode` and its serializer; determinism helpers; shared helpers (§1.4); value formatting; panel payload types; the render pipeline, whose stages are injected (§5.10) | see §1.3, §1.4, §2, §3, §4, §5.6, §5.9, §5.10, §6, §8, §11 |
-| `@miraviz/snapshot` | Snapshot file read/write/serialize, snapshot path naming | `SnapshotFile`, `snapshotPath`, `readSnapshot`, `writeSnapshot`, `serializeDataset`, `deserializeDataset` |
+| `@miraviz/snapshot` | Snapshot file read/write, deserialize, snapshot path naming (`serializeDataset` is in core, re-exported, D-35) | `SnapshotFile`, `snapshotPath`, `readSnapshot`, `writeSnapshot`, `serializeDataset`, `deserializeDataset` |
 | `@miraviz/adapters` | Format detection and streaming parsers → normalized model, metric type and unit inference. Re-exports the model types from core, so the plan §5.1 import location holds | `ADAPTERS`, `detectFormat`, `parseFile`, `parseStream`, `inferMetricType`, model types |
 | `@miraviz/transform` | The closed set of transform ops (plan §8), LTTB downsampling | `TRANSFORMS`, `applyTransforms`, `shapeOf`, `downsample`, `lttb` |
 | `@miraviz/profile` | Shape summaries (≤ 4 KB) for all four kinds; message templates | `summarize`, `messageTemplate` |
@@ -780,7 +780,7 @@ export declare function inferMetricType(series: MetricSeries[], hints: { overrid
 
 | # | Format | Test on `head` |
 |---|---|---|
-| 1 | `miraviz-snapshot` | JSON object with top-level key `miravizSnapshot` |
+| 1 | `miraviz-snapshot` | JSON object with top-level key `miravizSnapshot`; or, for a cut-off head (> 64 KiB), a document whose first member is `data` holding a kind marker (D-33). A wrong guess surfaces as `E_PARSE` |
 | 2 | `pprof` | gzip magic `1f 8b` and the gunzipped prefix decodes as a pprof `Profile` (raw ungzipped protobuf files are not detected) |
 | 3 | `prometheus-matrix` | JSON object, `data.resultType` = `"matrix"` |
 | 4 | `loki-streams` | JSON object, `data.resultType` = `"streams"` |
@@ -984,7 +984,7 @@ export declare function createConnectorRuntime(opts: { config: SourcesConfig; en
 
 | Type | Data request | Range injected | Format parsed | Probe |
 |---|---|---|---|---|
-| `prometheus` | `POST /api/v1/query_range` (form: `query`) | `start`,`end` (s, ≤ 3 decimals), `step` (s) | `prometheus-matrix` | `GET /api/v1/status/buildinfo` |
+| `prometheus` | `POST /api/v1/query_range` (form: `query`) | `start`,`end` (s, ≤ 3 decimals), `step` (s) | `prometheus-matrix` | `GET /api/v1/status/buildinfo`; ok only on 2xx JSON with `status:"success"` (D-47) |
 | `loki` | `GET /loki/api/v1/query_range` (`query`, `limit`, `direction=backward`) | `start`,`end` (ns), `step` (s) | `loki-streams`, or `prometheus-matrix` for metric queries (by `resultType`) | `GET /loki/api/v1/labels` |
 | `victorialogs` | expr matching `\|\s*stats\b` → `GET /select/logsql/stats_query_range` (`query`, `step`); else `GET /select/logsql/query` (`query`, `limit`) | `start`,`end` (RFC 3339) | `prometheus-matrix` / `ndjson-logs` | `GET /health` |
 | `elasticsearch` | `POST /<index>/_search` (path segments `[index, "_search"]`; `index` matches the §3.5 pattern), body `{query:{bool:{filter:[<query>,{range:{<timeField>:{gte,lte,format:"epoch_millis"}}}]}}, sort:[{<timeField>:"desc"},{"_doc":"asc"}], size:≤10000, search_after}` | range filter on `timeField` | `es-search` with `fieldMap` from `timeField` + `fields` | `GET /` |
@@ -993,6 +993,10 @@ export declare function createConnectorRuntime(opts: { config: SourcesConfig; en
 | `zipkin` | `GET /api/v2/trace/<traceId>`, or `GET /api/v2/traces` (`serviceName`, `spanName`, `limit`) | `endTs`, `lookback` (ms), search only | `zipkin-v2` | `GET /api/v2/services` |
 | `pyroscope` | `POST /querier.v1.QuerierService/SelectMergeProfile`, Connect unary with `Content-Type: application/proto`. The body is a protobuf `SelectMergeProfileRequest` written with `protoWrite` (§1.4): 1 `profile_typeID` (string), 2 `label_selector` (string), 3 `start` (int64 ms), 4 `end` (int64 ms); PR4 verifies these field numbers against the Pyroscope proto. The query is split at its first `{` (type before, selector from `{`) | `start`,`end` (ms) | `pprof`: the response is an uncompressed `google.v1.Profile`, format given, not detected | `POST /querier.v1.QuerierService/ProfileTypes` (proto, empty body) |
 | `pprof-http` | `GET /debug/pprof/<profile>` (+ `seconds` for cpu); `url` is the base without `/debug/pprof` | none; timeout = `timeoutMs + seconds×1000` | `pprof` | `GET /debug/pprof/` |
+
+Prometheus notes (D-45, D-46, D-47): an empty/non-string `expr`, a missing range, non-finite or negative `from`/`to`,
+`to <= from` or `step < 1 ms` give `F_QUERY` before any request; all params go in the form body; `flavor` changes no
+behaviour; a 200 body with `status:"error"` is `F_QUERY` (`F_LIMIT` on a size refusal).
 
 ### 5.3 Transforms (`@miraviz/transform`)
 
@@ -1104,6 +1108,8 @@ Definitions:
 - `selfPct`: 1 decimal. `highCardinality` threshold: cardinality > 50.
 - Build-time string caps (cut with "…"): `source.file` ≤ 200, `source.source` ≤ 48, `metric.name` ≤ 200, label and
   service names ≤ 64.
+- A metric dataset with no points (D-31): `time.start`/`time.end` take the snapshot range when there is one (else the
+  epoch), and the hint `no data points` is always added first.
 - `messageTemplate`: replace UUIDs, hex runs ≥ 8, IPv4 addresses, numbers and `"…"` quoted strings with `<*>`; collapse
   whitespace; cut to 120 chars.
 - Hints, in this order, deduplicated, at most 5. Exact text: `counter: use rate`;
@@ -1555,8 +1561,10 @@ Pipeline behaviour:
 - **fetch:** validates the parse, schema and reference phases first. Then fetches every selected source entry
   (default: all) with `range` resolved once from `--from/--to` or `spec.time` (pprof-http: `null`). `--data <id>`
   naming a file entry → `E_USAGE`. Each snapshot is written to `snapshotPath` (temp file + rename). Entries fail
-  independently: a failure leaves no new snapshot for that entry and keeps any old one. `W_SNAPSHOTS_NOT_IGNORED` if `<cwd>/.gitignore` has no line equal to `.miraviz`, `.miraviz/`, `/.miraviz` or
-  `/.miraviz/`.
+  independently: a failure leaves no new snapshot for that entry and keeps any old one. `--from` and `--to` together
+  satisfy the `time` requirement (D-37; `E_TIME` only if neither spec nor flags give a range). `W_SNAPSHOTS_NOT_IGNORED`
+  only when ≥ 1 snapshot was written (D-36) and `<cwd>/.gitignore` (a regular file, ≤ 1 MiB read) has no line equal to
+  `.miraviz`, `.miraviz/`, `/.miraviz` or `/.miraviz/`. Concurrency is capped per source by the connector runtime.
 - **Live panel:** resolves the range from the request (default `spec.time`), checks overrides (§10.2), then fetches
   through connectors (file entries are read from the file), transforms, downsamples and builds the `PanelPayload`.
   Semantic rules are not re-run. Each panel's `TransformContext.range` is the resolved request range.
@@ -1749,8 +1757,11 @@ export declare function deserializeDataset(d: SerializedDataset): Dataset;
 /** E_FILE_NOT_FOUND, E_FILE_TOO_LARGE (MAX_FILE_BYTES), E_PARSE: bad JSON, duplicate keys, miravizSnapshot !== 1, or a
  *  structural mismatch with SnapshotFile (checked field by field: types, enums, required keys; label/attr records
  *  built with nullProtoRecord). */
-export declare function readSnapshot(path: string): Promise<SnapshotFile>;
-export declare function writeSnapshot(path: string, s: SnapshotFile): Promise<void>;   // mkdir -p; temp file + rename; canonical JSON (§11); write-target realpath check (§5.10)
+export declare function readSnapshot(path: string, cwd: string): Promise<SnapshotFile>;   // realpath under cwd else E_PATH (ELOOP too); regular files only (D-32)
+export declare function writeSnapshot(path: string, s: SnapshotFile, cwd: string): Promise<void>;   // mkdir -p; temp file (mode 0600, fsync) + rename; canonical JSON (§11); realpath under cwd (§5.10); mkdir/open/rename failures (ENOSPC, EACCES, EISDIR, ENOTDIR…) → E_PATH (D-32, D-34)
+// Validation also checks: provenance.query via checkQueryShape(connector, query) and ≤ 64 KiB canonical JSON; range ints with
+// fromMs < toMs and |ms| ≤ MAX_MS; metric/log timestamps ints ≤ MAX_MS; connector and format consistent with data.kind.
+// serializeDataset lives in @miraviz/core (D-35).
 ```
 - Snapshots never contain secrets: `provenance` has the source **name** only, never the URL, headers or env values.
 - A snapshot is found by path (spec path + data id). Its `spec.file` and `spec.dataId` must match the spec being

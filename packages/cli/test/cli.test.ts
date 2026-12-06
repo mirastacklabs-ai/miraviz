@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { ExitCode, VERSION, run } from "../src/index.js";
+import { fail } from "../src/sources-cmd.js";
 import pkg from "../package.json" with { type: "json" };
+
+const hasCtl = (s: string): boolean =>
+  [...s].some((c) => (c.charCodeAt(0) < 32 && c !== "\n") || c.charCodeAt(0) === 127);
 
 async function exec(argv: string[]) {
   let out = "";
@@ -60,9 +64,49 @@ describe("cli skeleton", () => {
     expect(r.err).toContain("not implemented yet");
   });
 
-  it("unimplemented command with --json emits a JSON error on stdout", async () => {
+  it("unimplemented command with --json emits the §9 failure envelope", async () => {
     const r = await exec(["render", "spec.json", "--json"]);
     expect(r.code).toBe(3);
-    expect(JSON.parse(r.out)).toEqual({ error: { code: 3, message: "not implemented yet" } });
+    const j = JSON.parse(r.out);
+    expect(j.ok).toBe(false);
+    expect(j.diagnostics[0].code).toBe("E_INTERNAL");
+    expect(j.diagnostics[0].message).toContain("not implemented yet");
+  });
+
+  it("unknown command: sanitized echo, E_USAGE envelope under --json", async () => {
+    const r = await exec(["bo\x1b[31mgus\x07", "--json"]);
+    expect(r.code).toBe(2);
+    expect(hasCtl(r.out)).toBe(false);
+    const j = JSON.parse(r.out);
+    expect(j.ok).toBe(false);
+    expect(j.diagnostics[0].code).toBe("E_USAGE");
+    expect(j.diagnostics[0].message).toContain("bogus");
+    const h = await exec(["bo\x1b[31mgus\x07"]);
+    expect(hasCtl(h.err)).toBe(false);
+  });
+
+  it("failure diagnostics are sanitized and capped on the json and human paths", async () => {
+    const d = [
+      {
+        code: "E_PARSE" as const,
+        severity: "error" as const,
+        file: `f\x1b[31m${"x".repeat(500)}`,
+        pointer: `p\x07${"y".repeat(500)}`,
+        message: `m\x1b]0;title\x07\x1b[2Jok${"z".repeat(500)}`,
+        suggestion: `s\x01${"w".repeat(500)}`,
+      },
+    ];
+    let out = "";
+    let err = "";
+    const io = { out: (s: string) => (out += s), err: (s: string) => (err += s) };
+    fail(io, true, d);
+    fail(io, false, d);
+    expect(hasCtl(out + err)).toBe(false);
+    const x = JSON.parse(out).diagnostics[0];
+    expect(x.message.length).toBeLessThanOrEqual(300);
+    expect(x.suggestion.length).toBeLessThanOrEqual(300);
+    expect(x.pointer.length).toBeLessThanOrEqual(300);
+    expect(x.file.length).toBeLessThanOrEqual(128);
+    expect(x.message.startsWith("mok")).toBe(true);
   });
 });
