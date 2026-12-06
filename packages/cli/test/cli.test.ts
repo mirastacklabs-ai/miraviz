@@ -65,7 +65,7 @@ describe("cli skeleton", () => {
   });
 
   it("unimplemented command with --json emits the §9 failure envelope", async () => {
-    const r = await exec(["render", "spec.json", "--json"]);
+    const r = await exec(["serve", "spec.json", "--json"]);
     expect(r.code).toBe(3);
     const j = JSON.parse(r.out);
     expect(j.ok).toBe(false);

@@ -15,13 +15,12 @@ async function code(p: Promise<unknown>): Promise<string | undefined> {
 }
 
 // TEMPORARY: every stub assertion below is replaced by its owning task as the stage lands:
-//   validate -> P2, render -> P3, live / livePanel / liveSaveSnapshot / liveHtml -> P9,
+//   validate -> P2, live / livePanel / liveSaveSnapshot / liveHtml -> P9,
 //   init -> X1 (contracts §1.4). Delete the row (and keep the real stage's own tests) when that task merges.
 describe("pipeline skeleton (TEMPORARY stubs, see the owner tasks above)", () => {
   const p = createPipeline(deps);
   it.each([
     ["validate", () => p.validate("x")],
-    ["render", () => p.render("x", { formats: ["html"] })],
     ["init", () => p.init("x")],
     ["live", () => p.live("x")],
     ["livePanel", () => livePanel(deps, "p", {}, signal)],

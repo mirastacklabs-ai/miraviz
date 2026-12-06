@@ -8,6 +8,7 @@ import {
   exitCodeFor,
   sanitizeText,
   type Diagnostic,
+  type PipelineDeps,
   type ProbeResult,
   type SourceDef,
 } from "@miraviz/core";
@@ -27,6 +28,8 @@ export interface Deps {
   runtime?: Pick<RuntimeOptions, "http" | "connectors">;
   /** Replaces the system clock (fetch only; fetchedAt is the one time-dependent snapshot field). */
   clock?: { nowMs(): number };
+  /** Replaces individual pipeline stages (tests only). */
+  stages?: Partial<PipelineDeps>;
 }
 
 export const OUT_CAP = 16384;
