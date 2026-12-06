@@ -5,6 +5,7 @@ import { parseFile } from "@miraviz/adapters";
 import { createConnectorRuntime, loadEnv } from "@miraviz/connectors";
 import { renderPage, renderTableSvg, logTableData } from "@miraviz/html";
 import { buildOption, renderOptionSvg } from "@miraviz/render-echarts";
+import { rasterize } from "@miraviz/raster";
 import { themes } from "@miraviz/themes";
 import { summarize } from "@miraviz/profile";
 import { applyTransforms, downsample, shapeOf } from "@miraviz/transform";
@@ -41,7 +42,7 @@ export function createDeps(cwd: string, deps: Deps): PipelineDeps {
     flame: notImplemented(),
     trace: notImplemented(),
     html: { renderPage, tableSvg: renderTableSvg, logTable: logTableData },
-    raster: notImplemented(),
+    raster: { rasterize },
     themes,
     ...deps.stages,
   };
