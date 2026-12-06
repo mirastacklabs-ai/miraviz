@@ -9,7 +9,7 @@ scripts/it.sh up <profile>        # compose up -d --wait. Idempotent for the sam
 scripts/it.sh seed <profile>      # once per up: writes tests/integration/.anchor, runs the seeder in node:22.23.5-bookworm
 scripts/it.sh smoke <profile>     # queries every backend's read API and asserts the seeded data
 scripts/it.sh endpoints <profile> # JSON map service -> base URL on 127.0.0.1 (no hard-coded ports in tests)
-scripts/it.sh test <profile>      # TypeScript integration tests (MT7: metrics) in a node container with --network host (D-98)
+scripts/it.sh test <profile>      # TypeScript integration tests (MT7: metrics, LG5: logs, logs-compat) in a node container with --network host (D-98)
 scripts/it.sh anchor              # prints the seed anchor (unix seconds)
 scripts/it.sh status              # compose ps + memory of running containers
 scripts/it.sh check-data          # golden hashes of the generated datasets (no backends needed)
@@ -121,3 +121,6 @@ Never run two profiles at once.
 default `vitest.config.ts` matches `*.test.ts` only, so `scripts/dev.sh test` and CI skip them. The `metrics` suites run the
 built CLI bundle against Prometheus and VictoriaMetrics (fetch -> render, and `serve --live` driven over its HTTP API) and
 compare with values computed from `seed/common.mjs` at the anchor.
+
+The `logs` suites (LG5, D-104) run fetch -> snapshot -> render and `serve --live` against every backend of the running profile
+(`scripts/it.sh test logs`; run `logs-compat` separately, never together). The shared helpers are in `tests/integration/support.ts`.

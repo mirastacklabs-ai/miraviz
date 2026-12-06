@@ -2372,3 +2372,7 @@ it was chosen; it is named below.
   started by `scripts/it.sh test <profile>` (`--network host`; env `MIRAVIZ_IT=1`, `IT_ANCHOR`, `IT_ENDPOINTS`); the default
   `vitest.config.ts` and CI never match them. A metrics query that matches no series is a successful fetch with
   `count: 0`. Live error bodies may name the source host (§8 `F_UNREACHABLE`), never a scheme, URL or credential.
+- **LG5 (D-104 to D-106):** the shared helpers live in `tests/integration/support.ts`; `tests/integration/logs/*.it.ts` read their
+  backends from `IT_ENDPOINTS` (run `scripts/it.sh test logs`, then separately `logs-compat`). Line-cap tests use a `<name>-cap`
+  source with `limits.maxLogLines: 500`; a capped live response carries `truncation.hits` (`maxLogLines`), a notice and
+  `W_TRUNCATED`. The 100k-line size check is `tests/log-perf.test.ts` (page < 3 MiB; table = newest 10 000 rows + notice).

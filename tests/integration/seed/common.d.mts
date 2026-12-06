@@ -11,3 +11,14 @@ export interface SeedSeries {
   values: number[];
 }
 export function buildMetrics(): SeedSeries[];
+export const WINDOW_S: number;
+export const NEEDLE: string;
+export const NEEDLE_IDX: number;
+export interface SeedLogLine {
+  ts: number;
+  service: string;
+  level: string;
+  message: string;
+}
+export function buildLogs(): SeedLogLine[];
+export function logCounts(lines?: SeedLogLine[]): Record<string, number>;
