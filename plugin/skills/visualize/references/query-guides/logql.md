@@ -81,7 +81,7 @@ Lines to a table (the newest lines first):
 
 Volume computed by Loki, stacked by level, nothing to fetch but a matrix:
 
-```json-fragment
+```json
 {
   "version": "1",
   "title": "Checkout log volume",

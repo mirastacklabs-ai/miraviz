@@ -80,7 +80,7 @@ Lines to a table:
 
 Volume computed by VictoriaLogs:
 
-```json-fragment
+```json
 {
   "version": "1",
   "title": "Checkout log volume",

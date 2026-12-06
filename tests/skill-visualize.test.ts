@@ -240,9 +240,6 @@ async function writeSnapshots(dir: string, specFile: string, body: string): Prom
   }
 }
 
-/** Returned by `validateExample` when a pipeline stub (log/trace summary) is not implemented on this branch. */
-const PENDING_STAGE = "PENDING_STAGE";
-
 /** Runs the real `validate` pipeline (real adapters/transforms, no network) on a spec in a temp dir with the fixtures. */
 async function validateExample(body: string): Promise<string[]> {
   const dir = mkdtempSync(join(tmpdir(), "miraviz-skill-"));
@@ -260,9 +257,6 @@ async function validateExample(body: string): Promise<string[]> {
       diagnostics: Array<{ code: string; severity: string; message: string }>;
     };
     const errs = doc.diagnostics.filter((d) => d.severity === "error");
-    // The log (LG2) and trace (TR2) summary stages may not be on this branch yet: report them apart.
-    if (errs.some((d) => d.code === "E_INTERNAL" && d.message.includes("not implemented")))
-      return [PENDING_STAGE];
     return errs.map((d) => d.code);
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -378,8 +372,6 @@ describe("SK2 guides", () => {
     it(`${f}: every json example passes the real validator`, async () => {
       for (const [i, b] of blocks.entries()) {
         const errors = await validateExample(b.body);
-        // Only while LG2 (#31) / TR2 (#33) are unmerged: log and trace panels cannot be validated yet. Remove then.
-        if (errors[0] === PENDING_STAGE) continue;
         if (b.expect === null) expect(errors, `${f} example ${i}`).toEqual([]);
         else expect(errors, `${f} example ${i}`).toEqual([b.expect]);
       }
