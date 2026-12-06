@@ -7,6 +7,8 @@ import { profile } from "./profile.js";
 import { render } from "./render.js";
 import { validate } from "./validate.js";
 
+export { profile as profileFile, type ProfileDeps } from "./profile.js";
+
 export function createPipeline(deps: PipelineDeps): Pipeline {
   return {
     profile: (path) => profile(deps, path),

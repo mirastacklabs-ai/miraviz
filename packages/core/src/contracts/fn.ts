@@ -119,8 +119,9 @@ export type RasterizeFn = (svg: string, opts?: { scale?: number }) => Promise<Ui
 export type SnapshotPathFn = (cwd: string, specPath: string, dataId: string) => string;
 export type SerializeDatasetFn = (d: Dataset) => SerializedDataset;
 export type DeserializeDatasetFn = (d: SerializedDataset) => Dataset;
-export type ReadSnapshotFn = (path: string) => Promise<SnapshotFile>;
-export type WriteSnapshotFn = (path: string, s: SnapshotFile) => Promise<void>;
+/** `path` is resolved against `cwd` and must stay under it (realpath-checked), D-32. */
+export type ReadSnapshotFn = (path: string, cwd: string) => Promise<SnapshotFile>;
+export type WriteSnapshotFn = (path: string, s: SnapshotFile, cwd: string) => Promise<void>;
 
 // ---------- @miraviz/server ----------
 export type StartLiveServerFn = (opts: LiveServerOptions) => Promise<LiveServer>;
