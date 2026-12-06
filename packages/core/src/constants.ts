@@ -22,6 +22,8 @@ export const FILE_LIMITS: Readonly<FetchLimits> = Object.freeze({
 
 /** 500 MiB (plan §5.1). */
 export const MAX_FILE_BYTES = 524288000 as const;
+/** Date's range in ms: the bound for any timestamp read from a file or snapshot. */
+export const MAX_MS = 8.64e15 as const;
 /** Render-time downsampling still applies to file data. */
 export const LTTB_MAX_POINTS = 2000 as const;
 /** Profile summary cap: UTF-8 bytes of canonical JSON (§5.4). */

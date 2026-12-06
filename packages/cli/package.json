@@ -9,7 +9,8 @@
     "@miraviz/adapters": "workspace:*",
     "@miraviz/connectors": "workspace:*",
     "@miraviz/core": "workspace:*",
-    "@miraviz/profile": "workspace:*"
+    "@miraviz/profile": "workspace:*",
+    "@miraviz/snapshot": "workspace:*"
   },
   "scripts": {
     "build": "tsup"

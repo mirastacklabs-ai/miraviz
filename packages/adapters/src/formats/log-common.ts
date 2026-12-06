@@ -1,7 +1,7 @@
 // Helpers shared by the log adapters. Kept private (not in util/*) because they carry behaviour the shared ones
 // lack: `epochToMs` floors ms (util/time rounds), `parseLogTime` range-checks and parses ns digits via BigInt
 // and never throws, `keyWatcher`, `topLevelKeys`/`startsWithObject` are tolerant head scans.
-import { MiravizError, canonicalJson, nullProtoRecord } from "@miraviz/core";
+import { MAX_MS, MiravizError, canonicalJson, nullProtoRecord } from "@miraviz/core";
 import type { Labels, LimitName, LogData, LogEntry } from "@miraviz/core";
 
 /** One scalar of a flattened record. */
@@ -15,8 +15,6 @@ export function epochToMs(n: number): number {
   if (a < 1e17) return Math.floor(n / 1e3);
   return Math.floor(n / 1e6);
 }
-
-const MAX_MS = 8.64e15; // Date's range
 
 /** A ts that is not a safe integer or lies beyond Date's range is not a usable time. */
 export function inRange(ms: number): number | undefined {

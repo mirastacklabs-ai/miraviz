@@ -44,6 +44,9 @@ importers:
       '@miraviz/core':
         specifier: workspace:*
         version: link:../core
+      '@miraviz/snapshot':
+        specifier: workspace:*
+        version: link:../snapshot
 
   packages/cli:
     dependencies:
@@ -59,6 +62,9 @@ importers:
       '@miraviz/profile':
         specifier: workspace:*
         version: link:../profile
+      '@miraviz/snapshot':
+        specifier: workspace:*
+        version: link:../snapshot
 
   packages/connectors:
     dependencies:
@@ -121,7 +127,11 @@ importers:
 
   packages/server: {}
 
-  packages/snapshot: {}
+  packages/snapshot:
+    dependencies:
+      '@miraviz/core':
+        specifier: workspace:*
+        version: link:../core
 
   packages/themes: {}
 

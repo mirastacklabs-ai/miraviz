@@ -254,10 +254,42 @@ describe("profile errors (failure envelope under --json, stderr lines otherwise)
     expect(failure(r.out).code).toBe("E_PARSE");
   });
 
-  it("a snapshot-looking file fails until the P8 miraviz-snapshot adapter lands (CLI snapshot test pending)", async () => {
-    put("s.json", { miravizSnapshot: 2 });
+  it("profiles a miraviz snapshot (real miraviz-snapshot adapter) and reports its provenance", async () => {
+    put("s.json", {
+      miravizSnapshot: 1,
+      miravizVersion: "0.0.0",
+      spec: { file: "s.miraviz.json", dataId: "latency" },
+      provenance: {
+        type: "source",
+        source: "prom",
+        connector: "prometheus",
+        query: { expr: "up" },
+        range: { from: "now-1h", to: "now", fromMs: 1000, toMs: 4600000, stepMs: 15000 },
+        fetchedAt: "2026-12-06T00:00:00.000Z",
+        format: "prometheus-matrix",
+      },
+      data: {
+        kind: "metric",
+        series: [
+          {
+            labels: { job: "api" },
+            points: [
+              [1000, 1],
+              [2000, 2],
+            ],
+          },
+        ],
+        meta: { type: "gauge" },
+        truncation: { truncated: false, hits: [] },
+      },
+    });
     const r = await exec(["profile", "s.json", "--json"]);
-    expect(r.code).not.toBe(0);
+    expect(r.code).toBe(0);
+    expect(r.out).toContain('"miraviz-snapshot"');
+    put("bad-s.json", { miravizSnapshot: 2 });
+    const bad = await exec(["profile", "bad-s.json", "--json"]);
+    expect(failure(bad.out).code).toBe("E_PARSE");
+    expect(bad.code).toBe(2);
   });
 
   it("E_INTERNAL for kinds not implemented yet (log, until LG2)", async () => {

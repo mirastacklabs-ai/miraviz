@@ -14,11 +14,13 @@ import { lokiStreams } from "./formats/loki-streams.js";
 import { ndjsonLogs } from "./formats/ndjson-logs.js";
 import { otlpLogs } from "./formats/otlp-logs.js";
 import { csv } from "./formats/csv.js";
+import { miravizSnapshot } from "./formats/miraviz-snapshot.js";
 import { otlpMetrics } from "./formats/otlp-metrics.js";
 import { prometheusMatrix } from "./formats/prometheus-matrix.js";
 import { vmExport } from "./formats/vm-export.js";
 
 export const ADAPTERS: readonly Adapter[] = [
+  miravizSnapshot, // 1
   pprofAdapter, // 2
   prometheusMatrix, // 3
   lokiStreams, // 4
