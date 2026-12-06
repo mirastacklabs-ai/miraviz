@@ -19,24 +19,35 @@ Run **one profile at a time** (Colima has 4 CPU / 6 GB). Always `down` before th
 
 Host ports (all `127.0.0.1`). `mem_limit` is set on every service, JVM heaps are capped.
 
-| Profile       | Service                          | Image                                               | Host port(s)               | mem_limit |
-| ------------- | -------------------------------- | --------------------------------------------------- | -------------------------- | --------- |
-| `metrics`     | prometheus (remote-write on)     | `prom/prometheus:v3.16.0`                           | 19090                      | 512m      |
-|               | victoriametrics                  | `victoriametrics/victoria-metrics:v1.157.0`         | 18428                      | 512m      |
-| `logs`        | loki                             | `grafana/loki:3.7.11`                               | 13100                      | 512m      |
-|               | victorialogs                     | `victoriametrics/victoria-logs:v1.55.0`             | 19428                      | 256m      |
-|               | elasticsearch (9.x)              | `docker.elastic.co/elasticsearch/elasticsearch:9.3.0` | 19200                    | 1g (heap 512m) |
-|               | opensearch (3.x, no security)    | `opensearchproject/opensearch:3.10.1`               | 19201                      | 1g (heap 512m) |
-| `logs-compat` | elasticsearch8                   | `docker.elastic.co/elasticsearch/elasticsearch:8.19.5` | 19202                   | 1g (heap 512m) |
-|               | opensearch2 (no security)        | `opensearchproject/opensearch:2.19.8`               | 19203                      | 1g (heap 512m) |
-| `traces`      | jaeger (v2, query API + OTLP)    | `jaegertracing/jaeger:2.23.0`                       | 36686 (query), 34318 (OTLP/HTTP) | 384m |
-|               | victoriatraces                   | `victoriametrics/victoria-traces:v0.13.0`           | 30428                      | 256m      |
-|               | tempo                            | `grafana/tempo:2.10.10`                             | 33200 (API), 34319 (OTLP/HTTP) | 512m  |
-|               | zipkin                           | `openzipkin/zipkin:3.6.1`                           | 39411                      | 512m (heap 256m) |
-| `profiles`    | pyroscope                        | `grafana/pyroscope:2.5.1`                           | 14040                      | 512m      |
-|               | pprof-app (Go, `net/http/pprof`) | built from `pprof-app/` (`golang:1.25-alpine`, scratch) | 16060                  | 128m      |
+| Profile       | Service                          | Image                                                   | Host port(s)                     | mem_limit        |
+| ------------- | -------------------------------- | ------------------------------------------------------- | -------------------------------- | ---------------- |
+| `metrics`     | prometheus (remote-write on)     | `prom/prometheus:v3.16.0`                               | 19090                            | 512m             |
+|               | victoriametrics                  | `victoriametrics/victoria-metrics:v1.157.0`             | 18428                            | 512m             |
+| `logs`        | loki                             | `grafana/loki:3.7.11`                                   | 13100                            | 512m             |
+|               | victorialogs                     | `victoriametrics/victoria-logs:v1.55.0`                 | 19428                            | 256m             |
+|               | elasticsearch (9.x)              | `docker.elastic.co/elasticsearch/elasticsearch:9.3.0`   | 19200                            | 1g (heap 512m)   |
+|               | opensearch (3.x, no security)    | `opensearchproject/opensearch:3.10.1`                   | 19201                            | 1g (heap 512m)   |
+| `logs-compat` | elasticsearch8                   | `docker.elastic.co/elasticsearch/elasticsearch:8.19.5`  | 19202                            | 1g (heap 512m)   |
+|               | opensearch2 (no security)        | `opensearchproject/opensearch:2.19.8`                   | 19203                            | 1g (heap 512m)   |
+| `traces`      | jaeger (v2, query API + OTLP)    | `jaegertracing/jaeger:2.15.1`                           | 36686 (query), 34318 (OTLP/HTTP) | 384m             |
+|               | victoriatraces                   | `victoriametrics/victoria-traces:v0.13.0`               | 30428                            | 256m             |
+|               | tempo                            | `grafana/tempo:2.10.10`                                 | 33200 (API), 34319 (OTLP/HTTP)   | 512m             |
+|               | zipkin                           | `openzipkin/zipkin:3.6.1`                               | 39411                            | 512m (heap 256m) |
+| `profiles`    | pyroscope                        | `grafana/pyroscope:2.5.1`                               | 14040                            | 512m             |
+|               | pprof-app (Go, `net/http/pprof`) | built from `pprof-app/` (`golang:1.25-alpine`, scratch) | 16060                            | 128m             |
 
-Measured peak memory per profile is recorded in the P11 PR description.
+Measured memory (`docker stats --no-stream`, after seeding): metrics ~125 MiB; logs ~2.0 GiB (ES and OpenSearch sit near
+their 1 GiB limit, mostly page cache); traces ~0.3 GiB; profiles ~70 MiB. `logs-compat` is about the same as the ES/OpenSearch
+part of `logs`.
+
+Notes:
+
+- Jaeger is pinned to 2.15.1: Jaeger 2.23 no longer serves the legacy `/api/services` and `/api/traces?service=` search
+  endpoints that the plan's `jaeger` connector (and VictoriaTraces) use.
+- Several images (VictoriaTraces, Tempo, VictoriaLogs, Loki, Pyroscope) have no shell or `wget`. A one-shot `hc-tools` service
+  copies a static busybox into a volume, and those healthchecks run `/hc/busybox wget`.
+- Tempo hides spans older than a few minutes from search, so the seeded traces are recent (last 10 min) and
+  `config/tempo.yaml` raises `ingestion_time_range_slack` to 24h. Run smoke and tests within ~15 min of `seed`, or re-seed.
 
 Inside the compose network (`miraviz-it_default`) services are reachable by service name on their container ports
 (e.g. `http://prometheus:9090`, `http://jaeger:16686`). Tests running on the host use the `127.0.0.1:<host port>` above.
@@ -59,7 +70,7 @@ the data always ends at the anchor, so "the last 6 h" ends at seed time. Definit
   Loki and VictoriaLogs: stream/fields `service`, `level`. ES/OpenSearch: index `miraviz-logs`, fields `@timestamp`,
   `service` (keyword), `level` (keyword), `message` (text). Line #12345 contains `needle-12345-deadbeef` (exactly one hit).
 - **Traces** (Jaeger, VictoriaTraces, Tempo via OTLP/HTTP JSON; Zipkin via v2 JSON): 50 traces starting at
-  anchor-45 min, one every 30 s. Trace 0 has 1000 spans (root `GET /checkout`, 900 ms); the others 4..24 spans.
+  anchor-10 min, one every 10 s. Trace 0 has 1000 spans (root `GET /checkout`, 900 ms); the others 4..24 spans.
   6 services `svc-00`..`svc-05`; root service is `svc-00`. Traces 7, 17, 27, 37, 47 contain an error span. Trace and span ids come
   from the seeded PRNG (`buildTraces()` in `seed/common.mjs`).
 - **Profiles** (Pyroscope `/ingest`, pprof): 30 profiles, one per minute for the last 30 min, app `miraviz-it{env=it}`,

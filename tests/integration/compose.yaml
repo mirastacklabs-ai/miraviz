@@ -78,7 +78,11 @@ services:
     mem_limit: 1g
     healthcheck:
       <<: *hc
-      test: ["CMD-SHELL", "curl -sf 'http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow&timeout=3s'"]
+      test:
+        [
+          "CMD-SHELL",
+          "curl -sf 'http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow&timeout=3s'",
+        ]
 
   opensearch:
     profiles: [logs]
@@ -95,7 +99,11 @@ services:
     mem_limit: 1g
     healthcheck:
       <<: *hc
-      test: ["CMD-SHELL", "curl -sf 'http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow&timeout=3s'"]
+      test:
+        [
+          "CMD-SHELL",
+          "curl -sf 'http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow&timeout=3s'",
+        ]
 
   # ------------------------------------------------------------ profile: logs-compat (older targets)
   elasticsearch8:
@@ -106,7 +114,11 @@ services:
     mem_limit: 1g
     healthcheck:
       <<: *hc
-      test: ["CMD-SHELL", "curl -sf 'http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow&timeout=3s'"]
+      test:
+        [
+          "CMD-SHELL",
+          "curl -sf 'http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow&timeout=3s'",
+        ]
 
   opensearch2:
     profiles: [logs-compat]
@@ -118,7 +130,11 @@ services:
     mem_limit: 1g
     healthcheck:
       <<: *hc
-      test: ["CMD-SHELL", "curl -sf 'http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow&timeout=3s'"]
+      test:
+        [
+          "CMD-SHELL",
+          "curl -sf 'http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow&timeout=3s'",
+        ]
 
   # ------------------------------------------------------------ profile: traces
   # one-shot: copies a static busybox into a volume so scratch images (VictoriaTraces, Tempo) can have a healthcheck

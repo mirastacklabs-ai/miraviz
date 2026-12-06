@@ -1,8 +1,8 @@
 // Seeds Prometheus (remote write) and VictoriaMetrics (/api/v1/import) with identical data.
-import { buildMetrics, sampleTs, N_STEPS, http } from './common.mjs';
+import { buildMetrics, sampleTs, N_STEPS, http } from "./common.mjs";
 
-const PROM = process.env.PROM_URL || 'http://prometheus:9090';
-const VM = process.env.VM_URL || 'http://victoriametrics:8428';
+const PROM = process.env.PROM_URL || "http://prometheus:9090";
+const VM = process.env.VM_URL || "http://victoriametrics:8428";
 
 // --- minimal protobuf + snappy (literal-only block) encoders: no dependencies.
 const varint = (n) => {
@@ -53,11 +53,11 @@ const series = buildMetrics();
 // Prometheus: remote write, 10 series per request.
 for (let i = 0; i < series.length; i += 10) {
   const body = snappyLiteral(encodeWriteRequest(series.slice(i, i + 10)));
-  await http('POST', `${PROM}/api/v1/write`, {
+  await http("POST", `${PROM}/api/v1/write`, {
     headers: {
-      'Content-Type': 'application/x-protobuf',
-      'Content-Encoding': 'snappy',
-      'X-Prometheus-Remote-Write-Version': '0.1.0',
+      "Content-Type": "application/x-protobuf",
+      "Content-Encoding": "snappy",
+      "X-Prometheus-Remote-Write-Version": "0.1.0",
     },
     body,
   });
@@ -72,8 +72,10 @@ const lines = series
       timestamps: s.values.map((_, i) => sampleTs(i)),
     }),
   )
-  .join('\n');
-await http('POST', `${VM}/api/v1/import`, { body: lines });
-await http('GET', `${VM}/internal/force_flush`, { expect: 'any' });
+  .join("\n");
+await http("POST", `${VM}/api/v1/import`, { body: lines });
+await http("GET", `${VM}/internal/force_flush`, { expect: "any" });
 
-console.log(`metrics seeded: ${series.length} series x ${N_STEPS} samples into prometheus + victoriametrics`);
+console.log(
+  `metrics seeded: ${series.length} series x ${N_STEPS} samples into prometheus + victoriametrics`,
+);
