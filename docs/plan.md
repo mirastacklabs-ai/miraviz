@@ -105,6 +105,7 @@ the live API response of the same format; connectors only handle HTTP, auth, pag
 
 Metric type inference: name suffix (`_total` → counter, `_bucket` with `le` → histogram),
 monotonic check, explicit override in spec. Adapters must stream / cap memory; reject files > 500 MB with a clear error.
+Files use higher limits than fetches (up to 200k points per series, D-13).
 
 ### 5.2 File formats (v1)
 
@@ -235,6 +236,7 @@ For snapshots, `source` carries provenance (source name, connector type, query, 
 
 Rules:
 - A data entry is either `{ file }` or `{ source, query }`. `source` names an entry in `miraviz.sources.json`.
+- A panel's `data` is one data id or a list of 1–4 (D-15).
 - `time` is required when any data entry uses a time-ranged source (every connector except `pprof-http`, D-12); relative (`now-6h`) or absolute ISO-8601.
 - `intent` is required: `trend | distribution | ranking | comparison | composition | correlation | single-value | log-volume | log-table | trace-waterfall | trace-list | flame | flame-diff`.
 - `rationale` is required (≤ 200 chars) and is shown in the HTML as the panel subtitle/tooltip.
@@ -296,7 +298,7 @@ One self-contained file, works offline, no network requests:
 ```
 <name>.html
 ├── <style> theme tokens </style>
-├── <script> ECharts custom build (only used chart types), inlined </script>
+├── <script> prebuilt ECharts bundle (miraviz chart types), inlined only if a panel uses ECharts (D-14) </script>
 ├── <script type="application/json" id="miraviz-data"> transformed + downsampled data </script>
 ├── <script type="application/json" id="miraviz-config"> per-panel ECharts options </script>
 ├── <script> bootstrap: read config + data → echarts.init per panel; flame/waterfall widgets </script>
