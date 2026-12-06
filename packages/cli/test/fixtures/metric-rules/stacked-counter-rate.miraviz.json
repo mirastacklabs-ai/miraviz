@@ -1,0 +1,25 @@
+{
+  "version": "1",
+  "title": "stacked rate",
+  "ask": "fixture",
+  "data": {
+    "c": {
+      "file": "data/counter.json"
+    }
+  },
+  "panels": [
+    {
+      "id": "p",
+      "title": "p",
+      "intent": "composition",
+      "data": "c",
+      "chart": "area-stacked",
+      "rationale": "fixture",
+      "transform": [
+        {
+          "op": "rate"
+        }
+      ]
+    }
+  ]
+}

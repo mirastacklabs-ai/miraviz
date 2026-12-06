@@ -1,0 +1,20 @@
+{
+  "version": "1",
+  "title": "counter plotted raw",
+  "ask": "fixture",
+  "data": {
+    "reqs": {
+      "file": "data/counter.json"
+    }
+  },
+  "panels": [
+    {
+      "id": "p",
+      "title": "p",
+      "intent": "trend",
+      "data": "reqs",
+      "chart": "line",
+      "rationale": "fixture"
+    }
+  ]
+}

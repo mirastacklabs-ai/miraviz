@@ -1,0 +1,20 @@
+{
+  "version": "1",
+  "title": "histogram on line",
+  "ask": "fixture",
+  "data": {
+    "h": {
+      "file": "data/hist.json"
+    }
+  },
+  "panels": [
+    {
+      "id": "p",
+      "title": "p",
+      "intent": "trend",
+      "data": "h",
+      "chart": "line",
+      "rationale": "fixture"
+    }
+  ]
+}
