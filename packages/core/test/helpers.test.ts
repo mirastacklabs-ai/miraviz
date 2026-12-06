@@ -8,6 +8,7 @@ import {
   sanitizeText,
   seriesName,
   seriesNames,
+  namingLabel,
   type MetricSeries,
 } from "../src/index.js";
 
@@ -102,6 +103,15 @@ describe("seriesName (§3.6)", () => {
     ]);
     expect(seriesNames([series({ svc: "a", pod: "p" })], "pod")).toEqual(["p"]);
     expect(seriesNames([series({ __name__: "up" })])).toEqual(["up"]);
+  });
+  it("namingLabel: color, else the single differing label, else undefined", () => {
+    expect(namingLabel([series({ job: "j", svc: "a" }), series({ job: "j", svc: "b" })])).toBe(
+      "svc",
+    );
+    expect(namingLabel([series({ a: "1", b: "x" }), series({ a: "2", b: "y" })])).toBeUndefined();
+    expect(namingLabel([series({ a: "1" }), series({ a: "1", b: "x" })])).toBe("b");
+    expect(namingLabel([series({ a: "1" })])).toBeUndefined();
+    expect(namingLabel([series({ a: "1" })], "pod")).toBe("pod");
   });
   it("D-17: a label absent on some series counts as a distinct value", () => {
     expect(seriesNames([series({ a: "1" }), series({ a: "1", b: "x" })])).toEqual([
