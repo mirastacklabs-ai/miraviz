@@ -262,7 +262,14 @@ describe("structural validation (E_PARSE)", () => {
       (s) => (s["data"].series[0].points[0][0] = 9e15),
       "/data/series/0/points/0/0",
     ],
-    ["connector vs kind", (s) => (s["provenance"].connector = "loki"), "/provenance/connector"],
+    [
+      "connector vs kind",
+      (s) => {
+        s["provenance"].connector = "pyroscope";
+        s["provenance"].query = { query: "x" };
+      },
+      "/provenance/connector",
+    ],
     ["format vs kind", (s) => (s["provenance"].format = "pprof"), "/provenance/format"],
     [
       "format miraviz-snapshot",
@@ -431,5 +438,44 @@ describe("readSnapshot / writeSnapshot", () => {
     writeFileSync(bad, "{");
     expect((await code(readSnapshot(bad, cwd))).code).toBe("E_PARSE");
     expect((await code(readSnapshot(cwd, cwd))).code).toBe("E_FILE_NOT_FOUND");
+  });
+});
+
+describe("loki / victorialogs metric snapshots (D-50, D-86)", () => {
+  const snapOf = (connector: string, format: string, data: unknown): Uint8Array =>
+    bytes({
+      ...wrap(serializeDataset(data as Dataset)),
+      provenance: { ...prov, connector, format, query: { expr: 'count_over_time({a="b"}[1m])' } },
+    });
+  it.each(["loki", "victorialogs"])("%s may hold metric data (prometheus-matrix)", (c) => {
+    const f = parseSnapshotBytes(snapOf(c, "prometheus-matrix", metric));
+    expect(f.data.kind).toBe("metric");
+  });
+  it.each(["loki", "victorialogs"])("%s may still hold log data", (c) => {
+    const fmt = c === "loki" ? "loki-streams" : "ndjson-logs";
+    expect(parseSnapshotBytes(snapOf(c, fmt, log)).data.kind).toBe("log");
+  });
+  it.each(["loki", "victorialogs"])(
+    "%s: trace/profile kinds and format/kind mismatches fail",
+    async (c) => {
+      expect(
+        (await code(() => parseSnapshotBytes(snapOf(c, "otlp-traces", trace)))).message,
+      ).toContain("/provenance/connector");
+      expect((await code(() => parseSnapshotBytes(snapOf(c, "pprof", profile)))).message).toContain(
+        "/provenance/connector",
+      );
+      expect(
+        (await code(() => parseSnapshotBytes(snapOf(c, "loki-streams", metric)))).message,
+      ).toContain("/provenance/format");
+      expect(
+        (await code(() => parseSnapshotBytes(snapOf(c, "prometheus-matrix", log)))).message,
+      ).toContain("/provenance/format");
+    },
+  );
+  it("round trip: write then read a loki metric snapshot", async () => {
+    const f = parseSnapshotBytes(snapOf("loki", "prometheus-matrix", metric));
+    const target = join(cwd, "m.json");
+    await writeSnapshot(target, f, cwd);
+    expect(deserializeDataset((await readSnapshot(target, cwd)).data)).toEqual(metric);
   });
 });

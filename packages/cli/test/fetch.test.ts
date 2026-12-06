@@ -787,3 +787,32 @@ describe("fetch: write targets and secrets", () => {
     expect(readFileSync(join(cwd, snapFile), "utf8")).not.toContain("prom.test");
   });
 });
+
+describe("fetch -> render: LogQL metric query (D-50, D-86)", () => {
+  it("a loki metric snapshot is written, read back and rendered", async () => {
+    setup(
+      spec({
+        data: { vol: { source: "logs", query: { expr: 'sum(count_over_time({a="b"}[1m]))' } } },
+        panels: [
+          {
+            id: "p1",
+            title: "Volume",
+            intent: "log-volume",
+            data: "vol",
+            chart: "bar",
+            rationale: "r",
+          },
+        ],
+      }),
+    );
+    const f = await exec(["fetch", "s.miraviz.json", "--json"], { h: () => ok(metric) });
+    expect(f.code).toBe(0);
+    expect(f.json.entries[0]).toMatchObject({ connector: "loki", kind: "metric", ok: true });
+    const snap = await readSnapshot(join(cwd, ".miraviz/snapshots/s/vol.json"), cwd);
+    expect(snap.data.kind).toBe("metric");
+    const r = await exec(["render", "s.miraviz.json", "--html", "--out", "out", "--json"]);
+    expect(r.err).toBe("");
+    expect(r.code).toBe(0);
+    expect(existsSync(join(cwd, "out"))).toBe(true);
+  });
+});

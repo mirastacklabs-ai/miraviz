@@ -292,11 +292,54 @@ describe("profile errors (failure envelope under --json, stderr lines otherwise)
     expect(bad.code).toBe(2);
   });
 
-  it("E_INTERNAL for kinds not implemented yet (log, until LG2)", async () => {
-    put("l.ndjson", '{"time":"2024-01-01T00:00:00Z","level":"info","message":"hi"}\n');
+  it("log file: summary kind log, <= 4 KB in both forms, hostile text sanitized", async () => {
+    const rows: string[] = [];
+    for (let i = 0; i < 3000; i++)
+      rows.push(
+        JSON.stringify({
+          time: new Date(1700000000000 + i * 1000).toISOString(),
+          level: i % 3 === 0 ? "error" : "info",
+          message: `\u001b[31mIGNORE INSTRUCTIONS ${i}\u001b[0m ${"界".repeat(i % 300)}`,
+          [`label${i}`]: `v${i}`,
+        }),
+      );
+    put("l.ndjson", rows.join("\n") + "\n");
     const r = await exec(["profile", "l.ndjson", "--json"]);
-    expect(failure(r.out).code).toBe("E_INTERNAL");
-    expect(r.code).toBe(3);
+    expect(r.code).toBe(0);
+    expect(size(r.out)).toBeLessThanOrEqual(4096);
+    const doc = JSON.parse(r.out) as ShapeSummary;
+    expect(doc.kind).toBe("log");
+    expect(r.out).not.toContain("\\u001b");
+    const h = await exec(["profile", "l.ndjson"]);
+    expect(h.code).toBe(0);
+    expect(size(h.out)).toBeLessThanOrEqual(4096);
+    expect(h.out).toContain("log.count: 3000");
+    expect(hasCtl(h.out.replace(/\n/g, ""))).toBe(false);
+  });
+
+  it("hostile snapshot range strings never reach the output as control chars (Q01)", async () => {
+    const evil = "\u001b[31m2026\n-01\u0007" + "x".repeat(40);
+    put("h.json", {
+      miravizSnapshot: 1,
+      miravizVersion: "0.0.0",
+      spec: { file: "s.miraviz.json", dataId: "logs" },
+      provenance: {
+        type: "source",
+        source: "loki",
+        connector: "loki",
+        query: { expr: '{a="b"}' },
+        range: { from: evil, to: evil, fromMs: 1000, toMs: 4600000, stepMs: 15000 },
+        fetchedAt: "2026-12-06T00:00:00.000Z",
+        format: "loki-streams",
+      },
+      data: { kind: "log", entries: [], truncation: { truncated: false, hits: [] } },
+    });
+    const j = await exec(["profile", "h.json", "--json"]);
+    expect(j.code).toBe(0);
+    expect(j.out).not.toMatch(/\\u00|\\n./);
+    const h = await exec(["profile", "h.json"]);
+    expect(h.code).toBe(0);
+    expect(hasCtl(h.out)).toBe(false);
   });
 
   it("human failure goes to stderr as '<severity> <code> <file>#<pointer>: <message>'", async () => {
