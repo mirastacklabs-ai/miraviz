@@ -1,5 +1,8 @@
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { FILE_LIMITS, MAX_FILE_BYTES } from "@miraviz/core";
-import type { MetricData, ParseOptions } from "@miraviz/core";
+import type { LogData, MetricData, ParseOptions } from "@miraviz/core";
 
 const enc = new TextEncoder();
 
@@ -30,3 +33,15 @@ export async function rejects(p: Promise<unknown>): Promise<{ code: string; mess
   }
   throw new Error("expected a rejection");
 }
+
+const dir = dirname(fileURLToPath(import.meta.url));
+export const fixture = (name: string): Buffer => readFileSync(join(dir, "fixtures", name));
+/** Same as `stream`; the log tests' name for it. */
+export const chunked = stream;
+/** Raw head bytes (the `{ head }` wrapper is `head`). */
+export const headBytes = (data: Uint8Array | string, n = 65536): Uint8Array =>
+  (typeof data === "string" ? enc.encode(data) : data).subarray(0, n);
+export const logs = (d: { dataset: unknown }): LogData => d.dataset as LogData;
+export const ms = (iso: string): number => Date.parse(iso);
+export const view = (d: LogData): Array<[number, string | undefined, string]> =>
+  d.entries.map((e) => [e.ts, e.level, e.message]);

@@ -10,10 +10,9 @@ export const ExitCode = {
   BACKEND: 4,
 } as const;
 
-export interface Io {
-  out: (s: string) => void;
-  err: (s: string) => void;
-}
+import { sourcesCommand, type Deps, type Io } from "./sources-cmd.js";
+
+export type { Io, Deps } from "./sources-cmd.js";
 
 const COMMANDS: Record<string, string> = {
   profile: "profile <data-file|snapshot> [--json]",
@@ -44,7 +43,7 @@ function helpText(): string {
   ].join("\n");
 }
 
-export function run(argv: string[], io: Io): number {
+export async function run(argv: string[], io: Io, deps: Deps = {}): Promise<number> {
   const json = argv.includes("--json");
   const args = argv.filter((a) => a !== "--json");
   const first = args[0];
@@ -63,6 +62,7 @@ export function run(argv: string[], io: Io): number {
     else io.err(`miraviz: ${message}\n`);
     return ExitCode.INPUT;
   }
+  if (first === "sources") return sourcesCommand(args.slice(1), json, io, deps);
   const message = "not implemented yet";
   if (json) io.out(`${JSON.stringify({ error: { code: ExitCode.INTERNAL, message } })}\n`);
   else io.err(`miraviz ${first}: ${message}\n`);

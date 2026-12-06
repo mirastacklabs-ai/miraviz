@@ -44,3 +44,7 @@ export { pprofAdapter } from "./formats/pprof.js";
 export { collapsedAdapter } from "./formats/collapsed.js";
 export { speedscopeAdapter } from "./formats/speedscope.js";
 export { cpuprofileAdapter } from "./formats/cpuprofile.js";
+export { lokiStreams } from "./formats/loki-streams.js";
+export { otlpLogs } from "./formats/otlp-logs.js";
+export { esSearch } from "./formats/es-search.js";
+export { ndjsonLogs } from "./formats/ndjson-logs.js";

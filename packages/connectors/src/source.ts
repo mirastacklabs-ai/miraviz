@@ -2,6 +2,8 @@
 import { inspect } from "node:util";
 import {
   DEFAULT_LIMITS,
+  DENIED_HEADERS,
+  HEADER_NAME,
   type ConnectorType,
   type FetchLimits,
   type ResolvedSource,
@@ -10,22 +12,6 @@ import {
 import { preSourceError } from "./errors.js";
 import { buildScrubber } from "./scrub.js";
 
-/** Lower-case names a source's static `headers` may never carry (§4), plus the client-owned transport headers. */
-export const DENIED_HEADERS: ReadonlySet<string> = new Set([
-  "authorization",
-  "proxy-authorization",
-  "cookie",
-  "x-api-key",
-  "host",
-  "content-length",
-  "content-type",
-  "transfer-encoding",
-  "connection",
-  "te",
-  "upgrade",
-]);
-
-const HEADER_NAME = /^[A-Za-z0-9-]{1,64}$/;
 // eslint-disable-next-line no-control-regex
 const BAD_HEADER_VALUE = /[\u0000-\u0008\u000a-\u001f\u007f]/;
 

@@ -28,14 +28,18 @@ const fileOpts = (cwd: string, over: Record<string, unknown> = {}) => ({
 });
 
 describe("registry and detectFormat", () => {
-  it("lists the adapters in detection order (2, 3, 5, 10, 11, 13, 15, 16)", () => {
+  it("lists the adapters in detection order (2, 3, 4, 5, 6, 8, 10, 11, 13, 14, 15, 16)", () => {
     expect(ADAPTERS.map((a) => a.format)).toEqual([
       "pprof",
       "prometheus-matrix",
+      "loki-streams",
       "otlp-metrics",
+      "otlp-logs",
+      "es-search",
       "speedscope",
       "cpuprofile",
       "vm-export",
+      "ndjson-logs",
       "csv",
       "collapsed",
     ]);
@@ -62,7 +66,9 @@ describe("registry and detectFormat", () => {
       detectFormat(head(`{"resourceMetrics":[],"metric":{},"values":[],"timestamps":[]}\n`)),
     ).toBe("otlp-metrics");
     // a Loki streams response is not a matrix
-    expect(detectFormat(head(`{"data":{"resultType":"streams","result":[]}}`))).toBeNull();
+    expect(detectFormat(head(`{"data":{"resultType":"streams","result":[]}}`))).toBe(
+      "loki-streams",
+    );
   });
 
   it("a detect that throws is treated as no match", () => {
@@ -72,7 +78,7 @@ describe("registry and detectFormat", () => {
 
 describe("parseStream", () => {
   it("E_FORMAT_UNKNOWN for a format with no registered adapter", async () => {
-    const e = await rejects(parseStream("jaeger", stream("x"), opts()));
+    const e = await rejects(parseStream("miraviz-snapshot", stream("x"), opts()));
     expect(e.code).toBe("E_FORMAT_UNKNOWN");
   });
   it("is deterministic: same input gives identical output regardless of chunking", async () => {

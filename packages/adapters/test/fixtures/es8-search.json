@@ -1,0 +1,76 @@
+{
+  "took": 4,
+  "timed_out": false,
+  "_shards": {
+    "total": 1,
+    "successful": 1,
+    "skipped": 0,
+    "failed": 0
+  },
+  "hits": {
+    "total": {
+      "value": 3,
+      "relation": "eq"
+    },
+    "max_score": null,
+    "hits": [
+      {
+        "_index": "logs-2024.05.01",
+        "_id": "0",
+        "_score": null,
+        "_source": {
+          "@timestamp": "2024-05-01T10:00:02.250Z",
+          "message": "payment failed",
+          "log": {
+            "level": "error",
+            "logger": "pay"
+          },
+          "service": {
+            "name": "checkout"
+          },
+          "http": {
+            "status": 502
+          },
+          "tags": ["a", "b"]
+        },
+        "sort": [0]
+      },
+      {
+        "_index": "logs-2024.05.01",
+        "_id": "1",
+        "_score": null,
+        "_source": {
+          "@timestamp": "2024-05-01T10:00:01.000Z",
+          "message": "order created",
+          "log": {
+            "level": "INFO",
+            "logger": "orders"
+          },
+          "service": {
+            "name": "checkout"
+          },
+          "http": {
+            "status": 201
+          }
+        },
+        "sort": [1]
+      },
+      {
+        "_index": "logs-2024.05.01",
+        "_id": "2",
+        "_score": null,
+        "_source": {
+          "@timestamp": "2024-05-01T10:00:01.000Z",
+          "message": "same ts second",
+          "log": {
+            "level": "warn"
+          },
+          "service": {
+            "name": "checkout"
+          }
+        },
+        "sort": [2]
+      }
+    ]
+  }
+}

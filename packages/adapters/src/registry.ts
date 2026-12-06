@@ -6,6 +6,10 @@ import { collapsedAdapter } from "./formats/collapsed.js";
 import { cpuprofileAdapter } from "./formats/cpuprofile.js";
 import { pprofAdapter } from "./formats/pprof.js";
 import { speedscopeAdapter } from "./formats/speedscope.js";
+import { esSearch } from "./formats/es-search.js";
+import { lokiStreams } from "./formats/loki-streams.js";
+import { ndjsonLogs } from "./formats/ndjson-logs.js";
+import { otlpLogs } from "./formats/otlp-logs.js";
 import { csv } from "./formats/csv.js";
 import { otlpMetrics } from "./formats/otlp-metrics.js";
 import { prometheusMatrix } from "./formats/prometheus-matrix.js";
@@ -14,10 +18,14 @@ import { vmExport } from "./formats/vm-export.js";
 export const ADAPTERS: readonly Adapter[] = [
   pprofAdapter, // 2
   prometheusMatrix, // 3
+  lokiStreams, // 4
   otlpMetrics, // 5
+  otlpLogs, // 6
+  esSearch, // 8
   speedscopeAdapter, // 10
   cpuprofileAdapter, // 11
   vmExport, // 13
+  ndjsonLogs, // 14
   csv, // 15
   collapsedAdapter, // 16
 ];

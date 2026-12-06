@@ -1,0 +1,46 @@
+{
+  "status": "success",
+  "data": {
+    "resultType": "streams",
+    "result": [
+      {
+        "stream": {
+          "app": "api",
+          "detected_level": "warn",
+          "namespace": "prod"
+        },
+        "values": [
+          ["1714557601000000000", "slow request"],
+          [
+            "1714557603123456789",
+            "retrying",
+            {
+              "structuredMetadata": {
+                "trace": "abc"
+              }
+            }
+          ]
+        ]
+      },
+      {
+        "stream": {
+          "app": "web",
+          "level": "error",
+          "detected_level": "info"
+        },
+        "values": [["1714557602999999999", "boom"]]
+      },
+      {
+        "stream": {
+          "app": "db"
+        },
+        "values": [["1714557602999999999", "no level"]]
+      }
+    ],
+    "stats": {
+      "summary": {
+        "bytesProcessedPerSecond": 1
+      }
+    }
+  }
+}
