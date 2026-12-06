@@ -1,0 +1,109 @@
+# EXECUTION.md — miraviz delivery tracker
+
+Living tracker for building [plan.md](plan.md). Update the **Status** and **PR** columns as work moves;
+re-baseline ETAs only when the critical path slips.
+
+## How we execute
+
+- **Who builds:** Claude agents only. The main session orchestrates. Opus writes contracts and specs and does
+  security-critical review; Sonnet implements; Haiku handles lookups and small docs; `qa-reviewer` reviews every
+  task (read-only, P0–P3).
+- **Parallelism:** up to **4 implementer lanes** at once, each in its own git worktree. Task A2 freezes the interfaces
+  (data model, spec schema, adapter/connector/renderer/transform APIs, error registry) first. After that, the
+  metrics, profiles, traces and logs work runs in parallel.
+- **Task loop:** implement → tests green → qa-reviewer → fix → merge. A task is ✅ only when its PR is merged with green CI.
+- **Docker:** integration tasks (P11, MT7, PR5, TR5, LG5, C1) run **one at a time**, never concurrently.
+  At most one background waiter per long run, and it must exit on success, failure or job death.
+- **Never:** point tests at real or shared endpoints, put secrets in committed files, or publish (npm / marketplace)
+  without the user's explicit approval.
+- **Blockers:** an agent that hits a blocker reports it to the main session at once and stops.
+
+## Baseline
+
+- Start **Mon 07 Dec 2026**, about 8 active hours a day on working days.
+  T+Nh = elapsed active hours from start.
+- Hours are agent wall-clock estimates, including the review/fix loop and a 1.5× buffer.
+- About 197 agent-hours of work in about 64 elapsed hours. Target finish **Wed 16 Dec 2026**.
+- **Critical path:** A1 → A2 → A5 → P7 → P8 → P9 → P10 → integration (one at a time) → C1 → C2/C3 → C5 → C6.
+  A slip on these tasks moves the finish date; other tasks have slack.
+
+Status legend: ⬜ todo · 🟡 in progress · 🔍 in review · ✅ done · ⛔ blocked
+
+## Tracker
+
+| ID | Milestone | Task | Model | Hours | Depends on | Start → Done | ETA | Status | PR |
+|---|---|---|---|---|---|---|---|---|---|
+| A1 | M0 | **User:** decide §14 #2–4 (spec format, default output, licences/fonts) | user | 0.5 | — | T+0 → 0.5h | Mon 07 Dec | ⬜ | |
+| A3 | M0 | Monorepo scaffold, tooling, CI, plugin manifests, launcher, CLI skeleton | sonnet | 3 | — | T+0 → 3h | Mon 07 Dec | ⬜ | |
+| A6 | M0 | Acceptance: plugin install + `miraviz --version` | sonnet | 0.75 | A3 | T+3 → 3.75h | Mon 07 Dec | ⬜ | |
+| A2 | M0 | Interface contracts: data model, full spec schema, adapter/connector/renderer/transform APIs, error registry | opus | 4.5 | A1 | T+0.5 → 5h | Mon 07 Dec | ⬜ | |
+| A4 | M0 | schema/v1.json + type generation + spec parse | sonnet | 3 | A2, A3 | T+5 → 8h | Mon 07 Dec | ⬜ | |
+| A5 | M0 | Core packages: model types, SvgNode serializer, themes, golden-test harness | sonnet | 3 | A2, A3 | T+5 → 8h | **Mon 07 Dec** | ⬜ | |
+| MT4 | M1 | render-echarts: line, area, bar, stat | sonnet | 4.5 | A5 | T+8 → 12.5h | Tue 08 Dec | ⬜ | |
+| P1 | M1 | HTML shell: template, inliner, CSP, ECharts custom build, synced zoom | sonnet | 6 | A5 | T+8 → 14h | Tue 08 Dec | ⬜ | |
+| MT1 | M1 | Metric adapters: Prom matrix, VM export, CSV, OTLP + type inference | sonnet | 4.5 | A5 | T+14 → 18.5h | Wed 09 Dec | ⬜ | |
+| MT2 | M1 | Transforms: rate, agg by, histogram_quantile, topk, filter, resample, LTTB | sonnet | 4.5 | A5 | T+29 → 33.5h | Fri 11 Dec | ⬜ | |
+| MT3 | M1 | Metric profile summary + `profile` command (≤ 4 KB) | sonnet | 3 | MT1 | T+30.5 → 33.5h | Fri 11 Dec | ⬜ | |
+| SK1 | M1 | visualize SKILL.md + spec reference + representation rules | sonnet | 3 | A4 | T+39.5 → 42.5h | **Mon 14 Dec** | ⬜ | |
+| P3 | M2 | `render` command + SVG SSR + multi-panel composition | sonnet | 4.5 | P1, MT4 | T+24.5 → 29h | Thu 10 Dec | ⬜ | |
+| P4 | M2 | PNG via resvg-wasm + bundled fonts | sonnet | 3 | P3 | T+36.5 → 39.5h | Fri 11 Dec | ⬜ | |
+| P5 | M2 | Determinism hardening + golden tests | sonnet | 3 | P3 | T+38 → 41h | Mon 14 Dec | ⬜ | |
+| P2 | M2 | Validator framework + generic rules + did-you-mean | sonnet | 4.5 | A4 | T+39.5 → 44h | Mon 14 Dec | ⬜ | |
+| SK3 | M2 | export SKILL.md | haiku | 0.75 | SK1 | T+42.5 → 43.25h | Mon 14 Dec | ⬜ | |
+| MT5 | M2 | Metric semantic rules (counter, histogram, series, units, warnings) + fixtures | sonnet | 3 | P2, MT3 | T+44 → 47h | **Mon 14 Dec** | ⬜ | |
+| P11 | M3 | Docker compose: all backends, seeded synthetic data | sonnet | 4.5 | A3 | T+3 → 7.5h | Mon 07 Dec | ⬜ | |
+| P6 | M3 | Sources config + schema, env/.env.local, `sources list/test` | sonnet | 3 | A4 | T+8 → 11h | Tue 08 Dec | ⬜ | |
+| P7 | M3 | Connector framework: HTTP, auth, limits, timeouts, F_* + recorded fixtures | sonnet | 4.5 | A5 | T+8 → 12.5h | Tue 08 Dec | ⬜ | |
+| P8 | M3 | Snapshot format + `fetch` + gitignore warning | sonnet | 3 | P6, P7 | T+12.5 → 15.5h | Tue 08 Dec | ⬜ | |
+| P9 | M3 | Live server: loopback, token, Host check, panel API, caps + security tests | opus | 7.5 | P8, P1 | T+15.5 → 23h | Wed 09 Dec | ⬜ | |
+| P10 | M3 | Live page: time picker, zoom-to-query, refresh, source dropdown, save snapshot | sonnet | 7.5 | P9 | T+23 → 30.5h | Thu 10 Dec | ⬜ | |
+| MT6 | M3 | `prometheus` connector (VM/Thanos/Mimir, step, time injection) | sonnet | 3 | P7 | T+33.5 → 36.5h | Fri 11 Dec | ⬜ | |
+| MT7 | M3 | Metrics integration (Prometheus, VM) + E2E file→HTML and live | sonnet | 3 | MT6, P11, P3, P10, MT2, MT3 | T+44 → 47h | **Mon 14 Dec** | ⬜ | |
+| PR1 | M4 | Profile adapters: pprof, collapsed, speedscope, .cpuprofile | sonnet | 6 | A5 | T+11 → 17h | Wed 09 Dec | ⬜ | |
+| PR3 | M4 | render-flame: SVG + interactive HTML + diff | sonnet | 7.5 | A5, P1 | T+17 → 24.5h | Thu 10 Dec | ⬜ | |
+| PR4 | M4 | `pyroscope` + `pprof-http` connectors | sonnet | 4.5 | P7 | T+29 → 33.5h | Fri 11 Dec | ⬜ | |
+| PR2 | M4 | Profile summary + self/total/diff transforms | sonnet | 3 | PR1 | T+33.5 → 36.5h | Fri 11 Dec | ⬜ | |
+| PR5 | M4 | Profiles integration + E2E | sonnet | 3 | PR2–4, P11, P10 | T+41 → 44h | **Mon 14 Dec** | ⬜ | |
+| D7 | M5 | **User:** decide §14 #7 (VictoriaTraces API) | user | 0.5 | — | T+0 → 0.5h | Mon 07 Dec | ⬜ | |
+| TR1 | M5 | Trace adapters: OTLP, Jaeger, Zipkin | sonnet | 4.5 | A5 | T+18.5 → 23h | Wed 09 Dec | ⬜ | |
+| TR3 | M5 | render-trace: waterfall + trace list | sonnet | 7.5 | A5, P1 | T+17 → 24.5h | Thu 10 Dec | ⬜ | |
+| TR4 | M5 | Connectors: jaeger (+VictoriaTraces), tempo, zipkin | sonnet | 4.5 | P7, D7 | T+29 → 33.5h | Fri 11 Dec | ⬜ | |
+| TR2 | M5 | Trace profile summary | sonnet | 1.5 | TR1 | T+36.5 → 38h | Fri 11 Dec | ⬜ | |
+| TR5 | M5 | Traces integration + perf (1k spans < 1 s) | sonnet | 3 | TR2–4, P11, P10 | T+47 → 50h | **Tue 15 Dec** | ⬜ | |
+| D8 | M6 | **User:** decide §14 #8 (ES/OpenSearch versions) | user | 0.5 | — | T+0 → 0.5h | Mon 07 Dec | ⬜ | |
+| LG1 | M6 | Log adapters: Loki, ES/OS, NDJSON/VictoriaLogs, OTLP | sonnet | 4.5 | A5 | T+12.5 → 17h | Wed 09 Dec | ⬜ | |
+| LG3 | M6 | Volume-by-level chart + virtualized log table | sonnet | 6 | P1, MT4 | T+23 → 29h | Thu 10 Dec | ⬜ | |
+| LG4 | M6 | Connectors: loki, elasticsearch, victorialogs | sonnet | 4.5 | P7, D8 | T+24.5 → 29h | Thu 10 Dec | ⬜ | |
+| LG2 | M6 | Log summary + count_over_time, group_by_level | sonnet | 3 | LG1 | T+33.5 → 36.5h | Fri 11 Dec | ⬜ | |
+| LG5 | M6 | Logs integration + perf (100k lines < 3 MB) | sonnet | 3 | LG2–4, P11, P10 | T+38 → 41h | **Mon 14 Dec** | ⬜ | |
+| M7a | M7 | Heatmap, histogram, boxplot, dual axis, scatter + bucketize | sonnet | 4.5 | MT4 | T+33.5 → 38h | Fri 11 Dec | ⬜ | |
+| M7b | M7 | Multi-panel layouts + dark theme | sonnet | 3 | P3 | T+36.5 → 39.5h | Fri 11 Dec | ⬜ | |
+| SK2 | M7 | Signal + query guides (4 signals, 7 query languages) | sonnet | 4.5 | SK1 | T+42.5 → 47h | Mon 14 Dec | ⬜ | |
+| C1 | M7 | Gallery (≥ 10 examples) + Playwright browser tests | sonnet | 4.5 | MT7, PR5, TR5, LG5, P4, P5, M7a, M7b | T+50 → 54.5h | **Tue 15 Dec** | ⬜ | |
+| C4 | M8 | Docs site | sonnet | 4.5 | SK2, MT7 | T+47 → 51.5h | Tue 15 Dec | ⬜ | |
+| C3 | M8 | Whole-repo security + logic review (qa-reviewer) and fixes | opus | 4.5 | C1 | T+54.5 → 59h | Wed 16 Dec | ⬜ | |
+| C2 | M8 | Skill eval: 20 prompts, first/second-try validity | sonnet | 4.5 | C1, SK2, SK3, MT5 | T+54.5 → 59h | Wed 16 Dec | ⬜ | |
+| C5 | M8 | Release: npm provenance, notices, marketplace (**user approves publish**) | sonnet | 3 | C2, C3, C4 | T+59 → 62h | Wed 16 Dec | ⬜ | |
+| C6 | M8 | Fresh-machine install test (< 2 min / < 5 min) | sonnet | 1.5 | C5 | T+62 → 63.5h | **Wed 16 Dec** | ⬜ | |
+
+Bold ETA = milestone complete. Milestone acceptance criteria are in [plan.md §13](plan.md#13-milestones-each--prs-with-green-ci-acceptance-criteria-in-bold).
+
+## Milestone summary
+
+| Milestone | Scope | Done by | Status |
+|---|---|---|---|
+| M0 | Scaffold, contracts, schema | Mon 07 Dec | ⬜ |
+| M1 | Metrics from files → HTML | Mon 14 Dec | ⬜ |
+| M2 | Validator, SVG, PNG | Mon 14 Dec | ⬜ |
+| M3 | Live foundation (Prometheus) | Mon 14 Dec | ⬜ |
+| M4 | Profiles | Mon 14 Dec | ⬜ |
+| M5 | Traces | Tue 15 Dec | ⬜ |
+| M6 | Logs | Mon 14 Dec | ⬜ |
+| M7 | Charts, layouts, gallery | Tue 15 Dec | ⬜ |
+| M8 | Docs, eval, release | Wed 16 Dec | ⬜ |
+
+## Change log
+
+| Date | Change |
+|---|---|
+| 2026-12-06 | Baseline: parallel agent execution, 4 lanes, target finish Wed 16 Dec 2026. |

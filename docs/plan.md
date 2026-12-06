@@ -367,6 +367,8 @@ Re-render an existing spec to other formats or themes.
 
 ## 13. Milestones (each = PR(s) with green CI; acceptance criteria in bold)
 
+Task breakdown, parallel schedule, ETAs and live status: [execution.md](execution.md).
+
 | M | Scope | Acceptance |
 |---|---|---|
 | M0 | Monorepo scaffold, CI, schema v1 skeleton, type generation, plugin manifests, launcher | **`claude plugin install` works; `miraviz --version` runs from plugin bin** |
