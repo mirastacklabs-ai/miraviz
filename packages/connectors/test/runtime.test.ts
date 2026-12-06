@@ -11,11 +11,11 @@ import {
 import {
   CONNECTORS,
   createConnectorRuntime,
-  createSharedHttp,
-  effectiveLimits,
   resolveSource,
   type RuntimeOptions,
 } from "../src/index.js";
+import { createSharedHttp } from "../src/http.js";
+import { effectiveLimits } from "../src/runtime.js";
 import { createFakeFetch } from "./harness/index.js";
 import { sig } from "./helpers.js";
 
@@ -177,6 +177,25 @@ describe("createConnectorRuntime", () => {
 });
 
 describe("probe", () => {
+  it("re-scrubs the error message of a returned (not thrown) probe result", async () => {
+    const r = rt({
+      prometheus: connector(
+        "prometheus",
+        async () => result,
+        async (s) => ({
+          name: s.name,
+          type: s.type,
+          ok: false,
+          latencyMs: 1,
+          error: { code: "F_AUTH", message: "bad token prom-token-fake rejected" },
+        }),
+      ),
+    });
+    const p = await r.probe("prom", sig());
+    expect(p.error?.code).toBe("F_AUTH");
+    expect(p.error?.message).not.toContain("prom-token-fake");
+    expect(p.error?.message).toContain("***");
+  });
   it("returns the connector's result", async () => {
     const r = rt({ prometheus: connector("prometheus", async () => result) });
     const p = await r.probe("prom", sig());

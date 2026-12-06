@@ -1,5 +1,10 @@
 // contracts §5.2.2: F_* construction. Every message is scrubbed of secrets first, then sanitized and cut to 300
 // by the FetchError constructor.
+//
+// RULE: connector code never calls `new FetchError(...)`. Use `fetchError()` (scrubs every secret of the source) or
+// `backendError()` (backend message: F_LIMIT on a size refusal, else F_QUERY). `test/no-raw-fetcherror.test.ts` fails
+// on any `new FetchError(` under src/ outside this file. (Before a source exists, e.g. an unknown source name or a
+// failed resolve, there is nothing to scrub; those use `preSourceError` below.)
 import {
   FetchError,
   isFetchError,
@@ -25,6 +30,12 @@ export function fetchError(
   // Sanitize first so ANSI/bidi tricks cannot split a secret, then scrub, then let FetchError cut to 300.
   const clean = scrub(sanitizeText(scrub(message), 100000));
   return new FetchError(code, clean, status === undefined ? {} : { status });
+}
+
+/** For failures raised before a ResolvedSource exists (config problems, unknown source): the message carries only
+ *  config names and fixed text, never a secret value, so there is nothing to scrub. */
+export function preSourceError(code: FetchErrorCode, message: string): FetchError {
+  return new FetchError(code, message);
 }
 
 /** Re-scrubs a FetchError raised elsewhere (safety net for connector code). */

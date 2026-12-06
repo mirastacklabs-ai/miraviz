@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { inspect } from "node:util";
 import { failure, get, harness, sig } from "./helpers.js";
-import { createSharedHttp, resolveSource } from "../src/index.js";
+import { DEFAULT_LIMITS } from "@miraviz/core";
+import { resolveSource } from "../src/index.js";
+import { createSharedHttp } from "../src/http.js";
 import { createFakeFetch, type Interaction } from "./harness/index.js";
 
 const ok: Interaction = {
@@ -123,8 +125,13 @@ describe("§5.2.2 status mapping", () => {
       const e = await failure(h.http.request(get(), sig()));
       expect(e.code).toBe("F_LIMIT");
     }
-    const h = harness([errAt(413)]);
-    expect((await failure(h.http.request(get(), sig()))).code).toBe("F_LIMIT");
+  });
+
+  it("413 takes the normal backend path: F_QUERY, or F_LIMIT only on a size-refusal body", async () => {
+    const plain = harness([errAt(413)]);
+    expect((await failure(plain.http.request(get(), sig()))).code).toBe("F_QUERY");
+    const sized = harness([errAt(413, { body: "response too large" })]);
+    expect((await failure(sized.http.request(get(), sig()))).code).toBe("F_LIMIT");
   });
 
   it("passes backend text through, cut to 300", async () => {
@@ -405,5 +412,52 @@ describe("untrusted backend text", () => {
     // eslint-disable-next-line no-control-regex
     expect(e.message).not.toMatch(/[\u001b‪-‮\u0007\r\n]/);
     expect(e.message).toContain("red evil bell line2");
+  });
+});
+
+describe("path, limits and slots", () => {
+  it("a lone surrogate in a path segment is F_QUERY invalid path, nothing sent", async () => {
+    const h = harness([]);
+    const e = await failure(h.http.request(get(["a\ud800b"]), sig()));
+    expect(e.code).toBe("F_QUERY");
+    expect(e.message).toContain("invalid path");
+    expect(h.fake.calls).toHaveLength(0);
+  });
+
+  it("an undefined limits overlay key keeps the default (maxConcurrency never NaN)", () => {
+    const s = resolveSource(
+      "s",
+      { type: "loki", url: "http://backend.test:9000", limits: { maxConcurrency: undefined } },
+      {},
+    );
+    expect(s.limits.maxConcurrency).toBe(DEFAULT_LIMITS.maxConcurrency);
+  });
+
+  it("timeoutMs above the timer maximum still arms a real timer (no immediate firing)", async () => {
+    const h = harness([errAt(200, { body: "fine", delayMs: 30 })], {
+      limits: { timeoutMs: 2 ** 40 },
+    });
+    const r = await h.http.request(get(), sig());
+    expect(r.status).toBe(200);
+  });
+
+  it("a timeout in the middle of the body -> F_TIMEOUT", async () => {
+    const h = harness([errAt(200, { body: "abcdefgh", chunkSize: 2, chunkDelayMs: 60 })], {
+      limits: { timeoutMs: 100 },
+    });
+    const e = await failure(h.http.request(get(), sig()));
+    expect(e.code).toBe("F_TIMEOUT");
+  });
+
+  it("releases the concurrency slot after an error and after a timeout", async () => {
+    const h = harness(
+      [errAt(400, { body: "bad" }), errAt(200, { delayMs: 1000 }), errAt(200, { body: "third" })],
+      { limits: { maxConcurrency: 1, timeoutMs: 40 } },
+    );
+    expect((await failure(h.http.request(get(), sig()))).code).toBe("F_QUERY");
+    expect((await failure(h.http.request(get(), sig()))).code).toBe("F_TIMEOUT");
+    const r = await h.http.request(get(), sig());
+    expect(new TextDecoder().decode(r.body)).toBe("third");
+    h.fake.assertDone();
   });
 });

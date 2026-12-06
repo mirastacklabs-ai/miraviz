@@ -16,6 +16,9 @@
 //
 // Fixture JSON format and the supported behaviours (gzip, chunked streams, delays, 3xx, network errors) are
 // documented at the top of fake-fetch.ts. Full pipeline tests can use `h.runtime({ prometheus: connector })`.
+// Connector code builds errors ONLY with fetchError()/backendError() from src/errors.ts (they scrub secrets); never
+// `new FetchError(...)` (a test greps src/ for it). Internal helpers (createSharedHttp, buildUrl, parseEnvFile, ...)
+// are imported from the src module files, not from the package index, which exports only the public surface.
 // Hostnames must be localhost, 127.0.0.1 or *.test/*.example/*.invalid: the fake refuses everything else, and the
 // real network is never touched.
 import { readFileSync } from "node:fs";
@@ -29,7 +32,8 @@ import {
   type ResolvedSource,
   type SourceDef,
 } from "@miraviz/core";
-import { createConnectorRuntime, createSharedHttp, resolveSource } from "../../src/index.js";
+import { createConnectorRuntime, resolveSource } from "../../src/index.js";
+import { createSharedHttp } from "../../src/http.js";
 import { createFakeFetch, type FakeFetch, type Fixture } from "./fake-fetch.js";
 
 export * from "./fake-fetch.js";

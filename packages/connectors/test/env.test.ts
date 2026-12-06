@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadEnv, parseEnvFile } from "../src/index.js";
+import { loadEnv, resolveSource } from "../src/index.js";
+import { parseEnvFile } from "../src/env.js";
 
 describe("parseEnvFile", () => {
   it("handles comments, blanks, quotes, no expansion, last wins", () => {
@@ -72,9 +73,41 @@ describe("loadEnv", () => {
     setProc("MIRAVIZ_T3", "proc");
     expect(loadEnv(tmp())["MIRAVIZ_T3"]).toBe("proc");
   });
-  it("an empty process.env value does not shadow the file", () => {
+  it("an empty process.env value still wins, so the source fails with F_AUTH env var X is not set", () => {
     setProc("MIRAVIZ_T4", "");
-    expect(loadEnv(tmp("MIRAVIZ_T4=file\n"))["MIRAVIZ_T4"]).toBe("file");
+    const env = loadEnv(tmp("MIRAVIZ_T4=secret\n"));
+    expect(env["MIRAVIZ_T4"]).toBe("");
+    expect(() =>
+      resolveSource(
+        "s",
+        {
+          type: "loki",
+          url: "http://backend.test:9000",
+          auth: { type: "bearer", tokenEnv: "MIRAVIZ_T4" },
+        },
+        env,
+      ),
+    ).toThrow("env var MIRAVIZ_T4 is not set");
+  });
+  it("a directory, an oversized file or an unreadable file is a clear error naming the file", () => {
+    const dir = tmp();
+    mkdirSync(join(dir, ".env.local"));
+    expect(() => loadEnv(dir)).toThrow(/\.env\.local is not a regular file/);
+    const big = tmp("X=" + "a".repeat(256 * 1024 + 1));
+    expect(() => loadEnv(big)).toThrow(/\.env\.local.*limit/);
+    const locked = tmp("SECRET_VALUE_XYZ=1\n");
+    chmodSync(join(locked, ".env.local"), 0o000);
+    if (process.getuid?.() !== 0) {
+      let msg = "";
+      try {
+        loadEnv(locked);
+      } catch (e) {
+        msg = (e as Error).message;
+      }
+      expect(msg).toContain(".env.local");
+      expect(msg).toContain("EACCES");
+      expect(msg).not.toContain("SECRET_VALUE_XYZ");
+    }
   });
   it("does not look in parent directories", () => {
     const parent = tmp("MIRAVIZ_T5=file\n");

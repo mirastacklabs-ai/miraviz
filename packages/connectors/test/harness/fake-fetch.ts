@@ -17,11 +17,13 @@
 //   gzip         compress the body and set content-encoding; the fake then DECODES it again exactly as undici does,
 //                so the client sees decompressed bytes (this is what makes decompressed-size caps testable)
 //   chunkSize    deliver the (decoded) body in chunks of this many bytes
+//   chunkDelayMs wait this long (abort-aware) before delivering each chunk: drives mid-body timeout tests
 //   delayMs      wait before answering (abort-aware): drives timeout tests
 //   networkError e.g. "ECONNREFUSED": reject like undici ("fetch failed" with cause.code)
 //   3xx          set status 301/302/307 and headers.location
 import { gunzipSync, gzipSync } from "node:zlib";
 import { isDeepStrictEqual } from "node:util";
+import { DENIED_HEADERS } from "../../src/source.js";
 
 export interface FixtureRequest {
   method: "GET" | "POST";
@@ -41,6 +43,7 @@ export interface FixtureResponse {
   bodyRepeat?: { text: string; count: number };
   gzip?: boolean;
   chunkSize?: number;
+  chunkDelayMs?: number;
   delayMs?: number;
   networkError?: string;
 }
@@ -126,10 +129,23 @@ function coreMismatch(req: FixtureRequest, call: RecordedCall): string {
   return "";
 }
 
+/** Headers whose values never appear in a diff message: they may carry a real secret. */
+const SECRET_HEADERS = new Set([
+  "authorization",
+  "cookie",
+  "proxy-authorization",
+  "x-api-key",
+  ...DENIED_HEADERS,
+]);
+
 function headerMismatch(req: FixtureRequest, call: RecordedCall): string {
   for (const [k, v] of Object.entries(req.headers ?? {})) {
-    if (call.headers[k.toLowerCase()] !== v)
-      return `header ${k}: ${call.headers[k.toLowerCase()]} != ${v}`;
+    const lower = k.toLowerCase();
+    if (call.headers[lower] !== v) {
+      return SECRET_HEADERS.has(lower)
+        ? `header ${k} (differs)`
+        : `header ${k}: ${call.headers[lower]} != ${v}`;
+    }
   }
   return "";
 }
@@ -233,6 +249,14 @@ export function createFakeFetch(fixture: Fixture): FakeFetch {
         if (off >= decoded.byteLength) {
           ctrl.close();
           return;
+        }
+        if (r.chunkDelayMs !== undefined) {
+          try {
+            await delay(r.chunkDelayMs, signal);
+          } catch (e) {
+            ctrl.error(e);
+            return;
+          }
         }
         ctrl.enqueue(decoded.subarray(off, off + size));
         off += size;

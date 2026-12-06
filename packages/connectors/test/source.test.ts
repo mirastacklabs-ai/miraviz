@@ -96,3 +96,14 @@ describe("resolveSource", () => {
     expect(fail({ ...base, url: "nope" }).code).toBe("F_QUERY");
   });
 });
+
+describe("internals", () => {
+  it("the class exposes no static accessor for the secrets", () => {
+    const s = resolveSource("p", base, {});
+    const ctor = (s as unknown as { constructor: Record<string, unknown> }).constructor;
+    expect(ctor["internals"]).toBeUndefined();
+    expect(Object.getOwnPropertyNames(ctor).filter((n) => typeof ctor[n] === "function")).toEqual(
+      [],
+    );
+  });
+});

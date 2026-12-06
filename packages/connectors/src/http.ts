@@ -1,7 +1,7 @@
 // contracts §5.2: the shared HTTP client on Node's built-in fetch.
 import {
-  FetchError,
   isFetchError,
+  type FetchError,
   nullProtoRecord,
   type HttpClient,
   type HttpRequest,
@@ -15,6 +15,10 @@ type FetchFn = (url: string, init: RequestInit) => Promise<Response>;
 
 /** Cap on how much of an error body is read (only the first 300 chars are used). */
 const ERROR_BODY_BYTES = 65536;
+/** setTimeout fires immediately above 2^31-1 ms; cap so a huge limits.timeoutMs cannot disarm the timeout. */
+const MAX_TIMER_MS = 2147483647;
+/** A UTF-16 surrogate with no partner: encodeURIComponent would throw URIError on it. */
+const LONE_SURROGATE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;
 const REQUEST_HEADERS = new Set(["accept", "content-type"]);
 
 export interface SharedHttp {
@@ -32,9 +36,10 @@ export function buildUrl(source: ResolvedSource, req: HttpRequest): URL {
       seg.includes("/") ||
       seg.includes("?") ||
       seg.includes("#") ||
-      seg.includes("\\")
+      seg.includes("\\") ||
+      LONE_SURROGATE.test(seg)
     ) {
-      throw new FetchError("F_QUERY", `${source.name}: invalid path`);
+      throw fetchError(source, "F_QUERY", `${source.name}: invalid path`);
     }
   }
   const url = new URL(source.url.href);
@@ -147,7 +152,11 @@ export function createSharedHttp(opts: { fetch?: FetchFn } = {}): SharedHttp {
   const semaphoreFor = (source: ResolvedSource): Semaphore => {
     let s = semaphores.get(source.name);
     if (s === undefined) {
-      s = new Semaphore(Math.max(1, source.limits.maxConcurrency));
+      s = new Semaphore(
+        Number.isFinite(source.limits.maxConcurrency)
+          ? Math.max(1, Math.floor(source.limits.maxConcurrency))
+          : 1,
+      );
       semaphores.set(source.name, s);
     }
     return s;
@@ -172,10 +181,13 @@ export function createSharedHttp(opts: { fetch?: FetchFn } = {}): SharedHttp {
     const { timeoutMs, maxResponseBytes } = source.limits;
     const controller = new AbortController();
     let timedOut = false;
-    const timer = setTimeout(() => {
-      timedOut = true;
-      controller.abort();
-    }, timeoutMs);
+    const timer = setTimeout(
+      () => {
+        timedOut = true;
+        controller.abort();
+      },
+      Math.min(timeoutMs, MAX_TIMER_MS),
+    );
     const onAbort = (): void => controller.abort();
     signal.addEventListener("abort", onAbort, { once: true });
     if (signal.aborted) controller.abort();
@@ -301,14 +313,6 @@ function mapStatus(
       source,
       "F_UNREACHABLE",
       `${source.name}: cannot reach ${source.url.host}: HTTP ${status}`,
-      status,
-    );
-  }
-  if (status === 413) {
-    return fetchError(
-      source,
-      "F_LIMIT",
-      `${source.name}: response exceeds backend limit (413)`,
       status,
     );
   }

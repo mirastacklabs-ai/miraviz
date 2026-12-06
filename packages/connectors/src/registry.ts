@@ -8,7 +8,8 @@ const entries: Partial<Record<ConnectorType, Connector>> = {
   // One line per connector type, e.g.:  prometheus: prometheusConnector,
 };
 
-/** Typed as total per the contract; a type with no connector yet is simply absent (the runtime reports it as F_QUERY). */
-export const CONNECTORS: Readonly<Record<ConnectorType, Connector>> = Object.freeze(
-  entries,
-) as Readonly<Record<ConnectorType, Connector>>;
+/** Partial while connectors are missing, so direct indexing yields `Connector | undefined` and cannot crash silently.
+ *  The runtime reports a type with no connector as F_QUERY ("no connector for type ..."). Once every type is
+ *  registered this becomes `Readonly<Record<ConnectorType, Connector>>` (contracts §5.2). */
+export const CONNECTORS: Readonly<Partial<Record<ConnectorType, Connector>>> =
+  Object.freeze(entries);

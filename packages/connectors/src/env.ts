@@ -1,7 +1,7 @@
 // contracts §4: loadEnv(cwd): `<cwd>/.env.local` merged with process.env (process.env wins).
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { nullProtoRecord } from "@miraviz/core";
+import { MiravizError, nullProtoRecord } from "@miraviz/core";
 
 const KEY = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
@@ -26,20 +26,47 @@ export function parseEnvFile(text: string): Record<string, string> {
   return nullProtoRecord(out);
 }
 
-/** An absent or unreadable `.env.local` is treated as empty. An empty process.env value does not shadow the file. */
-export function loadEnv(cwd: string): Record<string, string> {
-  const merged = new Map<string, string>();
+/** Largest `.env.local` read (an env file is a handful of lines). */
+const MAX_ENV_FILE_BYTES = 256 * 1024;
+const ENV_FILE = ".env.local";
+
+/** Reads `<cwd>/.env.local`: only a regular file up to 256 KiB. An absent file is empty; anything else that is wrong
+ *  (EACCES, a directory, too large) throws a MiravizError naming the file, never its content. §4/§8 name no code for
+ *  this, so the closest existing ones are used: E_FILE_TOO_LARGE for size, E_PATH for the rest. */
+function readEnvFile(cwd: string): Record<string, string> {
+  const path = join(cwd, ENV_FILE);
+  let text: string;
   try {
-    for (const [k, v] of Object.entries(
-      parseEnvFile(readFileSync(join(cwd, ".env.local"), "utf8")),
-    )) {
-      merged.set(k, v);
+    const st = statSync(path);
+    if (!st.isFile())
+      throw new MiravizError("E_PATH", `${ENV_FILE} is not a regular file`, { file: ENV_FILE });
+    if (st.size > MAX_ENV_FILE_BYTES) {
+      throw new MiravizError(
+        "E_FILE_TOO_LARGE",
+        `"${ENV_FILE}" is ${st.size} bytes; the limit is ${MAX_ENV_FILE_BYTES}`,
+        { file: ENV_FILE },
+      );
     }
-  } catch {
-    /* absent or unreadable */
+    text = readFileSync(path, "utf8");
+  } catch (e) {
+    if (e instanceof MiravizError) throw e;
+    const code = (e as { code?: unknown }).code;
+    if (code === "ENOENT") return nullProtoRecord(new Map());
+    throw new MiravizError(
+      "E_PATH",
+      `cannot read ${ENV_FILE}${typeof code === "string" ? ` (${code})` : ""}`,
+      { file: ENV_FILE },
+    );
   }
+  return parseEnvFile(text);
+}
+
+/** `<cwd>/.env.local` merged with process.env; process.env wins whenever it defines a name, even as empty (an empty
+ *  value then fails the source's auth with "env var X is not set"). */
+export function loadEnv(cwd: string): Record<string, string> {
+  const merged = new Map<string, string>(Object.entries(readEnvFile(cwd)));
   for (const [k, v] of Object.entries(process.env)) {
-    if (v !== undefined && v !== "") merged.set(k, v);
+    if (v !== undefined) merged.set(k, v);
   }
   return nullProtoRecord(merged);
 }

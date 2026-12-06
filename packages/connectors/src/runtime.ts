@@ -1,7 +1,7 @@
 // contracts §5.2: createConnectorRuntime (deps.connectors for the pipeline).
 import {
-  FetchError,
   isFetchError,
+  type FetchError,
   sanitizeText,
   type Connector,
   type ConnectorRequest,
@@ -17,7 +17,7 @@ import {
   type ResolvedSource,
   type SourcesConfig,
 } from "@miraviz/core";
-import { rescrub, wrapAdapterError } from "./errors.js";
+import { fetchError, preSourceError, rescrub, wrapAdapterError } from "./errors.js";
 import { createSharedHttp, type SharedHttp } from "./http.js";
 import { CONNECTORS } from "./registry.js";
 import { resolveSource } from "./source.js";
@@ -70,14 +70,14 @@ export function createConnectorRuntime(opts: RuntimeOptions): ConnectorRuntime {
     let hit = resolved.get(name);
     if (hit === undefined) {
       const def = Object.hasOwn(config.sources, name) ? config.sources[name] : undefined;
-      if (def === undefined) throw new FetchError("F_QUERY", `unknown source "${name}"`);
+      if (def === undefined) throw preSourceError("F_QUERY", `unknown source "${name}"`);
       const source = resolveSource(name, def, env);
       hit = { source, http: shared.client(source) };
       resolved.set(name, hit);
     }
     const connector = registry[hit.source.type];
     if (connector === undefined) {
-      throw new FetchError("F_QUERY", `${name}: no connector for type ${hit.source.type}`);
+      throw preSourceError("F_QUERY", `${name}: no connector for type ${hit.source.type}`);
     }
     return { ...hit, connector };
   }
@@ -126,7 +126,16 @@ export function createConnectorRuntime(opts: RuntimeOptions): ConnectorRuntime {
         type = def?.type;
         const { source, http, connector } = lookup(sourceName);
         try {
-          return await connector.probe(source, http, signal);
+          const r = await connector.probe(source, http, signal);
+          if (r.error === undefined) return r;
+          // A connector may echo a secret in a failed probe's message: same scrub as every other error path.
+          return {
+            ...r,
+            error: {
+              code: r.error.code,
+              message: fetchError(source, r.error.code, r.error.message).message,
+            },
+          };
         } catch (e) {
           const fe = isFetchError(e) ? rescrub(source, e) : wrapAdapterError(source, e);
           return failed(fe.code, fe.message);

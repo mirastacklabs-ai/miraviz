@@ -2,12 +2,12 @@
 import { inspect } from "node:util";
 import {
   DEFAULT_LIMITS,
-  FetchError,
   type ConnectorType,
   type FetchLimits,
   type ResolvedSource,
   type SourceDef,
 } from "@miraviz/core";
+import { preSourceError } from "./errors.js";
 import { buildScrubber } from "./scrub.js";
 
 /** Lower-case names a source's static `headers` may never carry (§4), plus the client-owned transport headers. */
@@ -35,6 +35,8 @@ export interface SourceInternals {
   /** Replaces every secret value with "***". */
   readonly scrub: (text: string) => string;
 }
+
+let readInternals: (s: unknown) => SourceInternals | undefined;
 
 class ResolvedSourceImpl implements ResolvedSource {
   readonly name: string;
@@ -71,22 +73,25 @@ class ResolvedSourceImpl implements ResolvedSource {
     return { name: this.name, type: this.type };
   }
 
-  static internals(s: unknown): SourceInternals | undefined {
-    if (typeof s !== "object" || s === null || !(#headers in s)) return undefined;
-    return { headers: s.#headers, scrub: s.#scrub };
+  static {
+    // The accessor lives in module scope: the class exposes no static method that could reach the secrets.
+    readInternals = (s: unknown): SourceInternals | undefined => {
+      if (typeof s !== "object" || s === null || !(#headers in s)) return undefined;
+      return { headers: s.#headers, scrub: s.#scrub };
+    };
   }
 }
 
 /** Module-internal accessor for the HttpClient. Not exported from the package index. */
 export function sourceInternals(s: ResolvedSource): SourceInternals {
-  const i = ResolvedSourceImpl.internals(s);
+  const i = readInternals(s);
   if (i === undefined) throw new TypeError("not a ResolvedSource created by resolveSource");
   return i;
 }
 
 function envValue(env: Record<string, string>, name: string): string {
   const v = Object.hasOwn(env, name) ? env[name] : undefined;
-  if (v === undefined || v === "") throw new FetchError("F_AUTH", `env var ${name} is not set`);
+  if (v === undefined || v === "") throw preSourceError("F_AUTH", `env var ${name} is not set`);
   return v;
 }
 
@@ -100,13 +105,13 @@ export function resolveSource(
   try {
     url = new URL(def.url);
   } catch {
-    throw new FetchError("F_QUERY", `${name}: invalid url`);
+    throw preSourceError("F_QUERY", `${name}: invalid url`);
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") {
-    throw new FetchError("F_QUERY", `${name}: url must be http or https`);
+    throw preSourceError("F_QUERY", `${name}: url must be http or https`);
   }
   if (url.username !== "" || url.password !== "") {
-    throw new FetchError("F_QUERY", `${name}: url must not contain credentials`);
+    throw preSourceError("F_QUERY", `${name}: url must not contain credentials`);
   }
 
   const secrets: string[] = [];
@@ -114,7 +119,7 @@ export function resolveSource(
   for (const [hn, hv] of Object.entries(def.headers ?? {})) {
     const lower = hn.toLowerCase();
     if (!HEADER_NAME.test(hn) || DENIED_HEADERS.has(lower) || BAD_HEADER_VALUE.test(hv)) {
-      throw new FetchError("F_QUERY", `${name}: header ${hn.slice(0, 64)} is not allowed`);
+      throw preSourceError("F_QUERY", `${name}: header ${hn.slice(0, 64)} is not allowed`);
     }
     headers[lower] = hv;
   }
@@ -139,7 +144,7 @@ export function resolveSource(
     }
     case "apikey": {
       if (def.type !== "elasticsearch") {
-        throw new FetchError("F_AUTH", `${name}: apikey auth is only valid for elasticsearch`);
+        throw preSourceError("F_AUTH", `${name}: apikey auth is only valid for elasticsearch`);
       }
       const key = envValue(env, auth.keyEnv);
       secrets.push(key);
@@ -147,17 +152,20 @@ export function resolveSource(
       break;
     }
     default:
-      throw new FetchError("F_AUTH", `${name}: unsupported auth type`);
+      throw preSourceError("F_AUTH", `${name}: unsupported auth type`);
   }
 
-  const limits: FetchLimits = { ...DEFAULT_LIMITS, ...(def.limits ?? {}) };
+  const limits = { ...DEFAULT_LIMITS } as Record<string, number>;
+  for (const [k, v] of Object.entries(def.limits ?? {})) {
+    if (v !== undefined) limits[k] = v as number; // an explicit undefined must not erase a default
+  }
   const flavor = "flavor" in def ? def.flavor : undefined;
   return new ResolvedSourceImpl(
     name,
     def.type,
     flavor,
     url,
-    Object.freeze(limits),
+    Object.freeze(limits as unknown as FetchLimits),
     headers,
     secrets,
   );
