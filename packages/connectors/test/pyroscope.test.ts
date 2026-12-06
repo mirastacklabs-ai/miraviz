@@ -141,6 +141,23 @@ describe("pyroscope fetch", () => {
     expect(x.fake.calls).toHaveLength(0);
   });
 
+  it("the 6-byte profile real Pyroscope sends for no match is an empty dataset with the type's unit (D-115)", async () => {
+    const x = h("pyroscope", [
+      select({
+        status: 200,
+        headers: { "content-type": "application/proto" },
+        bodyBase64: b64(Uint8Array.from([0x0a, 0, 0x32, 0, 0x5a, 0])),
+      }),
+    ]);
+    const r = await run(pyroscopeConnector, x, { query: QUERY });
+    expect(r.dataset).toEqual({
+      kind: "profile",
+      unit: "cpu-ns",
+      samples: [],
+      truncation: { truncated: false, hits: [] },
+    });
+  });
+
   it.each([null, "x", 5, ["query"]])(
     "a non-object query (%j) -> F_QUERY before any request",
     async (q) => {

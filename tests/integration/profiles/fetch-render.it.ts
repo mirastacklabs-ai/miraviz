@@ -25,7 +25,7 @@ import {
 
 interface Snap {
   miravizSnapshot: number;
-  source: string;
+  provenance: { source: string; connector: string; format: string };
   data: { kind: string; unit: string; samples: Array<{ stack: string[]; value: number }> };
 }
 let cwd: string;
@@ -70,7 +70,7 @@ d("Pyroscope fetch -> render (needs scripts/it.sh test profiles)", () => {
   it("the snapshot holds exactly the seeded stacks merged over every profile", () => {
     const s = snap("pyro", "cpu");
     expect(s.miravizSnapshot).toBe(1);
-    expect(s.source).toBe("pyro");
+    expect(s.provenance).toMatchObject({ source: "pyro", connector: "pyroscope", format: "pprof" });
     expect(s.data.kind).toBe("profile");
     expect(s.data.unit).toBe("cpu-ns");
     const merged: Record<string, number> = {};
@@ -140,7 +140,11 @@ d("pprof-http (Go net/http/pprof) fetch -> render (needs scripts/it.sh test prof
       const text = JSON.stringify(s);
       expect(text).not.toContain(SECRET);
       expect(text).not.toContain(endpoints()["pprof-app"] as string);
-      expect(s.source).toBe("app");
+      expect(s.provenance).toMatchObject({
+        source: "app",
+        connector: "pprof-http",
+        format: "pprof",
+      });
     }
   });
 

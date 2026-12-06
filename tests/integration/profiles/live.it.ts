@@ -126,7 +126,7 @@ d("serve --live on Pyroscope (needs scripts/it.sh test profiles)", () => {
 });
 
 d("serve --live on pprof-http (needs scripts/it.sh test profiles)", () => {
-  it("the page marks pprof-http panels timeless: 'capture again' instead of a time picker", async () => {
+  it("the page marks pprof-http panels timeless: 'Capture again' instead of a time picker", async () => {
     const r = await http(app.port, { method: "GET", path: `/?token=${app.token}` });
     expect(r.status).toBe(200);
     const m = /<script type="application\/json" id="miraviz-config">([\s\S]*?)<\/script>/.exec(
@@ -140,7 +140,7 @@ d("serve --live on pprof-http (needs scripts/it.sh test profiles)", () => {
     };
     expect(cfg.live.panels).toEqual({ heap: { timeless: true }, cpu: { timeless: true } });
     expect(cfg.live.entries["cpu"]).toMatchObject({ type: "pprof-http", timeless: true });
-    expect(r.text).toContain("capture again");
+    expect(r.text).toContain("Capture again");
     for (const bad of [SECRET, endpoints()["pprof-app"] as string])
       expect(r.text).not.toContain(bad);
   });

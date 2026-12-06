@@ -92,7 +92,8 @@ export function stacksOf(f: Flame): Record<string, number> {
   for (const [n, depth, , self] of f.nodes) {
     path.length = depth;
     path[depth] = f.names[n] as string;
-    if (self > 0) out[path.join(";")] = self;
+    // Depth 0 is the synthetic "all" root: stacks are reported without it.
+    if (depth > 0 && self > 0) out[path.slice(1).join(";")] = self;
   }
   return out;
 }

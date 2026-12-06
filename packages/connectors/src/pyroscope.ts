@@ -96,7 +96,13 @@ export const pyroscopeConnector: Connector = {
         truncation: { truncated: false, hits: [] },
       };
     }
-    return parsePprofBody(source, res.body, limits);
+    const parsed = await parsePprofBody(source, res.body, limits);
+    // Real Pyroscope 2.5.1 answers "nothing matched" with a 6-byte profile (empty sample type, no samples): the
+    // adapter reads it as unit `count`, so an empty result takes its unit from the profile type instead.
+    if (parsed.dataset.kind === "profile" && parsed.dataset.samples.length === 0) {
+      return { ...parsed, dataset: { ...parsed.dataset, unit: unitOfType(type) } };
+    }
+    return parsed;
   },
 
   probe(source: ResolvedSource, http: HttpClient, signal: AbortSignal): Promise<ProbeResult> {
