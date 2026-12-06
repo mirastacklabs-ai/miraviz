@@ -1,0 +1,52 @@
+{
+  "status": "success",
+  "data": {
+    "resultType": "matrix",
+    "result": [
+      {
+        "metric": {
+          "__name__": "req_duration_seconds_bucket",
+          "le": "0.1"
+        },
+        "values": [
+          [1700000000, "1"],
+          [1700000015, "2"],
+          [1700000030, "3"]
+        ]
+      },
+      {
+        "metric": {
+          "__name__": "req_duration_seconds_bucket",
+          "le": "0.5"
+        },
+        "values": [
+          [1700000000, "3"],
+          [1700000015, "6"],
+          [1700000030, "9"]
+        ]
+      },
+      {
+        "metric": {
+          "__name__": "req_duration_seconds_bucket",
+          "le": "1"
+        },
+        "values": [
+          [1700000000, "5"],
+          [1700000015, "10"],
+          [1700000030, "15"]
+        ]
+      },
+      {
+        "metric": {
+          "__name__": "req_duration_seconds_bucket",
+          "le": "+Inf"
+        },
+        "values": [
+          [1700000000, "6"],
+          [1700000015, "12"],
+          [1700000030, "18"]
+        ]
+      }
+    ]
+  }
+}
