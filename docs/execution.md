@@ -57,7 +57,7 @@ Status legend: ⬜ todo · 🟡 in progress · 🔍 in review · ✅ done · ⛔
 | MT5 | M2 | Metric semantic rules (counter, histogram, series, units, warnings) + fixtures | sonnet | 3 | P2, MT3 | T+44 → 47h | **Mon 14 Dec** | ⬜ | |
 | P11 | M3 | Docker compose: all backends, seeded synthetic data | sonnet | 4.5 | A3 | T+3 → 7.5h | Mon 07 Dec | ✅ | [#4](https://github.com/mirastacklabs-ai/miraviz/pull/4) |
 | P6 | M3 | Sources config + schema, env/.env.local, `sources list/test` | sonnet | 3 | A4 | T+8 → 11h | Tue 08 Dec | ⬜ | |
-| P7 | M3 | Connector framework: HTTP, auth, limits, timeouts, F_* + recorded fixtures | sonnet | 4.5 | A5 | T+8 → 12.5h | Tue 08 Dec | 🟡 | |
+| P7 | M3 | Connector framework: HTTP, auth, limits, timeouts, F_* + recorded fixtures | sonnet | 4.5 | A5 | T+8 → 12.5h | Tue 08 Dec | 🔍 | [#6](https://github.com/mirastacklabs-ai/miraviz/pull/6) |
 | P8 | M3 | Snapshot format + `fetch` + gitignore warning | sonnet | 3 | P6, P7 | T+12.5 → 15.5h | Tue 08 Dec | ⬜ | |
 | P9 | M3 | Live server: loopback, token, Host check, panel API, caps + security tests | opus | 7.5 | P8, P1 | T+15.5 → 23h | Wed 09 Dec | ⬜ | |
 | P10 | M3 | Live page: time picker, zoom-to-query, refresh, source dropdown, save snapshot | sonnet | 7.5 | P9 | T+23 → 30.5h | Thu 10 Dec | ⬜ | |
@@ -117,7 +117,7 @@ after this point. A PR may or may not exist yet.
 | Task | Branch | State at handoff | Next step for the orchestrator |
 |---|---|---|---|
 | **A4** | `task/A4-schema` (PR #5, CI green) | Done by the agent: 556 tests; generated types match A5's hand-written ones exactly; 256 KiB cap + filter-regex checks added. It added a one-line import-graph exception so core can import `schema/v1.json` (accepted; alternatively copy the schema into core at build time) | qa-reviewer → fix P0/P1 → merge. A4 unblocks P1, MT4, MT2, P2, P6, SK1. |
-| **P7** | `task/P7-connectors` | Connector framework (critical path) | CI → qa-reviewer (security focus: secret scrubbing, redirects, gzip bomb, path injection) → merge. |
+| **P7** | `task/P7-connectors` (PR #6, CI green) | Done by the agent: 85 new tests; API = `createConnectorRuntime`, `createSharedHttp().client(source)`, fixture harness in `packages/connectors/test/harness/`; register connectors in `src/registry.ts`. Its 8 interpretation choices are in the PR report, incl. (7) pprof-http needs a per-request timeout the contract lacks (PR4 must resolve) and (2) a size-refusal regex MT6/LG4 must confirm | qa-reviewer (security: scrubbing, redirects, gzip bomb, path injection) → fix P0/P1 → merge. Unblocks P8 (with P6), MT6, PR4, TR4, LG4. |
 | **A5b** | `task/A5b-core-tests` | 21 core test-hardening items; source bugs the tests expose get fixed | CI → quick check of any source fixes → merge. |
 
 **On resume:**
