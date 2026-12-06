@@ -320,7 +320,7 @@ describe("probe (sources test)", () => {
         interactions: [
           {
             request: { method: "GET", path: "/prometheus/api/v1/status/buildinfo" },
-            response: { status: 200, body: "{}" },
+            response: { status: 200, bodyJson: { status: "success", data: {} } },
           },
         ],
       },
@@ -340,6 +340,23 @@ describe("probe (sources test)", () => {
     expect(r.error?.code).toBe(code);
   });
 
+  it.each([
+    ["HTML", "<html><body>login</body></html>"],
+    ["JSON without success", '{"status":"error"}'],
+    ["empty object", "{}"],
+  ])("a 200 %s body is not ok (not a Prometheus API)", async (_n, body) => {
+    const x = h([get({ status: 200, body })]);
+    const r = await prometheusConnector.probe(x.source, x.http, sig());
+    expect(r.ok).toBe(false);
+    expect(r.error?.message).toContain("not a Prometheus-compatible API");
+  });
+
+  it("a 200 body over 64 KiB is not ok", async () => {
+    const big = JSON.stringify({ status: "success", pad: "x".repeat(70_000) });
+    const x = h([get({ status: 200, body: big })]);
+    expect((await prometheusConnector.probe(x.source, x.http, sig())).ok).toBe(false);
+  });
+
   it("scrubs secrets from probe errors", async () => {
     const secret = "probe-secret-abc";
     const x = connectorHarness({
@@ -352,8 +369,44 @@ describe("probe (sources test)", () => {
   });
 
   it("works through the runtime", async () => {
-    const x = h([get({ status: 200, body: "{}" })]);
+    const x = h([get({ status: 200, bodyJson: { status: "success", data: {} } })]);
     const rt = x.runtime({ prometheus: prometheusConnector });
     expect((await rt.probe("src", sig())).ok).toBe(true);
+  });
+});
+
+describe("range / expr validation (D-45)", () => {
+  it.each([
+    ["1999.6 ms rounds to 2", 1999.6, "2"],
+    ["1999.4 ms", 1999.4, "1.999"],
+    ["0 ms", 0, "0"],
+  ])("formatSeconds %s", (_n, ms, out) => {
+    expect(formatSeconds(ms)).toBe(out);
+  });
+
+  it.each([
+    ["step 0.4 ms", { fromMs: 1000, toMs: 5000, stepMs: 0.4 }],
+    ["negative from", { fromMs: -1, toMs: 5000, stepMs: 1000 }],
+    ["negative to", { fromMs: 0, toMs: -5, stepMs: 1000 }],
+    ["NaN from", { fromMs: NaN, toMs: 5000, stepMs: 1000 }],
+    ["Infinity to", { fromMs: 0, toMs: Infinity, stepMs: 1000 }],
+    ["Infinity step", { fromMs: 0, toMs: 5000, stepMs: Infinity }],
+    ["to <= from", { fromMs: 5000, toMs: 5000, stepMs: 1000 }],
+  ])("%s -> F_QUERY, no request", async (_n, r) => {
+    const x = h([]);
+    const e = await fails(run(x, r as ResolvedRange));
+    expect(e.code).toBe("F_QUERY");
+    x.fake.assertDone();
+  });
+
+  it.each([
+    ["empty", ""],
+    ["null", null],
+    ["number", 5],
+  ])("expr %s -> F_QUERY, no request", async (_n, expr) => {
+    const x = h([]);
+    const e = await fails(run(x, range, x.source.limits, expr as never));
+    expect(e.code).toBe("F_QUERY");
+    x.fake.assertDone();
   });
 });

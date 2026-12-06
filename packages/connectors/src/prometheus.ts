@@ -21,8 +21,9 @@ const ERROR_SNIFF_BYTES = 65536;
 
 /** Epoch ms -> seconds string with up to 3 decimals, by integer arithmetic (no float rounding), zeros trimmed. */
 export function formatSeconds(ms: number): string {
+  ms = Math.round(ms);
   const whole = Math.floor(ms / 1000);
-  const frac = String(Math.round(ms - whole * 1000))
+  const frac = String(ms - whole * 1000)
     .padStart(3, "0")
     .replace(/0+$/, "");
   return frac === "" ? String(whole) : `${whole}.${frac}`;
@@ -48,16 +49,45 @@ function errorBodyOf(source: ResolvedSource, body: Uint8Array): FetchError | und
   return undefined;
 }
 
+/** Probe body check: bounded JSON with `status:"success"`. */
+function isPrometheusSuccess(body: Uint8Array): boolean {
+  if (body.byteLength > ERROR_SNIFF_BYTES) return false;
+  try {
+    const j = JSON.parse(new TextDecoder().decode(body)) as unknown;
+    return (
+      typeof j === "object" && j !== null && (j as Record<string, unknown>)["status"] === "success"
+    );
+  } catch {
+    return false;
+  }
+}
+
 export const prometheusConnector: Connector = {
   type: "prometheus",
   timeless: false,
 
   async fetch(req: ConnectorRequest): Promise<ConnectorResult> {
     const { source, query, range, limits, http, signal } = req;
+    const expr = (query as { expr?: unknown }).expr;
+    if (typeof expr !== "string" || expr === "") {
+      throw fetchError(
+        source,
+        "F_QUERY",
+        `${source.name}: prometheus query needs a non-empty expr`,
+      );
+    }
     if (range === null) {
       throw fetchError(source, "F_QUERY", `${source.name}: prometheus queries need a time range`);
     }
-    if (!(range.stepMs > 0) || !(range.toMs > range.fromMs)) {
+    if (
+      !Number.isFinite(range.fromMs) ||
+      !Number.isFinite(range.toMs) ||
+      !Number.isFinite(range.stepMs) ||
+      range.fromMs < 0 ||
+      range.toMs < 0 ||
+      range.toMs <= range.fromMs ||
+      range.stepMs < 1
+    ) {
       throw fetchError(source, "F_QUERY", `${source.name}: invalid time range or step`);
     }
     if ((range.toMs - range.fromMs) / range.stepMs + 1 > MAX_RANGE_POINTS) {
@@ -67,7 +97,6 @@ export const prometheusConnector: Connector = {
         `${source.name}: range has more than ${MAX_RANGE_POINTS} points per series; use a larger step or a shorter range`,
       );
     }
-    const expr = (query as { expr: string }).expr;
     const body = new URLSearchParams([
       ["query", expr],
       ["start", formatSeconds(range.fromMs)],
@@ -109,7 +138,19 @@ export const prometheusConnector: Connector = {
     const started = performance.now();
     const latency = (): number => Math.round(performance.now() - started);
     try {
-      await http.request({ method: "GET", path: ["api", "v1", "status", "buildinfo"] }, signal);
+      const res = await http.request(
+        { method: "GET", path: ["api", "v1", "status", "buildinfo"] },
+        signal,
+      );
+      if (!isPrometheusSuccess(res.body)) {
+        return {
+          name: source.name,
+          type: source.type,
+          ok: false,
+          latencyMs: latency(),
+          error: { code: "F_QUERY", message: `${source.name}: not a Prometheus-compatible API` },
+        };
+      }
       return { name: source.name, type: source.type, ok: true, latencyMs: latency() };
     } catch (e) {
       const fe = isFetchError(e) ? e : wrapAdapterError(source, e);
