@@ -1,0 +1,23 @@
+{
+  "version": "1",
+  "title": "two seconds series",
+  "ask": "fixture",
+  "data": {
+    "a": {
+      "file": "data/seconds.json"
+    },
+    "b": {
+      "file": "data/seconds2.json"
+    }
+  },
+  "panels": [
+    {
+      "id": "p",
+      "title": "p",
+      "intent": "comparison",
+      "data": ["a", "b"],
+      "chart": "line",
+      "rationale": "fixture"
+    }
+  ]
+}

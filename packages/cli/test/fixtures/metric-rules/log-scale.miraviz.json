@@ -1,0 +1,20 @@
+{
+  "version": "1",
+  "title": "span of 4 orders",
+  "ask": "fixture",
+  "data": {
+    "l": {
+      "file": "data/span4.json"
+    }
+  },
+  "panels": [
+    {
+      "id": "p",
+      "title": "p",
+      "intent": "trend",
+      "data": "l",
+      "chart": "line",
+      "rationale": "fixture"
+    }
+  ]
+}
