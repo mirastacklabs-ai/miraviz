@@ -280,3 +280,68 @@ describe("determinism", () => {
     expect(JSON.stringify(frozen)).toBe(before);
   });
 });
+
+describe("review fixes (Q01-Q07)", () => {
+  const hostile = "\u001b[31m2026\n-01\u0007-01T00:00:00Z" + "x".repeat(30);
+  const snap = (from: string, to: string): SummarySource =>
+    ({
+      file: "s.json",
+      format: "miraviz-snapshot",
+      source: "loki",
+      connector: "loki",
+      query: "{}",
+      time: { from, to },
+    }) as SummarySource;
+  it("Q01: snapshot range strings are re-emitted as ISO, or sanitized (no control chars)", () => {
+    const ok = sum(log([]), snap("2026-01-01T02:00:00+02:00", "2026-01-01T01:00:00.5Z"));
+    expect(ok.log.time).toEqual({
+      start: "2026-01-01T00:00:00.000Z",
+      end: "2026-01-01T01:00:00.500Z",
+    });
+    expect((ok.source as { time: { from: string } }).time.from).toBe("2026-01-01T00:00:00.000Z");
+    const bad = sum(log([]), snap(hostile.slice(0, 64), hostile));
+    const json = canonicalJson(bad);
+    expect(json).not.toMatch(/\\u00|\\n|\u001b/);
+    expect(bad.log.time.start.length).toBeLessThanOrEqual(40);
+  });
+  it("Q03: non-finite ts are skipped; all non-finite is E_INTERNAL", () => {
+    const s = sum(log([e(NaN, "a"), e(T0, "b"), e(Infinity, "c")]));
+    expect(s.log.count).toBe(3);
+    expect(s.log.time.start).toBe("2026-01-01T00:00:00.000Z");
+    expect(() => sum(log([e(NaN, "a")]))).toThrowError("log summary: no finite timestamp");
+  });
+  it("Q05: the truncation hint survives many high-cardinality labels", () => {
+    const entries: LogEntry[] = [];
+    for (let i = 0; i < 60; i++) {
+      const l: Record<string, string> = {};
+      for (let k = 0; k < 8; k++) l[`h${k}`] = `v${i}`;
+      entries.push(e(i, "m", "info", l));
+    }
+    const s = sum(log(entries, { truncated: true, hits: [{ limit: "maxLogLines", max: 60 }] }));
+    expect(s.hints).toHaveLength(5);
+    expect(s.hints[4]).toBe("truncated at maxLogLines=60");
+  });
+  it("Choice 1: a long message is not cut before templating (quoted string stays whole)", () => {
+    const m = `${"a ".repeat(900)}"${"q".repeat(500)}" tail`;
+    const t = sum(log([e(1, m)])).log.templates[0]?.template ?? "";
+    expect(t.length).toBe(120);
+    const m2 = `"${"q".repeat(3000)}" tail 5`;
+    expect(sum(log([e(1, m2)])).log.templates[0]?.template).toBe("<*> tail <*>");
+  });
+  it("Q02: 100k unique templates summarize in < 2 s", () => {
+    const entries: LogEntry[] = [];
+    for (let i = 0; i < 100_000; i++)
+      entries.push(
+        e(
+          T0 + i,
+          `w${"abcdefghij"[i % 10]}${"k".repeat(i % 97)} id=${i}x ${"é".repeat(i % 50)}`,
+          "info",
+          { [`n${i % 5000}`]: `${i}` },
+        ),
+      );
+    const t0 = Date.now();
+    const s = sum(log(entries));
+    expect(Date.now() - t0).toBeLessThan(2000);
+    expect(bytes(s) + 1).toBeLessThanOrEqual(4096);
+  });
+});

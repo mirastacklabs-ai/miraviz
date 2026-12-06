@@ -72,6 +72,20 @@ export function humanLines(s: ShapeSummary): string[] {
     });
     l.templates.forEach((t, i) => lines.push(`log.templates[${i}]: ${t.count} ${t.template}`));
   }
+  if (s.kind === "trace") {
+    const t = s.trace;
+    lines.push(
+      `trace.traceCount: ${t.traceCount}`,
+      `trace.spanCount: ${t.spanCount}`,
+      `trace.maxDepth: ${t.maxDepth}`,
+      `trace.durationMs.min: ${t.durationMs.min}`,
+      `trace.durationMs.max: ${t.durationMs.max}`,
+      `trace.time.start: ${t.time.start}`,
+      `trace.time.end: ${t.time.end}`,
+    );
+    if (t.servicesOmitted !== undefined) lines.push(`trace.servicesOmitted: ${t.servicesOmitted}`);
+    t.services.forEach((v, i) => lines.push(`trace.services[${i}]: ${v.name} spans=${v.spans}`));
+  }
   return lines;
 }
 

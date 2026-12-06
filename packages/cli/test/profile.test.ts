@@ -317,6 +317,31 @@ describe("profile errors (failure envelope under --json, stderr lines otherwise)
     expect(hasCtl(h.out.replace(/\n/g, ""))).toBe(false);
   });
 
+  it("hostile snapshot range strings never reach the output as control chars (Q01)", async () => {
+    const evil = "\u001b[31m2026\n-01\u0007" + "x".repeat(40);
+    put("h.json", {
+      miravizSnapshot: 1,
+      miravizVersion: "0.0.0",
+      spec: { file: "s.miraviz.json", dataId: "logs" },
+      provenance: {
+        type: "source",
+        source: "loki",
+        connector: "loki",
+        query: { expr: '{a="b"}' },
+        range: { from: evil, to: evil, fromMs: 1000, toMs: 4600000, stepMs: 15000 },
+        fetchedAt: "2026-12-06T00:00:00.000Z",
+        format: "loki-streams",
+      },
+      data: { kind: "log", entries: [], truncation: { truncated: false, hits: [] } },
+    });
+    const j = await exec(["profile", "h.json", "--json"]);
+    expect(j.code).toBe(0);
+    expect(j.out).not.toMatch(/\\u00|\\n./);
+    const h = await exec(["profile", "h.json"]);
+    expect(h.code).toBe(0);
+    expect(hasCtl(h.out)).toBe(false);
+  });
+
   it("human failure goes to stderr as '<severity> <code> <file>#<pointer>: <message>'", async () => {
     const r = await exec(["profile", "nope.json"]);
     expect(r.out).toBe("");

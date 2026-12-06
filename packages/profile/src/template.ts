@@ -7,8 +7,9 @@ const IPV4 = /\b\d{1,3}(?:\.\d{1,3}){3}\b/g;
 const HEX = /\b[0-9a-f]{8,}\b/gi;
 const NUMBER = /\d+(?:\.\d+)?/g;
 
-/** Messages are cut to this many UTF-16 units before templating, so one huge line costs bounded work. */
-export const TEMPLATE_INPUT_MAX = 2000;
+/** Messages are sanitized and cut to this many UTF-16 units, then templated; the template is cut to 120 afterwards,
+ * so a cut never splits a quoted string (D-83). */
+export const TEMPLATE_INPUT_MAX = 10_000;
 export const TEMPLATE_MAX = 120;
 
 /**
