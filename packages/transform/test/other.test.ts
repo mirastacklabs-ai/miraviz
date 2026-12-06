@@ -300,3 +300,19 @@ describe("applyTransforms", () => {
     );
   });
 });
+
+describe("profile transforms are input-order independent", () => {
+  const base: Array<[string[], number]> = [
+    [["a", "b"], 3],
+    [["a", "c"], 2],
+    [["a", "b"], 4],
+    [["a"], 5],
+  ];
+  it("self_time and total_time series are identical for permuted samples", () => {
+    for (const op of ["self_time", "total_time"] as const) {
+      const a = runMetric(prof(base), [{ op }]);
+      const b = runMetric(prof([...base].reverse()), [{ op }]);
+      expect(b).toEqual(a);
+    }
+  });
+});
