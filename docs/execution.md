@@ -41,7 +41,7 @@ Status legend: ⬜ todo · 🟡 in progress · 🔍 in review · ✅ done · ⛔
 | A2 | M0 | Interface contracts: data model, full spec schema, adapter/connector/renderer/transform APIs, error registry | opus | 4.5 | A1 | T+0.5 → 5h | Mon 07 Dec | ✅ | [#2](https://github.com/mirastacklabs-ai/miraviz/pull/2) |
 | A4 | M0 | schema/v1.json + type generation + spec parse | sonnet | 3 | A2, A3 | T+5 → 8h | Mon 07 Dec | 🔍 | [#5](https://github.com/mirastacklabs-ai/miraviz/pull/5) |
 | A5 | M0 | Core packages: model types, SvgNode serializer, themes, golden-test harness, shared helpers (contracts Q26), pipeline skeleton | sonnet | 6 | A2, A3 | T+5 → 8h | **Mon 07 Dec** | ✅ | [#3](https://github.com/mirastacklabs-ai/miraviz/pull/3) |
-| A5b | M0 | Core test hardening (A5 test-review follow-up, 21 items) | sonnet | 2 | A5 | T+8 → 10h | Tue 08 Dec | 🟡 | |
+| A5b | M0 | Core test hardening (A5 test-review follow-up, 21 items) | sonnet | 2 | A5 | T+8 → 10h | Tue 08 Dec | 🔍 | [#7](https://github.com/mirastacklabs-ai/miraviz/pull/7) |
 | MT4 | M1 | render-echarts: line, area, bar, stat | sonnet | 4.5 | A4, A5 | T+8 → 12.5h | Tue 08 Dec | ⬜ | |
 | P1 | M1 | HTML shell: template, inliner, CSP, ECharts custom build, synced zoom | sonnet | 6 | A4, A5 | T+8 → 14h | Tue 08 Dec | ⬜ | |
 | MT1 | M1 | Metric adapters: Prom matrix, VM export, CSV, OTLP + type inference | sonnet | 4.5 | A5 | T+14 → 18.5h | Wed 09 Dec | ⬜ | |
@@ -111,14 +111,15 @@ Bold ETA = milestone complete. Milestone acceptance criteria are in [plan.md §1
 **Done:** A1, A2 (#2, contracts frozen), A3 (#1), A5 (#3), A6, D7, D8, P11 (#4: all 5 profiles incl. logs-compat pass;
 `it.sh endpoints`, `evalTime()`, Tempo search window 24h). Decisions D-01..D-16 in `DECISIONS.md`.
 
-**In flight at handoff.** Each agent was told to push its branch and open a PR, never to merge. No new agents were launched
-after this point. A PR may or may not exist yet.
+**Open PRs at handoff.** All agents finished and pushed; nothing is running. Each PR has green CI and awaits review + merge.
 
 | Task | Branch | State at handoff | Next step for the orchestrator |
 |---|---|---|---|
 | **A4** | `task/A4-schema` (PR #5, CI green) | Done by the agent: 556 tests; generated types match A5's hand-written ones exactly; 256 KiB cap + filter-regex checks added. It added a one-line import-graph exception so core can import `schema/v1.json` (accepted; alternatively copy the schema into core at build time) | qa-reviewer → fix P0/P1 → merge. A4 unblocks P1, MT4, MT2, P2, P6, SK1. |
 | **P7** | `task/P7-connectors` (PR #6, CI green) | Done by the agent: 85 new tests; API = `createConnectorRuntime`, `createSharedHttp().client(source)`, fixture harness in `packages/connectors/test/harness/`; register connectors in `src/registry.ts`. Its 8 interpretation choices are in the PR report, incl. (7) pprof-http needs a per-request timeout the contract lacks (PR4 must resolve) and (2) a size-refusal regex MT6/LG4 must confirm | qa-reviewer (security: scrubbing, redirects, gzip bomb, path injection) → fix P0/P1 → merge. Unblocks P8 (with P6), MT6, PR4, TR4, LG4. |
-| **A5b** | `task/A5b-core-tests` | 21 core test-hardening items; source bugs the tests expose get fixed | CI → quick check of any source fixes → merge. |
+| **A5b** | `task/A5b-core-tests` (PR #7, CI green) | Done by the agent: 437 tests; fixed 4 source bugs the tests exposed (`formatValue` carries at 59.96 s and 1024 B, `seriesNames` partial-label rule, `protoWrite` ≥ 2^64 now throws); golden update refused only on hosted CI (dev.sh sets `CI=true`). Open contract mismatch: §5.9 says `style` containing `url(` throws, code allows local `url(#id)` | Check the 4 source fixes against contracts → merge **after A4**, then rebase: A5b moved the import-graph rules to `tests/support/graph.ts`, so re-add A4's `schema/v1.json` exception there. Decide the §5.9 `style url(` mismatch (contract wins unless amended). |
+
+**Merge order:** A4 (#5) → P7 (#6) → A5b (#7, rebase after A4). All three have green CI; each still needs its review step.
 
 **On resume:**
 1. Check `gh pr list`, `git worktree list`, `docker ps` (only the `miraviz-it` project is ours) and `pgrep -fl "docker pull|it.sh"` for stray waiters.
@@ -160,5 +161,5 @@ Things a task must pick up from earlier work. Repeat the relevant lines in each 
 |---|---|
 | 2026-12-06 | Baseline: parallel agent execution, 4 lanes, target finish Wed 16 Dec 2026. |
 | 2026-12-06 | A1, D7, D8 done: all plan §14 decisions resolved (see DECISIONS.md). Orchestrator merges task PRs. |
-| 2026-12-06 | Session 1 ends: A4, P11, P7, A5b in flight; no new launches (see Session handoff). |
+| 2026-12-06 | Session 1 ends: P11 merged (#4); A4 (#5), P7 (#6), A5b (#7) open with green CI, awaiting review + merge. |
 | 2026-12-06 | Contracts review: D-11..D-15 decided; A5 +3h (shared helpers, pipeline skeleton); new task X1; A4 added as a dependency of MT2, MT4, P1, PR3, TR3. Finish date unchanged: tasks so far run well under estimate. |
