@@ -927,7 +927,7 @@ Definitions:
   missing = expected − non-null points. Rounded to 1 decimal; 0 when there is no step.
 - `selfPct`: 1 decimal. `highCardinality` threshold: cardinality > 50.
 - Build-time string caps (cut with "…"): `source.file` ≤ 200, `source.source` ≤ 48, `metric.name` ≤ 200, label and
-  service names ≤ 64, level text n/a (enum).
+  service names ≤ 64.
 - `messageTemplate`: replace UUIDs, hex runs ≥ 8, IPv4 addresses, numbers and `"…"` quoted strings with `<*>`; collapse
   whitespace; cut to 120 chars.
 - Hints, in this order, deduplicated, at most 5. Exact text: `counter: use rate`;
@@ -938,3 +938,403 @@ Definitions:
   (1) each `sample` → 1 item; (2) drop every `sample`; (3) templates cut to 60 chars; (4) labels → 10 (rest counted in
   `labelsOmitted`); (5) services → 10 (`servicesOmitted`); (6) hints → 2; (7) `source.query` → 120 chars;
   (8) templates → 5 and topSelf → 5. Nothing further is needed: these caps bound the size.
+
+### 5.5 ECharts renderer (`@miraviz/render-echarts`)
+
+```ts
+export type JsonValue = null | boolean | number | string | JsonValue[] | { [k: string]: JsonValue };
+/** Plain JSON: no functions, undefined, NaN or Infinity. Formatters are placeholder strings (below). */
+export type EChartsOptionJson = { [k: string]: JsonValue };
+
+export interface EChartsPanelInput {
+  panel: Panel;
+  inputs: Array<{ dataId: string; data: PanelDataset }>;   // after transforms + downsample, in panel.data order
+  theme: ThemeTokens;
+  target: 'html' | 'svg';
+  size: { width: number; height: number };                 // px
+}
+export declare const ECHARTS_CHARTS: readonly Chart[];      // every chart except table, waterfall, flamegraph
+export declare function buildOption(input: EChartsPanelInput): EChartsOptionJson;   // pure, deterministic
+/** Node only: hydrateOption → echarts.init(null, null, { renderer: 'svg', ssr: true, width, height }) → renderToSVGString(). */
+export declare function renderOptionSvg(option: EChartsOptionJson, size: { width: number; height: number }): string;
+/** ECharts modules (charts + components) a set of charts needs; html uses it to pick the bundle parts. */
+export declare function echartsModulesFor(charts: Chart[]): string[];   // sorted, unique, e.g. ['BarChart','GridComponent',…]
+```
+
+Option rules:
+- `animation: false` on every option (both targets).
+- Every series has `id` = `s<index>` and `name` from the series-naming rule (§3.6). `series[i].data` holds the
+  values (e.g. `[[tsMs, value], …]` for time charts). §6 moves them into `miraviz-data`.
+- Colours: theme `palette[i mod palette.length]` by series index in canonical order. When the series label is
+  `level`, use `theme.levels[normalized level]`.
+- Time-axis charts (§3.7 list): `xAxis.type = 'time'`. With `target: 'html'` also
+  `dataZoom: [{ type: 'inside', xAxisIndex: 0, filterMode: 'none' }]`, a brush toolbox for zoom, and
+  `tooltip.trigger = 'axis'`. With `target: 'svg'` there is no dataZoom, toolbox or tooltip.
+- **Formatter placeholders:** any option string exactly matching `^\$mv:(value|time|tooltip)(:[^:]*)?$`, e.g.
+  `"$mv:value:seconds"`, `"$mv:time"`, `"$mv:tooltip:bytes"`. `hydrateOption` (`core/hydrate`, browser-safe) swaps
+  them for functions built on `formatValue` / `formatTime` (§5.9). No other functions may appear.
+
+### 5.6 Validator and diagnostics (`@miraviz/core`)
+
+```ts
+export type Severity = 'error' | 'warning';
+export type DiagnosticCode = ErrorCode | WarningCode | FetchErrorCode | ServerErrorCode;   // registry in §8
+export interface Diagnostic {
+  code: DiagnosticCode;
+  severity: Severity;              // fixed per code (§8)
+  pointer: string;                 // RFC 6901 JSON pointer into `file` ("" = whole document)
+  message: string;                 // plain text ≤ 300 chars; untrusted parts cut with "…"
+  suggestion?: string;             // plain text ≤ 300 chars; did-you-mean text goes here
+  file?: string;                   // path relative to cwd of the document the pointer refers to (spec, sources config, data file)
+}
+export declare class MiravizError extends Error { readonly diagnostics: Diagnostic[] }
+
+export type EntryState =
+  | { status: 'loaded'; kind: Kind; provenance: Provenance; summary: ShapeSummary; snapshotFile?: string }
+  | { status: 'not-fetched' }                                   // source entry without a snapshot → E_NO_SNAPSHOT
+  | { status: 'failed'; diagnostics: Diagnostic[] };           // load errors (E_FILE_*, E_PARSE, E_FORMAT_UNKNOWN, E_PATH)
+
+export interface PanelInputState { dataId: string; outcome: TransformOutcome | null }   // null if the entry is not loaded
+export interface PanelState { panelIndex: number; inputs: PanelInputState[] }
+
+export interface RuleContext {
+  spec: Spec;
+  specFile: string;
+  sources: SourcesConfig | null;                // null if absent; E_SOURCES_CONFIG is raised by the loader when needed
+  entries: Readonly<Record<string, EntryState>>;
+  panels: readonly PanelState[];                // filled for the semantic phase only
+}
+export interface Rule {
+  readonly id: string;                          // kebab-case, unique
+  readonly codes: readonly DiagnosticCode[];
+  readonly phase: 'reference' | 'semantic';
+  check(ctx: RuleContext): Diagnostic[];        // pure
+}
+export declare const RULES: readonly Rule[];
+
+export declare function parseSpec(text: string, file: string): { spec?: Spec; diagnostics: Diagnostic[] };   // E_SPEC_PARSE, E_SCHEMA, E_UNKNOWN_FIELD
+export declare function runRules(ctx: RuleContext, phase: Rule['phase']): Diagnostic[];
+export declare function sortDiagnostics(d: Diagnostic[]): Diagnostic[];
+export declare function didYouMean(input: string, candidates: readonly string[], max?: number /* 3 */): string[];
+
+export interface ValidateResult {
+  valid: boolean;                  // no error-severity diagnostics
+  errorCount: number;
+  warningCount: number;
+  diagnostics: Diagnostic[];       // sorted, first 50
+  truncated: boolean;              // more than 50 existed
+}
+```
+
+Phases, in order. Each phase runs only if the earlier phases produced no errors, except that warnings never stop a phase.
+1. **parse:** JSON parse → `E_SPEC_PARSE` (pointer `""`, message has line:column).
+2. **schema:** `v1.json` → `E_UNKNOWN_FIELD` (an `additionalProperties` violation; suggestion = did-you-mean over
+   the allowed names at that location) or `E_SCHEMA` (every other keyword: type, enum, pattern, length, range,
+   required, oneOf, if/then). For enum violations the suggestion lists did-you-mean over the enum.
+3. **reference:** rules with `phase: 'reference'` (no data needed).
+4. **data:** the pipeline loads each entry (`EntryState`). This phase emits load diagnostics, `E_NO_SNAPSHOT`,
+   `W_STALE_SNAPSHOT` and `W_TRUNCATED`.
+5. **semantic:** the pipeline runs transforms per panel input, then rules with `phase: 'semantic'`. Panels whose
+   inputs are not all loaded are skipped.
+
+Sort order: errors before warnings; then by pointer, comparing segments left to right (both numeric → numeric
+order, else UTF-16 string order; a prefix sorts first); then by code.
+
+`didYouMean`: case-insensitive Damerau-Levenshtein distance ≤ `max(1, floor(len/3))`. Sorted by distance, then
+candidate. Suggestion text: `did you mean "a", "b"?`.
+
+Rules (binding trigger conditions):
+
+| Rule id | Code | Phase | Triggers when | Pointer |
+|---|---|---|---|---|
+| `duplicate-id` | `E_DUPLICATE_ID` | reference | two panels share an `id` | `/panels/<i>/id` (second occurrence) |
+| `data-ref` | `E_UNKNOWN_DATA_REF` | reference | `panel.data` item or `diff.baseline` not a key of `data` | the reference |
+| `time` | `E_TIME` | reference | D-12 rule (§3.2) violated; `from ≥ to` when both are absolute or both relative (relative compares offsets; a mixed pair is checked when `fetch`/live resolves it, also as `E_TIME`); `window.start ≥ end` | `/time` or the field |
+| `source-unknown` | `E_SOURCE_UNKNOWN` | reference | `source` not in the sources config | `/data/<id>/source` |
+| `query-shape` | `E_QUERY_SHAPE` | reference | `checkQueryShape(type, query)` returns issues | `/data/<id>/query<issue.pointer>` |
+| `path` | `E_PATH` | reference | `file` resolves outside cwd (after `realpath`) | `/data/<id>/file` |
+| `intent-chart` | `E_INTENT_CHART_MISMATCH` | reference | chart not in the intent → charts table (§3.6) | `/panels/<i>/chart` |
+| `transform-kind` | `E_TRANSFORM_KIND` | semantic | `TransformOutcome` error of that code | `/panels/<i>/transform/<j>/op` |
+| `unknown-label` | `E_UNKNOWN_LABEL` | semantic | label in `by`, `filter.label` or `encoding.color` missing from the step's `labels` (color: final step) | the label value |
+| `signal-chart` | `E_SIGNAL_CHART_MISMATCH` | semantic | final kind/type not allowed for the chart (§3.6 tables), or the inputs end with different kinds | `/panels/<i>/chart` |
+| `counter-no-rate` | `E_COUNTER_NO_RATE` | semantic | final `metricType` = `counter` | `/panels/<i>/data` |
+| `hist-raw-buckets` | `E_HIST_RAW_BUCKETS` | semantic | final `metricType` = `histogram` and chart ∉ {`histogram`, `heatmap`} | `/panels/<i>/chart` |
+| `too-many-series` | `E_TOO_MANY_SERIES` | semantic | chart ∈ {`line`, `area`, `area-stacked`, `line-dual-axis`} and series on one axis > 20 | `/panels/<i>/chart` |
+| `unit-mix` | `E_UNIT_MIX` | semantic | inputs sharing one value axis have different effective units (`encoding` unit if set, else dataset unit; absent ≠ present) | `/panels/<i>/data` |
+| `log-scale` | `W_LOG_SCALE` | semantic | final `spanOrders` > 3 and that axis' `scale` ≠ `log` | `/panels/<i>/encoding` |
+| `gaps` | `W_GAPS` | semantic | final `gapsPct` > 5 | `/panels/<i>/data` |
+| `stacked-gauge` | `W_STACKED_GAUGE` | semantic | chart ∈ {`area-stacked`, `bar-stacked`}, final type `gauge`, and the chain has none of `rate`, `increase`, `count_over_time`, `group_by_level` (rates and counts are additive) | `/panels/<i>/chart` |
+| (data phase) | `E_NO_SNAPSHOT` | data | source entry has no snapshot file | `/data/<id>` |
+| (data phase) | `W_STALE_SNAPSHOT` | data | snapshot `provenance.source` ≠ spec `source`, or canonical JSON of `provenance.query` ≠ spec `query` | `/data/<id>/query` |
+| (data phase) | `W_TRUNCATED` | data | loaded dataset `truncation.truncated` | `/data/<id>` |
+
+### 5.7 Flame and trace renderers
+
+```ts
+// ---------- @miraviz/render-flame ----------
+export interface FlameNode {
+  name: string;                    // "all" for the root
+  total: number; self: number;
+  baselineTotal?: number; baselineSelf?: number;   // diff only
+  children: FlameNode[];           // sorted by name (UTF-16 order)
+}
+export interface FlameTree {
+  root: FlameNode; unit: ProfileUnit; diff: boolean;
+  totals: { value: number; baseline?: number };
+  maxDepth: number;
+}
+export declare function buildFlameTree(d: ProfileData | ProfileDiffData): FlameTree;
+export declare function flameWidgetData(t: FlameTree): FlameWidgetData;                          // §6
+export declare function renderFlameSvg(t: FlameTree, theme: ThemeTokens, width: number): SvgNode;
+export declare const FLAME_WIDGET_JS: string;   // browser-safe script; registers window.miravizWidgets.flame
+
+// ---------- @miraviz/render-trace ----------
+export interface TraceListRow {
+  traceId: string; startMs: number; durationMs: number;
+  rootService: string; rootName: string; spanCount: number; errorCount: number;
+}
+export declare function buildWaterfall(d: TraceData): WaterfallData;                             // §6
+export declare function renderWaterfallSvg(w: WaterfallData, theme: ThemeTokens, width: number): SvgNode;
+export declare const WATERFALL_WIDGET_JS: string;   // registers window.miravizWidgets.waterfall
+export declare function traceList(d: TraceData): TraceListRow[];                                // startMs desc, then traceId
+export declare function traceListTable(rows: TraceListRow[]): TableData;                        // §6
+export declare function traceListScatterOption(rows: TraceListRow[], theme: ThemeTokens, target: 'html' | 'svg'): EChartsOptionJson;
+```
+
+Rules:
+- Flame layout: x ∝ `total / root.total` (diff: target totals). Row height `theme.size.flameRowHeight`, root at
+  the top (icicle). SVG drops nodes narrower than 0.5 px. Labels are cut to fit, with "…", estimating a character
+  at 0.6 × font size. Non-diff colour: `theme.flame` palette indexed by FNV-1a 32-bit hash of the frame name. Diff colour:
+  `theme.diverging` by `value/totals.value − baseline/totals.baseline`, clamped to ±0.1 and scaled linearly.
+- Trace: root = a span whose `parentId` is absent or not in the trace (several → earliest start, then spanId). Trace
+  duration = max `endNs` − min `startNs`. Span order: DFS pre-order, children by `startNs` then `spanId`.
+  **Critical path:** from the root, repeatedly step to the child with the latest `endNs` (ties: smallest spanId), and
+  mark each span on the way. SVG waterfall shows at most 500 span rows, then one row `+N more spans`.
+
+### 5.8 HTML (`@miraviz/html`)
+
+```ts
+export interface PageInput {
+  mode: 'snapshot' | 'live';
+  config: PageConfig;             // §6
+  data: PageData;                 // §6; live mode: { v: 1, panels: {} }
+  version: string;                // miraviz version (generator meta)
+}
+export declare function renderPage(input: PageInput): string;            // deterministic
+export declare function cspFor(mode: 'snapshot' | 'live'): string;
+export declare function echartsBundle(modules: string[]): string;        // prebuilt at build time; concatenates the needed parts
+export declare const TABLE_WIDGET_JS: string;                            // virtualized table; registers window.miravizWidgets.table
+export declare function renderTableSvg(t: TableData, theme: ThemeTokens, width: number, maxRows?: number /* 50 */): SvgNode;
+export declare function logTableData(d: LogData, maxRows: number): TableData;
+export declare const SNAPSHOT_LOG_TABLE_MAX_ROWS: 10000;                 // D-11
+```
+
+CSP (exact strings):
+- snapshot: `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'`
+- live: `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'`
+
+Page skeleton. Elements appear in this order, with no whitespace between tags and no comments:
+```
+<!DOCTYPE html><html lang="en" data-theme="{light|dark}"><head>
+<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="{csp}">
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="generator" content="miraviz {version}">
+<title>{title}</title><style>{themeCss}{baseCss}</style></head><body>
+<header class="mv-header"><h1>{title}</h1><p class="mv-ask">{ask}</p><p class="mv-meta">{sources} · {range}</p>[live controls]</header>
+<main class="mv-grid" style="--mv-columns:{n}">
+  <section class="mv-panel" id="mv-panel-{id}" data-widget="{widget}"><h2>{panel title}</h2>
+  <p class="mv-rationale" title="{rationale}">{rationale}</p><div class="mv-body"></div></section>…
+</main>
+<script>{echarts bundle}</script>
+<script type="application/json" id="miraviz-data">{PageData}</script>
+<script type="application/json" id="miraviz-config">{PageConfig}</script>
+<script>{widget scripts: table, flame, waterfall — only those used}</script>
+<script>{bootstrap: snapshot or live}</script></body></html>
+```
+- Every text is HTML-escaped (§11). JSON blocks are canonical JSON with `<`, `>`, `&`, U+2028 and U+2029 escaped as
+  `<`, `>`, `&`, ` `, ` `.
+- The bootstrap reads both JSON blocks, rebuilds each option (`joinOption`, §6), calls `hydrateOption`, and calls
+  `echarts.init` (canvas renderer) per `echarts` panel. It calls `echarts.connect('mv-time')` for every panel with
+  `timeAxis: true` (synced cursor and zoom). Widget panels are handed to `window.miravizWidgets[widget](el, data, config, theme)`.
+- The snapshot bootstrap makes no network requests. The live bootstrap calls only `/api/*` on its own origin (§10).
+
+### 5.9 `SvgNode`, themes, formatting
+
+```ts
+// ---------- @miraviz/core: svg ----------
+export type SvgTag =
+  | 'svg' | 'g' | 'defs' | 'clipPath' | 'rect' | 'line' | 'path' | 'circle' | 'polyline'
+  | 'text' | 'tspan' | 'title' | 'linearGradient' | 'stop';
+export interface SvgElement { tag: SvgTag; attrs?: Record<string, string | number>; children?: SvgNode[] }
+export interface SvgText { text: string }        // escaped by the serializer
+export interface SvgRaw { raw: string }          // trusted markup: ECharts SSR output ONLY
+export type SvgNode = SvgElement | SvgText | SvgRaw;
+
+export declare function serializeSvg(node: SvgNode): string;    // throws on a rule violation
+/** Multi-panel grid composition into one SVG (plan §10.2). */
+export declare function composeSvg(input: {
+  width: number; columns: 1 | 2 | 3 | 4; theme: ThemeTokens;
+  header: { title: string; ask: string; meta: string };
+  panels: Array<{ title: string; rationale: string; body: SvgNode; height: number }>;
+}): SvgNode;
+```
+Serializer rules:
+- Attributes are emitted sorted by name (UTF-16 order). The root `svg` gets
+  `xmlns="http://www.w3.org/2000/svg"`, emitted in that sorted order too. No XML declaration, no whitespace or newlines
+  between nodes. Empty elements self-close (`<rect …/>`).
+- Number attributes use `formatNumber(n, 2)` (§11). String attributes escape `& < > " '`. Text escapes `& < >`.
+- Attribute names must match `^[a-zA-Z][a-zA-Z0-9:-]*$`. Throw on any `on*` attribute, `href`/`xlink:href`, `style`
+  containing `url(`, or a tag outside `SvgTag`.
+- `SvgRaw` is emitted verbatim. Only the pipeline may create it, wrapping `renderOptionSvg` output in
+  `<g transform="translate(x,y)">`.
+- Composition: header band 72 px, gap `theme.space.gap`. Panel cell width = `(width − (columns+1)·gap)/columns`.
+  Rows are as tall as their tallest panel.
+
+```ts
+// ---------- @miraviz/themes ----------
+export type ThemeName = 'light' | 'dark';
+export interface ThemeTokens {
+  name: ThemeName;
+  color: {
+    background: string; surface: string; text: string; textMuted: string; border: string;
+    grid: string; axis: string; tooltipBg: string; tooltipText: string; accent: string;
+    error: string; warning: string; ok: string; criticalPath: string;
+  };
+  palette: string[];                 // categorical, exactly 10
+  sequential: string[];              // heatmap ramp, exactly 9
+  diverging: { negative: string; neutral: string; positive: string };   // flame diff (negative = improved)
+  flame: string[];                   // flame palette, exactly 8
+  levels: Record<NormalizedLevel, string>;
+  font: { sans: string; mono: string; sizeBase: number; sizeSmall: number; sizeTitle: number };   // sans "Inter, …", mono "JetBrains Mono, …"
+  space: { gap: number; panelPadding: number };
+  size: {
+    pageWidth: number;               // 1200 (SVG/PNG width)
+    panelHeight: number;             // 320 (ECharts charts)
+    statHeight: number;              // 140
+    tableRowHeight: number;          // 22
+    flameRowHeight: number;          // 18
+    waterfallRowHeight: number;      // 20
+  };
+  radius: number;
+}
+export declare const themes: Readonly<Record<ThemeName, ThemeTokens>>;   // from packages/themes/{light,dark}.json
+export declare function getTheme(name: ThemeName): ThemeTokens;
+/** `:root{--mv-<group>-<key>:<value>;…}` with groups/keys in sorted order; arrays as --mv-palette-0…9. */
+export declare function themeCss(t: ThemeTokens): string;
+```
+Colours are lowercase `#rrggbb`. Sizes are px numbers. Both themes have identical key sets.
+
+```ts
+// ---------- @miraviz/core: format (browser-safe) ----------
+export declare function formatValue(v: number | null, unit?: string): string;
+export declare function formatTime(tsMs: number, precision: 'ms' | 's' | 'min' | 'day'): string;   // UTC, §11
+```
+`formatValue`: null → `–`. `seconds`/`milliseconds`/`microseconds`/`nanoseconds` auto-scale to `ns µs ms s min h`.
+`bytes` uses IEC (`B KiB MiB GiB TiB`, ×1024). `bytes/s` and `bits/s` scale the same way with a `/s` suffix (bits
+use SI ×1000). `percent` → `x%`. `ratio` → `x×100%`. `count`, none or unknown units use SI suffixes `k M G T`, with an
+unknown unit appended after a space. Values print with 3 significant digits, trailing zeros trimmed.
+
+### 5.10 Render pipeline (`@miraviz/core`, stages injected)
+
+```ts
+export interface PipelineDeps {
+  version: string;
+  cwd: string;
+  clock: { nowMs(): number };                          // used ONLY by fetch and live; render/validate never call it
+  loadSources(): SourcesConfig | null;                  // null if the file is absent
+  connectors(config: SourcesConfig): ConnectorRuntime;  // from @miraviz/connectors (creates with loadEnv(cwd))
+  adapters: { parseFile: typeof parseFile };
+  snapshots: { path: typeof snapshotPath; read: typeof readSnapshot; write: typeof writeSnapshot };
+  transform: { apply: typeof applyTransforms; shapeOf: typeof shapeOf; downsample: typeof downsample };
+  profile: { summarize: typeof summarize };
+  echarts: { buildOption: typeof buildOption; renderSvg: typeof renderOptionSvg; modulesFor: typeof echartsModulesFor };
+  flame: { build: typeof buildFlameTree; widgetData: typeof flameWidgetData; svg: typeof renderFlameSvg };
+  trace: { waterfall: typeof buildWaterfall; waterfallSvg: typeof renderWaterfallSvg;
+           list: typeof traceList; listTable: typeof traceListTable; listScatter: typeof traceListScatterOption };
+  html: { renderPage: typeof renderPage; tableSvg: typeof renderTableSvg; logTable: typeof logTableData };
+  raster: { rasterize: typeof rasterize };
+  themes: Readonly<Record<ThemeName, ThemeTokens>>;
+}
+
+export interface FetchOptions { dataIds?: string[]; from?: string; to?: string; sourceOverrides?: Record<string, string> }
+export interface FetchEntryResult {
+  dataId: string; source: string; connector: ConnectorType; ok: boolean;
+  file?: string;                                         // snapshot written (relative path)
+  kind?: Kind; count?: number;                           // series / entries / spans / samples
+  truncation?: Truncation;
+  error?: Diagnostic;                                    // F_* or E_SOURCE_TYPE…
+}
+export interface FetchResult { entries: FetchEntryResult[]; diagnostics: Diagnostic[] }   // diagnostics incl. W_SNAPSHOTS_NOT_IGNORED
+
+export interface RenderOptions { formats: Array<'html' | 'svg' | 'png'>; theme?: ThemeName; outDir?: string }
+export interface RenderResult {
+  outputs: Array<{ format: 'html' | 'svg' | 'png'; file: string; bytes: number }>;
+  diagnostics: Diagnostic[];                             // warnings only (errors abort with MiravizError)
+}
+export interface InitResult { file: string; from?: { file: string } | { source: string } }
+
+export interface Pipeline {
+  profile(path: string): Promise<ShapeSummary>;
+  validate(specPath: string): Promise<ValidateResult>;
+  fetch(specPath: string, opts: FetchOptions): Promise<FetchResult>;
+  render(specPath: string, opts: RenderOptions): Promise<RenderResult>;
+  init(specPath: string, from?: string): Promise<InitResult>;
+  live(specPath: string): Promise<LiveSession>;
+}
+export declare function createPipeline(deps: PipelineDeps): Pipeline;
+
+export interface PanelRequest { from?: string; to?: string; source?: Record<string, string> }   // §10.2
+export interface LiveSession {
+  readonly spec: Spec;
+  readonly sources: SourcesConfig;
+  liveHtml(): string;                                    // renderPage({ mode: 'live', … })
+  panel(panelId: string, req: PanelRequest, signal: AbortSignal): Promise<PanelPayload>;   // throws FetchError / MiravizError
+  saveSnapshot(req: PanelRequest, signal: AbortSignal): Promise<{ files: string[] }>;
+}
+```
+
+Pipeline behaviour:
+- **Paths:** spec and data paths resolve under cwd (`E_PATH`). Data `file` is relative to the spec's directory.
+  `specName` = spec basename without `.miraviz.json`, or else without `.json`.
+- **render:** runs validate (all phases) first. Any error → `MiravizError` and no output. Then for each panel: load →
+  transforms → downsample → build the payload (§6). It never resolves `now`, never calls connectors and never touches
+  the network. Outputs go to `outDir ?? dirname(spec)` as `<specName>.html|.svg|.png`, overwriting.
+  Default `formats` = `['html']` (D-03).
+- Output cap: each output file ≤ 25 MiB, else `E_OUTPUT_TOO_LARGE` and nothing is written.
+- **fetch:** validates the parse, schema and reference phases first. Then fetches every selected source entry
+  (default: all) with `range` resolved once from `--from/--to` or `spec.time` (pprof-http: `null`). Each snapshot is
+  written to `snapshotPath`. Entries fail independently: a failure leaves no snapshot for that entry and keeps any old
+  one. `W_SNAPSHOTS_NOT_IGNORED` if `<cwd>/.gitignore` has no line equal to `.miraviz`, `.miraviz/`, `/.miraviz` or
+  `/.miraviz/`.
+- **Live panel:** resolves the range from the request (default `spec.time`), checks overrides (§10.2), then fetches
+  through connectors (file entries are read from the file), transforms, downsamples and builds the `PanelPayload`.
+  Semantic rules are not re-run. **saveSnapshot:** re-fetches every source entry with the request's range and
+  overrides, writes the snapshots (same paths as `fetch`), then writes `<specName>.html` next to the spec (same as
+  `render`).
+- **init:** refuses to overwrite (`E_FILE_EXISTS`). `from` names an existing file → a `FileEntry` plus one panel picked
+  from its summary: counter → `rate` + `line`; histogram → `histogram_quantile` 0.95 + `line`; gauge/unknown →
+  `line`; log → `group_by_level` + `bar`; trace → `trace-list` + `scatter`; profile → `flame` + `flamegraph`.
+  Otherwise, if it names a configured source → a `SourceEntry` whose query has the shape's required keys set to
+  `""` / `0`, which Claude must fill (the starter is intentionally invalid). Otherwise `E_FILE_NOT_FOUND`. Without
+  `from`: a skeleton with one file entry `"data.json"` and one `trend`/`line` panel. Title, ask and rationale get
+  fixed placeholder sentences; `time` = `now-1h`..`now` when the source needs it.
+
+### 5.11 Live server entry (`@miraviz/server`)
+
+```ts
+export interface LiveServerOptions {
+  session: LiveSession;
+  port?: number;                    // default 0 (random)
+  maxResponseBytes?: number;        // default 33554432 (32 MiB)
+  log?: (line: string) => void;     // default stderr; method, path, status, ms only
+}
+export interface LiveServer { url: string; port: number; close(): Promise<void> }   // url includes ?token=
+export declare function startLiveServer(opts: LiveServerOptions): Promise<LiveServer>;   // binds 127.0.0.1 only (D-06)
+```
+
+### 5.12 Raster (`@miraviz/raster`)
+
+```ts
+export declare function rasterize(svg: string, opts?: { scale?: number /* default 2 */ }): Promise<Uint8Array>;   // PNG bytes
+```
+Uses `@resvg/resvg-wasm` with bundled Inter (Regular, Bold) and JetBrains Mono (Regular). System fonts are off, so
+output is deterministic. CJK glyphs render as boxes (D-04).
