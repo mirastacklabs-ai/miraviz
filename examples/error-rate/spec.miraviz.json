@@ -1,0 +1,17 @@
+{
+  "version": "1",
+  "title": "Cart 5xx error rate",
+  "ask": "Is the cart service returning more 5xx errors over time?",
+  "data": { "errors": { "file": "data/errors.json" } },
+  "panels": [
+    {
+      "id": "errors",
+      "title": "5xx responses per second",
+      "intent": "trend",
+      "data": "errors",
+      "transform": [{ "op": "rate" }],
+      "chart": "line",
+      "rationale": "A counter only grows, so its per-second rate shows the trend."
+    }
+  ]
+}

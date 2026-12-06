@@ -1,9 +1,13 @@
 // contracts §9: `miraviz serve --live <spec> [--port <n>] [--no-open] [--json]`. `serve <file.html>` is task X1.
 import { spawn } from "node:child_process";
+import { lstat, realpath } from "node:fs/promises";
+import { win32 } from "node:path";
+import { isAbsolute, relative, resolve, sep } from "node:path";
+import { pathToFileURL } from "node:url";
 import { MiravizError, canonicalJson, createPipeline, sanitizeText } from "@miraviz/core";
 import { startLiveServer } from "@miraviz/server";
 import { createDeps } from "./pipeline-deps.js";
-import { fail, failFrom, type Deps, type Io } from "./sources-cmd.js";
+import { failFrom, type Deps, type Io } from "./sources-cmd.js";
 
 export const SERVE_USAGE =
   "serve <file.html> | serve --live <spec> [--port <n>] [--no-open] [--json]";
@@ -54,21 +58,81 @@ function parseArgs(args: string[]): Parsed {
   return { live, target, open, ...(port !== undefined ? { port } : {}) };
 }
 
+type SpawnFn = (
+  cmd: string,
+  args: string[],
+  opts: { stdio: "ignore"; detached: true; shell: false },
+) => { on(ev: "error", cb: () => void): unknown; unref(): void };
+
+/** The OS opener as an argv array (never a shell string). `target` is an absolute path or a URL. */
+export function openerArgv(platform: string, target: string): [string, string[]] {
+  return platform === "darwin"
+    ? ["/usr/bin/open", [target]]
+    : platform === "win32"
+      ? [
+          // Absolute, so a `rundll32.exe` planted in the working directory is never run (D-103).
+          win32.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "rundll32.exe"),
+          ["url.dll,FileProtocolHandler", target],
+        ]
+      : ["xdg-open", [target]];
+}
+
 /** Opens the URL in the default browser: an argv array and no shell (contracts §9 `serve`). Failures are ignored. */
-export function openBrowser(url: string): void {
-  const [cmd, args] =
-    process.platform === "darwin"
-      ? ["open", [url]]
-      : process.platform === "win32"
-        ? ["rundll32", ["url.dll,FileProtocolHandler", url]]
-        : ["xdg-open", [url]];
+export function openBrowser(
+  url: string,
+  platform: string = process.platform,
+  spawnFn: SpawnFn = spawn as SpawnFn,
+): void {
+  const [cmd, args] = openerArgv(platform, url);
   try {
-    const child = spawn(cmd, args, { stdio: "ignore", detached: true, shell: false });
+    const child = spawnFn(cmd, args, { stdio: "ignore", detached: true, shell: false });
     child.on("error", () => undefined);
     child.unref();
   } catch {
     // no browser: the URL is printed anyway
   }
+}
+
+const inside = (root: string, p: string): boolean => {
+  const r = relative(root, p);
+  return r === "" || (r !== ".." && !r.startsWith(`..${sep}`) && !isAbsolute(r));
+};
+
+/** `serve <file.html>`: validates the path (under cwd, a regular .html file) and opens it. No server, no network. */
+async function serveFile(target: string, json: boolean, io: Io, deps: Deps): Promise<number> {
+  const cwd = deps.cwd ?? process.cwd();
+  const shown = sanitizeText(target, 200);
+  if (target.includes("\0")) throw new MiravizError("E_PATH", "path contains a NUL byte");
+  const outside = new MiravizError("E_PATH", `path "${shown}" is outside the working directory`, {
+    suggestion: `move the file under ${cwd}`,
+  });
+  const notFound = new MiravizError("E_FILE_NOT_FOUND", `file "${shown}" not found`, {
+    file: shown,
+  });
+  const abs = resolve(cwd, target);
+  const root = await realpath(cwd).catch(() => resolve(cwd));
+  if (!inside(resolve(cwd), abs) && !inside(root, abs)) throw outside;
+  let real: string;
+  try {
+    real = await realpath(abs);
+  } catch (e) {
+    throw (e as { code?: unknown }).code === "ELOOP" ? outside : notFound;
+  }
+  if (!inside(root, real)) throw outside;
+  const st = await lstat(real).catch(() => null);
+  if (st === null || !st.isFile()) throw notFound;
+  if (!/\.html$/i.test(real)) {
+    throw new MiravizError("E_USAGE", `serve opens .html files, not "${shown}"`, {
+      suggestion: "render the spec first, or use serve --live <spec>",
+    });
+  }
+  const platform = deps.platform ?? process.platform;
+  const opener = platform === "win32" ? pathToFileURL(real).href : real;
+  (deps.openUrl ?? ((u) => openBrowser(u, platform)))(opener);
+  const file = relative(root, real).split(sep).join("/");
+  if (json) io.out(`${canonicalJson({ ok: true, file })}\n`);
+  else io.out(`opened ${sanitizeText(file, 300)}\n`);
+  return 0;
 }
 
 /** Resolves on the first SIGINT or SIGTERM. */
@@ -97,16 +161,7 @@ export async function serveCommand(
       return 0;
     }
     const parsed = parseArgs(args);
-    if (!parsed.live) {
-      return fail(io, json, [
-        {
-          code: "E_INTERNAL",
-          severity: "error",
-          pointer: "",
-          message: "miraviz serve <file.html>: not implemented yet",
-        },
-      ]);
-    }
+    if (!parsed.live) return await serveFile(parsed.target, json, io, deps);
     const cwd = deps.cwd ?? process.cwd();
     const session = await createPipeline(createDeps(cwd, deps)).live(parsed.target);
     // Listen for signals before printing the URL, so a signal right after startup is not missed.
