@@ -8,6 +8,7 @@ export * from "./format.js";
 export * from "./determinism.js";
 export * from "./time.js";
 export * from "./payload.js";
+export * from "./serialize.js";
 export * from "./hydrate.js";
 export * from "./svg/index.js";
 export * from "./pipeline/index.js";
