@@ -4,5 +4,8 @@
   "private": true,
   "type": "module",
   "license": "Apache-2.0",
-  "main": "./src/index.ts"
+  "main": "./src/index.ts",
+  "dependencies": {
+    "@miraviz/core": "workspace:*"
+  }
 }
