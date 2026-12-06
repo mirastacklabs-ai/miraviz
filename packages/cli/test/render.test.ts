@@ -64,7 +64,7 @@ function setup(
       version: "1",
       title: opts.title ?? "T",
       ask: "A",
-      data: { m: { file: "m.json" } },
+      data: { m: { file: "m.json", metricType: "gauge" } },
       ...(opts.columns !== undefined ? { layout: { columns: opts.columns } } : {}),
       panels,
     }),
