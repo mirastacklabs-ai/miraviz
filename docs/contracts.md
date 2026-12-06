@@ -1135,15 +1135,16 @@ export interface Diagnostic {
   code: DiagnosticCode;
   severity: Severity;              // fixed per code (§8)
   pointer: string;                 // RFC 6901 JSON pointer into `file` ("" = whole document)
-  message: string;                 // plain text ≤ 300 chars; untrusted parts cut with "…"
-  suggestion?: string;             // plain text ≤ 300 chars; did-you-mean text goes here
+  message: string;                 // plain text ≤ 300 chars; every untrusted part passed through sanitizeText (§11)
+  suggestion?: string;             // plain text ≤ 300 chars, same rule; did-you-mean text goes here
   file?: string;                   // path relative to cwd of the document the pointer refers to (spec, sources config, data file)
 }
 export declare class MiravizError extends Error { readonly diagnostics: Diagnostic[] }
+export declare function isMiravizError(e: unknown): e is MiravizError;
 
 export type EntryState =
   | { status: 'loaded'; kind: Kind; provenance: Provenance; summary: ShapeSummary; snapshotFile?: string }
-  | { status: 'not-fetched' }                                   // source entry without a snapshot → E_NO_SNAPSHOT
+  | { status: 'not-fetched' }                                   // no snapshot, or one whose spec.file/dataId ≠ this spec/entry → E_NO_SNAPSHOT
   | { status: 'failed'; diagnostics: Diagnostic[] };           // load errors (E_FILE_*, E_PARSE, E_FORMAT_UNKNOWN, E_PATH)
 
 export interface PanelInputState { dataId: string; outcome: TransformOutcome | null }   // null if the entry is not loaded
@@ -1202,21 +1203,21 @@ Rules (binding trigger conditions):
 | `duplicate-id` | `E_DUPLICATE_ID` | reference | two panels share an `id` | `/panels/<i>/id` (second occurrence) |
 | `data-ref` | `E_UNKNOWN_DATA_REF` | reference | `panel.data` item or `diff.baseline` not a key of `data` | the reference |
 | `time` | `E_TIME` | reference | D-12 rule (§3.2) violated; `from ≥ to` when both are absolute or both relative (relative compares offsets; a mixed pair is checked when `fetch`/live resolves it, also as `E_TIME`); `window.start ≥ end` | `/time` or the field |
-| `source-unknown` | `E_SOURCE_UNKNOWN` | reference | `source` not in the sources config | `/data/<id>/source` |
-| `query-shape` | `E_QUERY_SHAPE` | reference | `checkQueryShape(type, query)` returns issues | `/data/<id>/query<issue.pointer>` |
+| `source-unknown` | `E_SOURCE_UNKNOWN` | reference | `source` not in the sources config (skipped when the config is absent, §4) | `/data/<id>/source` |
+| `query-shape` | `E_QUERY_SHAPE` | reference | `checkQueryShape(type, query)` returns issues; `type` from the config, else from the snapshot `provenance.connector` (that lookup runs in the data phase); skipped if neither exists | `/data/<id>/query<issue.pointer>` |
 | `path` | `E_PATH` | reference | `file` resolves outside cwd (after `realpath`) | `/data/<id>/file` |
 | `intent-chart` | `E_INTENT_CHART_MISMATCH` | reference | chart not in the intent → charts table (§3.6) | `/panels/<i>/chart` |
 | `transform-kind` | `E_TRANSFORM_KIND` | semantic | `TransformOutcome` error of that code | `/panels/<i>/transform/<j>/op` |
 | `unknown-label` | `E_UNKNOWN_LABEL` | semantic | label in `by`, `filter.label` or `encoding.color` missing from the step's `labels` (color: final step) | the label value |
-| `signal-chart` | `E_SIGNAL_CHART_MISMATCH` | semantic | final kind/type not allowed for the chart (§3.6 tables), or the inputs end with different kinds | `/panels/<i>/chart` |
+| `signal-chart` | `E_SIGNAL_CHART_MISMATCH` | semantic | (final kind, intent, chart) not allowed by the §3.6 intent→kind table and its extra conditions, or the inputs end with different kinds | `/panels/<i>/chart` |
 | `counter-no-rate` | `E_COUNTER_NO_RATE` | semantic | final `metricType` = `counter` | `/panels/<i>/data` |
 | `hist-raw-buckets` | `E_HIST_RAW_BUCKETS` | semantic | final `metricType` = `histogram` and chart ∉ {`histogram`, `heatmap`} | `/panels/<i>/chart` |
 | `too-many-series` | `E_TOO_MANY_SERIES` | semantic | chart ∈ {`line`, `area`, `area-stacked`, `line-dual-axis`} and series on one axis > 20 | `/panels/<i>/chart` |
 | `unit-mix` | `E_UNIT_MIX` | semantic | inputs sharing one value axis have different effective units (`encoding` unit if set, else dataset unit; absent ≠ present) | `/panels/<i>/data` |
-| `log-scale` | `W_LOG_SCALE` | semantic | final `spanOrders` > 3 and that axis' `scale` ≠ `log` | `/panels/<i>/encoding` |
+| `log-scale` | `W_LOG_SCALE` | semantic | chart has a numeric value axis (`line`, `area`, `area-stacked`, `bar`, `bar-stacked`, `bar-horizontal`, `bar-grouped`, `line-dual-axis`, `scatter`, `boxplot`), final `spanOrders` > 3, and that axis' `scale` ≠ `log` | `/panels/<i>/encoding` |
 | `gaps` | `W_GAPS` | semantic | final `gapsPct` > 5 | `/panels/<i>/data` |
 | `stacked-gauge` | `W_STACKED_GAUGE` | semantic | chart ∈ {`area-stacked`, `bar-stacked`}, final type `gauge`, and the chain has none of `rate`, `increase`, `count_over_time`, `group_by_level` (rates and counts are additive) | `/panels/<i>/chart` |
-| (data phase) | `E_NO_SNAPSHOT` | data | source entry has no snapshot file | `/data/<id>` |
+| (data phase) | `E_NO_SNAPSHOT` | data | source entry has no snapshot file, or the snapshot's `spec.file`/`dataId` do not match | `/data/<id>` |
 | (data phase) | `W_STALE_SNAPSHOT` | data | snapshot `provenance.source` ≠ spec `source`, or canonical JSON of `provenance.query` ≠ spec `query` | `/data/<id>/query` |
 | (data phase) | `W_TRUNCATED` | data | loaded dataset `truncation.truncated` | `/data/<id>` |
 
@@ -1274,11 +1275,15 @@ export interface PageInput {
 }
 export declare function renderPage(input: PageInput): string;            // deterministic
 export declare function cspFor(mode: 'snapshot' | 'live'): string;
-export declare function echartsBundle(modules: string[]): string;        // prebuilt at build time; concatenates the needed parts
 export declare const TABLE_WIDGET_JS: string;                            // virtualized table; registers window.miravizWidgets.table
 export declare function renderTableSvg(t: TableData, theme: ThemeTokens, width: number, maxRows?: number /* 50 */): SvgNode;
-export declare function logTableData(d: LogData, maxRows: number): TableData;
-export declare const SNAPSHOT_LOG_TABLE_MAX_ROWS: 10000;                 // D-11
+/** Snapshot: { maxRows: SNAPSHOT_LOG_TABLE_MAX_ROWS, messageMax: SNAPSHOT_LOG_MESSAGE_MAX }.
+ *  Live: { maxBytes: LIVE_LOG_TABLE_MAX_BYTES, messageMax: 2000 }. Rows are added newest first until a cap is reached. */
+export declare function logTableData(d: LogData, caps: { maxRows?: number; maxBytes?: number; messageMax: number }): TableData;
+// constants (declared in core, §1.3):
+//   SNAPSHOT_LOG_TABLE_MAX_ROWS = 10000      (D-11)
+//   SNAPSHOT_LOG_MESSAGE_MAX    = 500        (chars per message in snapshot tables)
+//   LIVE_LOG_TABLE_MAX_BYTES    = 16777216   (16 MiB of canonical TableData JSON per live response)
 ```
 
 CSP (exact strings):
@@ -1296,18 +1301,43 @@ Page skeleton. Elements appear in this order, with no whitespace between tags an
   <section class="mv-panel" id="mv-panel-{id}" data-widget="{widget}"><h2>{panel title}</h2>
   <p class="mv-rationale" title="{rationale}">{rationale}</p><div class="mv-body"></div></section>…
 </main>
-<script>{echarts bundle}</script>
+<script>{ECHARTS_BUNDLE_JS — only if at least one panel has widget 'echarts' (D-14)}</script>
 <script type="application/json" id="miraviz-data">{PageData}</script>
 <script type="application/json" id="miraviz-config">{PageConfig}</script>
 <script>{widget scripts: table, flame, waterfall — only those used}</script>
 <script>{bootstrap: snapshot or live}</script></body></html>
 ```
-- Every text is HTML-escaped (§11). JSON blocks are canonical JSON with `<`, `>`, `&`, U+2028 and U+2029 escaped as
-  `<`, `>`, `&`, ` `, ` `.
+- Every text is HTML-escaped (§11). The JSON blocks are canonical JSON in which five characters are replaced by their
+  JSON unicode escapes, each written as a backslash followed by `u` and four hex digits: less-than → `u003c`,
+  greater-than → `u003e`, ampersand → `u0026`, LINE SEPARATOR (U+2028) → `u2028`, PARAGRAPH SEPARATOR (U+2029) →
+  `u2029`.
+- **Build-time check:** every inlined script (`ECHARTS_BUNDLE_JS`, widget scripts, bootstraps) must not contain
+  `</script` or `<!--` (case-insensitive). The html package's build fails otherwise.
 - The bootstrap reads both JSON blocks, rebuilds each option (`joinOption`, §6), calls `hydrateOption`, and calls
   `echarts.init` (canvas renderer) per `echarts` panel. It calls `echarts.connect('mv-time')` for every panel with
-  `timeAxis: true` (synced cursor and zoom). Widget panels are handed to `window.miravizWidgets[widget](el, data, config, theme)`.
+  `timeAxis: true` (synced cursor and zoom). Widget panels are handed to
+  `window.miravizWidgets[widget](el, data, config, tokens)`, where `tokens` = `PageConfig.tokens` (§6).
 - The snapshot bootstrap makes no network requests. The live bootstrap calls only `/api/*` on its own origin (§10).
+- **DOM safety (XSS):** widgets, bootstraps and the live page insert data only through `textContent`,
+  `createElement`/`setAttribute` (attribute names fixed in code, never `on*`, `href` or `src`), or ECharts options.
+  They never use `innerHTML`, `outerHTML`, `insertAdjacentHTML` or `document.write` with any data-derived string. The
+  one exception is the ECharts tooltip formatter, which escapes per §5.5. This covers log messages, frame names, span
+  attributes, labels, and backend error text (`F_QUERY` messages shown in live error states).
+- **Hostile-label fixture:** the golden suite has one fixture per chart and per widget whose labels, series names,
+  messages, frames, attributes and error text contain `<img src=x onerror=alert(1)>`, `</script>`, `&amp;`, U+2028
+  and `"'`. It covers HTML, SVG (including `SvgRaw` from ECharts SSR) and the live error display. The tests assert
+  that no element or attribute is injected and that the text appears literally.
+
+**Required page and widget behaviours** (plan §10.1, §10.4). Each lists the data it needs.
+
+| Where | Behaviour | Needs |
+|---|---|---|
+| echarts panels | hover tooltip; legend toggle (ECharts legend); time-axis zoom/brush; synced cursor + zoom across `timeAxis` panels | option, `timeAxis` |
+| flame widget | click a frame to zoom (it becomes the full width); click the root to reset; search box highlights matching frames (case-insensitive substring) and shows their total share | `FlameWidgetData` |
+| waterfall widget | expand/collapse a span's subtree; click a span to show its attrs; critical-path spans highlighted with `color.criticalPath` | `WaterfallData` |
+| table widget | virtualized scrolling (rows at `tableRowHeight`); a filter box: case-insensitive substring over all text columns; a level column renders in `levels` colours; notices shown above the table | `TableData`, `PanelData.notices` |
+| every panel | rationale as subtitle (with a `title` tooltip); notices (truncation, "1 of N") | `PanelConfig`, `PanelData` |
+| live page | time picker (presets plus absolute from/to); after a zoom brush on a time panel, a "query this range" button that sends the brushed range as ISO; refresh; auto-refresh selector (off, 10/30/60/300 s); per-data-entry source dropdown; per-panel loading, error (code + message, as text) and truncated states; "capture again" instead of the time picker on timeless panels; "Save snapshot" button | `LiveConfig`, §10 |
 
 ### 5.9 `SvgNode`, themes, formatting
 
@@ -1318,7 +1348,7 @@ export type SvgTag =
   | 'text' | 'tspan' | 'title' | 'linearGradient' | 'stop';
 export interface SvgElement { tag: SvgTag; attrs?: Record<string, string | number>; children?: SvgNode[] }
 export interface SvgText { text: string }        // escaped by the serializer
-export interface SvgRaw { raw: string }          // trusted markup: ECharts SSR output ONLY
+export interface SvgRaw { raw: string }          // ECharts SSR output ONLY (ids rewritten, §5.5); covered by the hostile-label fixture (§5.8)
 export type SvgNode = SvgElement | SvgText | SvgRaw;
 
 export declare function serializeSvg(node: SvgNode): string;    // throws on a rule violation
@@ -1344,6 +1374,7 @@ Serializer rules:
 ```ts
 // ---------- @miraviz/themes ----------
 export type ThemeName = 'light' | 'dark';
+export type NormalizedLevel = 'trace' | 'debug' | 'info' | 'warn' | 'error' | 'fatal' | 'unknown';   // re-exported by core
 export interface ThemeTokens {
   name: ThemeName;
   color: {
@@ -1388,22 +1419,23 @@ unknown unit appended after a space. Values print with 3 significant digits, tra
 ### 5.10 Render pipeline (`@miraviz/core`, stages injected)
 
 ```ts
+/** Typed only with core function-type aliases (§1.3); core imports no stage package. */
 export interface PipelineDeps {
   version: string;
   cwd: string;
   clock: { nowMs(): number };                          // used ONLY by fetch and live; render/validate never call it
   loadSources(): SourcesConfig | null;                  // null if the file is absent
-  connectors(config: SourcesConfig): ConnectorRuntime;  // from @miraviz/connectors (creates with loadEnv(cwd))
-  adapters: { parseFile: typeof parseFile };
-  snapshots: { path: typeof snapshotPath; read: typeof readSnapshot; write: typeof writeSnapshot };
-  transform: { apply: typeof applyTransforms; shapeOf: typeof shapeOf; downsample: typeof downsample };
-  profile: { summarize: typeof summarize };
-  echarts: { buildOption: typeof buildOption; renderSvg: typeof renderOptionSvg; modulesFor: typeof echartsModulesFor };
-  flame: { build: typeof buildFlameTree; widgetData: typeof flameWidgetData; svg: typeof renderFlameSvg };
-  trace: { waterfall: typeof buildWaterfall; waterfallSvg: typeof renderWaterfallSvg;
-           list: typeof traceList; listTable: typeof traceListTable; listScatter: typeof traceListScatterOption };
-  html: { renderPage: typeof renderPage; tableSvg: typeof renderTableSvg; logTable: typeof logTableData };
-  raster: { rasterize: typeof rasterize };
+  connectors(config: SourcesConfig): ConnectorRuntime;  // cli passes createConnectorRuntime with loadEnv(cwd)
+  adapters: { parseFile: ParseFileFn };
+  snapshots: { path: SnapshotPathFn; read: ReadSnapshotFn; write: WriteSnapshotFn };
+  transform: { apply: ApplyTransformsFn; shapeOf: ShapeOfFn; downsample: DownsampleFn };
+  profile: { summarize: SummarizeFn };
+  echarts: { buildOption: BuildOptionFn; renderSvg: RenderOptionSvgFn };
+  flame: { build: BuildFlameTreeFn; widgetData: FlameWidgetDataFn; svg: RenderFlameSvgFn };
+  trace: { waterfall: BuildWaterfallFn; waterfallSvg: RenderWaterfallSvgFn;
+           list: TraceListFn; listTable: TraceListTableFn; listScatter: TraceListScatterOptionFn };
+  html: { renderPage: RenderPageFn; tableSvg: RenderTableSvgFn; logTable: LogTableDataFn };
+  raster: { rasterize: RasterizeFn };
   themes: Readonly<Record<ThemeName, ThemeTokens>>;
 }
 
@@ -1429,10 +1461,10 @@ export interface Pipeline {
   validate(specPath: string): Promise<ValidateResult>;
   fetch(specPath: string, opts: FetchOptions): Promise<FetchResult>;
   render(specPath: string, opts: RenderOptions): Promise<RenderResult>;
-  init(specPath: string, from?: string): Promise<InitResult>;
+  init(specPath: string, from?: string): Promise<InitResult>;           // owned by task X1
   live(specPath: string): Promise<LiveSession>;
 }
-export declare function createPipeline(deps: PipelineDeps): Pipeline;
+export declare function createPipeline(deps: PipelineDeps): Pipeline;   // skeleton by A5 (§1.4)
 
 export interface PanelRequest { from?: string; to?: string; source?: Record<string, string> }   // §10.2
 export interface LiveSession {
@@ -1446,23 +1478,28 @@ export interface LiveSession {
 
 Pipeline behaviour:
 - **Paths:** spec and data paths resolve under cwd (`E_PATH`). Data `file` is relative to the spec's directory.
-  `specName` = spec basename without `.miraviz.json`, or else without `.json`.
+  `specName` = spec basename without `.miraviz.json`, or else without `.json`. **Write targets** (the snapshot
+  directory, a temp file, an output file without `--out`) are checked after `realpath` of their nearest existing
+  ancestor. One that resolves outside cwd (e.g. a `.miraviz` symlink) → `E_PATH`, and nothing is written.
 - **render:** runs validate (all phases) first. Any error → `MiravizError` and no output. Then for each panel: load →
   transforms → downsample → build the payload (§6). It never resolves `now`, never calls connectors and never touches
   the network. Outputs go to `outDir ?? dirname(spec)` as `<specName>.html|.svg|.png`, overwriting.
   Default `formats` = `['html']` (D-03).
 - Output cap: each output file ≤ 25 MiB, else `E_OUTPUT_TOO_LARGE` and nothing is written.
 - **fetch:** validates the parse, schema and reference phases first. Then fetches every selected source entry
-  (default: all) with `range` resolved once from `--from/--to` or `spec.time` (pprof-http: `null`). Each snapshot is
-  written to `snapshotPath`. Entries fail independently: a failure leaves no snapshot for that entry and keeps any old
-  one. `W_SNAPSHOTS_NOT_IGNORED` if `<cwd>/.gitignore` has no line equal to `.miraviz`, `.miraviz/`, `/.miraviz` or
+  (default: all) with `range` resolved once from `--from/--to` or `spec.time` (pprof-http: `null`). `--data <id>`
+  naming a file entry → `E_USAGE`. Each snapshot is written to `snapshotPath` (temp file + rename). Entries fail
+  independently: a failure leaves no new snapshot for that entry and keeps any old one. `W_SNAPSHOTS_NOT_IGNORED` if `<cwd>/.gitignore` has no line equal to `.miraviz`, `.miraviz/`, `/.miraviz` or
   `/.miraviz/`.
 - **Live panel:** resolves the range from the request (default `spec.time`), checks overrides (§10.2), then fetches
   through connectors (file entries are read from the file), transforms, downsamples and builds the `PanelPayload`.
-  Semantic rules are not re-run. **saveSnapshot:** re-fetches every source entry with the request's range and
-  overrides, writes the snapshots (same paths as `fetch`), then writes `<specName>.html` next to the spec (same as
-  `render`).
-- **init:** refuses to overwrite (`E_FILE_EXISTS`). `from` names an existing file → a `FileEntry` plus one panel picked
+  Semantic rules are not re-run. Each panel's `TransformContext.range` is the resolved request range.
+- **saveSnapshot** (all or nothing): (1) re-fetch every source entry with the request's range and overrides, into
+  memory; (2) validate and render the static HTML in memory from those datasets; (3) only if every step succeeded,
+  write each snapshot and `<specName>.html` to temp files in their target directories, then rename all of them. Any
+  failure writes nothing and returns the error. This deliberately overwrites the snapshots from `fetch` and the
+  HTML from `render` (same paths); the page says so on the button's tooltip.
+- **init** (task X1): refuses to overwrite (`E_FILE_EXISTS`). `from` names an existing file → a `FileEntry` plus one panel picked
   from its summary: counter → `rate` + `line`; histogram → `histogram_quantile` 0.95 + `line`; gauge/unknown →
   `line`; log → `group_by_level` + `bar`; trace → `trace-list` + `scatter`; profile → `flame` + `flamegraph`.
   Otherwise, if it names a configured source → a `SourceEntry` whose query has the shape's required keys set to
@@ -1477,7 +1514,7 @@ export interface LiveServerOptions {
   session: LiveSession;
   port?: number;                    // default 0 (random)
   maxResponseBytes?: number;        // default 33554432 (32 MiB)
-  log?: (line: string) => void;     // default stderr; method, path, status, ms only
+  log?: (line: string) => void;     // default stderr; method, path, status, ms only; cli passes a no-op under --json
 }
 export interface LiveServer { url: string; port: number; close(): Promise<void> }   // url includes ?token=
 export declare function startLiveServer(opts: LiveServerOptions): Promise<LiveServer>;   // binds 127.0.0.1 only (D-06)
