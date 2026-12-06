@@ -110,6 +110,37 @@ was written for gives `E_SOURCE_TYPE`.
 }
 ```
 
+A log file works the same way: `group_by_level` turns the lines into a stacked volume chart, and a `log-table` panel
+shows the lines.
+
+```json
+{
+  "version": "1",
+  "title": "Log volume",
+  "ask": "how many log lines per level over time?",
+  "data": { "app": { "file": "app-logs.ndjson" } },
+  "panels": [
+    {
+      "id": "volume",
+      "title": "Log volume by level",
+      "intent": "log-volume",
+      "data": "app",
+      "transform": [{ "op": "group_by_level", "step": "1m" }],
+      "chart": "bar",
+      "rationale": "Count lines per minute, stacked by level."
+    },
+    {
+      "id": "lines",
+      "title": "Log lines",
+      "intent": "log-table",
+      "data": "app",
+      "chart": "table",
+      "rationale": "The newest lines for context."
+    }
+  ]
+}
+```
+
 ## Panels
 
 | Field       | Type        | Required | Notes                                                                                                                                                                                                                 |

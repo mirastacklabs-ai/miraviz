@@ -1,0 +1,4 @@
+{"time":"2026-01-01T00:00:00Z","level":"info","msg":"request ok","app":"web"}
+{"time":"2026-01-01T00:01:00Z","level":"error","msg":"timeout calling db","app":"web"}
+{"time":"2026-01-01T00:02:00Z","level":"warn","msg":"slow request 1200ms","app":"api"}
+{"time":"2026-01-01T00:03:00Z","level":"error","msg":"timeout calling db","app":"api"}
