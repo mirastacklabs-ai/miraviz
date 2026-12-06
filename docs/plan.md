@@ -310,7 +310,7 @@ Target size: ≤ 3 MB typical. Strict CSP meta tag (`default-src 'none'; script-
 ### 10.2 Static SVG / PNG
 - Metric/log charts: ECharts SSR (`renderer: 'svg', ssr: true` → `renderToSVGString()`), no DOM.
 - Flame/waterfall: own renderer emitting an `SvgNode` tree; one serializer handles escaping and number formatting.
-- PNG: `@resvg/resvg-wasm` (not native, so the bundle stays portable), bundled fonts.
+- PNG: `@resvg/resvg-wasm` (not native, so the bundle stays portable), bundled fonts: Inter + JetBrains Mono (OFL).
 - Multi-panel: grid composition into one SVG.
 
 ### 10.3 Determinism
@@ -382,16 +382,16 @@ Task breakdown, parallel schedule, ETAs and live status: [execution.md](executio
 | M8 | Docs site, npm publish with provenance, marketplace release | **Fresh machine install → first chart from a file in < 2 min, first live chart in < 5 min incl. source setup** |
 | Later | ClickHouse (SigNoz / Uptrace / OTel exporter schemas), mTLS / cloud IAM auth, commercial SaaS backends | — |
 
-## 14. Open decisions (confirm before M1 unless noted)
+## 14. Decisions (all resolved 2026-12-06; details in [DECISIONS.md](../DECISIONS.md))
 
 1. ~~Files only, or live fetch?~~ **Resolved:** live via connectors behind `fetch` and `serve --live`; the browser never calls backends.
-2. Own spec (assumed), or Perses dashboard spec compatibility / export?
-3. Default output: HTML only, or HTML + SVG?
-4. ECharts licence check of any bundled extensions; fonts (OFL) for PNG.
-5. (Before M3) Auth beyond v1 set: mTLS, AWS SigV4 (Amazon Managed Prometheus / OpenSearch Service), GCP/Azure identity?
-6. (Before M3) Live server loopback-only (assumed), or `--host` for team sharing? Sharing needs real auth, currently a non-goal.
-7. (Before M5) Confirm VictoriaTraces' Jaeger query API covers both search and trace-by-id; otherwise add a dedicated connector.
-8. (Before M6) Supported ES / OpenSearch versions (assumed ES 7.17+ / 8.x, OpenSearch 2.x).
+2. ~~Own spec, or Perses compatibility / export?~~ **Resolved:** own spec only.
+3. ~~Default output?~~ **Resolved:** HTML only; SVG/PNG via `--svg` / `--png`.
+4. ~~Licences and fonts?~~ **Resolved:** ECharts core only (Apache-2.0), no extensions; PNG fonts Inter + JetBrains Mono (OFL), no CJK.
+5. ~~Auth beyond v1 set?~~ **Resolved:** v1 set only; mTLS and cloud IAM stay in Later.
+6. ~~Loopback-only or `--host`?~~ **Resolved:** loopback only; share snapshots instead.
+7. ~~VictoriaTraces connector?~~ **Resolved:** reuse the `jaeger` connector; TR4 integration must prove search + trace-by-id, else stop and ask.
+8. ~~ES / OpenSearch versions?~~ **Resolved:** Elasticsearch 8.x–9.x, OpenSearch 2.x–3.x.
 
 ## 15. Testing
 

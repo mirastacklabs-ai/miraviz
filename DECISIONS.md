@@ -1,0 +1,16 @@
+# DECISIONS.md
+
+One entry per decision: what was decided, the options, and why. Newest last.
+
+| # | Date | Decision | Options considered | Reason |
+|---|---|---|---|---|
+| D-01 | 2026-12-06 | Live data via connectors behind `fetch` and `serve --live`; the browser never calls backends (plan §14 #1). | Files only; live fetch | Live use is required; keeping fetches in Node keeps credentials out of the page. |
+| D-02 | 2026-12-06 | Own spec format only (§14 #2). | Own spec; own + Perses export later; Perses-compatible | Intent, rationale and validator rules don't map onto Perses; least work for v1. |
+| D-03 | 2026-12-06 | `render` outputs HTML only by default; SVG/PNG via `--svg` / `--png` (§14 #3). | HTML only; HTML + SVG; HTML + SVG + PNG | Fastest render, one file to open; static images on request. |
+| D-04 | 2026-12-06 | ECharts core only (Apache-2.0), no extensions. PNG fonts: Inter + JetBrains Mono (OFL). No CJK (§14 #4). | Inter + JetBrains Mono; Noto Sans; Noto Sans incl. CJK | Small bundle (~600 KB), clean look. Trade-off: CJK labels render as boxes in PNG (HTML/SVG unaffected). |
+| D-05 | 2026-12-06 | Auth stays at the v1 set: none, basic, bearer, apikey, static headers (§14 #5). | v1 only; + mTLS; + mTLS + AWS SigV4 | Covers self-hosted stacks; mTLS and cloud IAM stay in Later. |
+| D-06 | 2026-12-06 | Live server is loopback-only; no `--host` (§14 #6). | Loopback only; `--host` with warning | Keeps the plan's security model; teams share snapshots instead. |
+| D-07 | 2026-12-06 | VictoriaTraces uses the `jaeger` connector (§14 #7). TR4's integration test must prove search + trace-by-id; if it fails, stop and ask. | Reuse jaeger; dedicated connector; defer | No extra connector to build or maintain. |
+| D-08 | 2026-12-06 | Support and test Elasticsearch 8.x–9.x and OpenSearch 2.x–3.x (§14 #8). | ES 8–9 + OS 2–3; ES 7.17–9 + OS 2–3; plan's original | Current supported releases; four integration targets. |
+| D-09 | 2026-12-06 | The orchestrator squash-merges task PRs after green CI and no P0/P1 from qa-reviewer. The user approves publishing only. | Orchestrator merges; user per milestone; user per PR | Keeps 4 lanes moving; publishing stays user-gated. |
+| D-10 | 2026-12-06 | Integration compose stack split into per-signal profiles; one runs at a time. | One full stack; per-signal profiles; raise Colima resources | Colima has 4 CPU / 6 GB; ES + OpenSearch alone need ~2–3 GB. Avoids changing the host. |
