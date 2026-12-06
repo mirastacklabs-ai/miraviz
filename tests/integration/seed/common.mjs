@@ -142,7 +142,7 @@ export const TRACE_SERVICES = SERVICES.slice(0, 6);
 const OPS = ['GET /checkout', 'db.query', 'cache.get', 'http.client', 'render', 'auth.verify', 'queue.publish'];
 
 /**
- * 50 traces. Trace i starts at ANCHOR - 45 min + i * 30 s (all within the last hour).
+ * 50 traces. Trace i starts at ANCHOR - 10 min + i * 10 s (kept recent: Tempo only searches fresh spans, see README).
  * Trace 0 has 1000 spans (duration 900 ms); others 4..24 spans. Times are integer microseconds.
  * Every 10th trace (i % 10 == 7) has an error span. Returns [{traceId, spans:[...]}].
  */
@@ -152,7 +152,7 @@ export function buildTraces() {
   for (let t = 0; t < N_TRACES; t++) {
     const n = t === BIG_TRACE_INDEX ? BIG_TRACE_SPANS : 4 + Math.floor(rnd() * 21);
     const traceId = hex(rnd, 32);
-    const startUs = (ANCHOR_S - 45 * 60 + t * 30) * 1e6;
+    const startUs = (ANCHOR_S - 600 + t * 10) * 1e6;
     const rootDur = t === BIG_TRACE_INDEX ? 900000 : 20000 + Math.floor(rnd() * 480000);
     const spans = [];
     for (let k = 0; k < n; k++) {

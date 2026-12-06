@@ -21,5 +21,13 @@ storage:
     backend: local
     wal:
       path: /var/tempo/wal
+      ingestion_time_range_slack: 24h
     local:
       path: /var/tempo/blocks
+# Seeded spans are up to 45 min old; the default 2m slack would hide them from search.
+live_store:
+  wal:
+    ingestion_time_range_slack: 24h
+block_builder:
+  wal:
+    ingestion_time_range_slack: 24h

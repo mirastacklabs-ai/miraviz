@@ -115,9 +115,18 @@ services:
       test: ["CMD-SHELL", "curl -sf 'http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow&timeout=3s'"]
 
   # ------------------------------------------------------------ profile: traces
+  # one-shot: copies a static busybox into a volume so scratch images (VictoriaTraces, Tempo) can have a healthcheck
+  hc-tools:
+    profiles: [traces]
+    image: busybox:1.37.0-musl
+    command: ["cp", "/bin/busybox", "/hc/busybox"]
+    volumes: [hc-tools:/hc]
+    restart: "no"
+    mem_limit: 32m
+
   jaeger:
     profiles: [traces]
-    image: jaegertracing/jaeger:2.23.0
+    image: jaegertracing/jaeger:2.15.1
     ports:
       - "127.0.0.1:36686:16686"
       - "127.0.0.1:34318:4318"
@@ -136,7 +145,10 @@ services:
     mem_limit: 256m
     healthcheck:
       <<: *hc
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:10428/health"]
+      test: ["CMD", "/hc/busybox", "wget", "-qO-", "http://127.0.0.1:10428/health"]
+    volumes: [hc-tools:/hc:ro]
+    depends_on:
+      hc-tools: { condition: service_completed_successfully }
 
   tempo:
     profiles: [traces]
@@ -145,6 +157,7 @@ services:
     volumes:
       - ./config/tempo.yaml:/etc/tempo.yaml:ro
       - tempo-data:/var/tempo
+      - hc-tools:/hc:ro
     ports:
       - "127.0.0.1:33200:3200"
       - "127.0.0.1:34319:4318"
@@ -153,7 +166,9 @@ services:
       GOMEMLIMIT: 400MiB
     healthcheck:
       <<: *hc
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3200/ready"]
+      test: ["CMD", "/hc/busybox", "wget", "-qO-", "http://127.0.0.1:3200/ready"]
+    depends_on:
+      hc-tools: { condition: service_completed_successfully }
 
   zipkin:
     profiles: [traces]
@@ -193,3 +208,4 @@ services:
 
 volumes:
   tempo-data:
+  hc-tools:
