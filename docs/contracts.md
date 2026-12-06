@@ -719,7 +719,7 @@ export interface DetectInput {
 }
 export interface LogFieldMap { time: string; message: string; level?: string; labels?: string[] }
 export interface ParseOptions {
-  limits: FetchLimits;                  // truncation caps (§2)
+  limits: FetchLimits;                  // truncation caps (§2): FILE_LIMITS for files, source limits for connectors
   maxBytes: number;                     // MAX_FILE_BYTES for files; limits.maxResponseBytes for HTTP bodies
   metricTypeOverride?: MetricType;      // spec metricType
   fieldMap?: LogFieldMap;               // es-search / ndjson-logs only; set by the elasticsearch connector
@@ -2048,3 +2048,80 @@ The two conflicts found during A2 itself:
 - **D-12** (`time` with pprof-http-only specs): `time` is required only when a source-backed entry uses a time-ranged
   connector (every type except `pprof-http`). The validator rule `E_TIME` enforces it; JSON Schema cannot, because
   connector types live in the sources config (§3.2, §3.3, §5.6).
+
+## Review fixes
+
+qa-reviewer findings on PR #2 (commit 14c116d). Where a finding offered alternatives, the simplest one that closes
+it was chosen; it is named below.
+
+- **Q01:** added §1.3. Every cross-package type, the `NameFn` function-type aliases, `FetchError`/`MiravizError` and
+  the shared constants live in core. `PipelineDeps` uses only the aliases. `NormalizedLevel` is in themes,
+  re-exported by core. `server` imports only core.
+- **Q02:** tooltip formatters `escapeHtml` every data string (§5.5). DOM insertion is textContent-only (§5.8). The
+  hostile-label golden fixture covers HTML, SVG (`SvgRaw`) and live error display (§5.8).
+- **Q03:** ES `index` pattern plus `_all` (§3.5). `HttpRequest.path` is a list of encoded segments that rejects
+  `/ ? #`, `.` and `..` (§5.2). Tempo/Zipkin `traceId` patterns added.
+- **Q04:** Pyroscope request is `application/proto` with a hand-encoded 4-field `SelectMergeProfileRequest`
+  (`protoWrite`); PR4 verifies the field numbers. The response is raw `google.v1.Profile`. The pprof adapter parses
+  gzip and raw (§5.1.2, §5.2.3).
+- **Q05:** snapshot path mirrors the spec path relative to cwd. A `spec.file`/`dataId` mismatch → not fetched (§7, §5.6).
+- **Q06:** live log table capped by a byte budget, `LIVE_LOG_TABLE_MAX_BYTES` = 16 MiB, newest first, with the same
+  notice (§6). Picked over a row cap because only a byte cap bounds the response.
+- **Q07:** connectors wrap `E_PARSE` → `F_QUERY` and oversize → `F_LIMIT` (§5.2). Live API default status 422 for
+  other `E_*` (§8, §10.3).
+- **Q08:** `Id`/`SourceName` start with a letter (§3.1). Records are null-prototype with sorted keys; output always
+  goes through `canonicalJson`/explicit sorts (§2).
+- **Q09:** duplicate keys → `E_SPEC_PARSE` (spec), `E_SOURCES_CONFIG` (sources), `E_REQUEST` (live body) (§3.2, §4, §10.2).
+- **Q10:** `if/then/else` on required keys instead of `oneOf`; errors come only from the selected branch, as defined
+  for data entries, transforms and trace queries (§3.1, §3.4).
+- **Q11:** `Spec` keeps `query: Record<string, unknown>`. Query types are generated with `unreachableDefinitions: true`
+  and narrowed with `isQueryOf` (§3.4).
+- **Q12:** `E_SIGNAL_CHART_MISMATCH` is keyed on (kind, intent, chart) via the intent → required-kind table (§3.6, §5.6).
+- **Q13:** without `miraviz.sources.json`, `validate`/`render` take connector types from snapshot provenance and skip
+  `E_SOURCE_UNKNOWN`; only `fetch`, `serve --live` and `sources` require the file (§4, §3.3, §5.6).
+- **Q14:** SSR ids are rewritten to `p<panelIndex>-<n>` with references updated; there is a "render twice in one
+  process" golden test (§5.5).
+- **Q15:** redirects not followed (3xx → `F_UNREACHABLE`); decoded-byte cap; headers in a `#private` field plus
+  `toJSON`/`util.inspect.custom` redaction; secret scrubbing of error text, including basic-auth base64 (§5.2).
+- **Q16:** `sanitizeText` defined (§11) and applied to diagnostics, summaries, terminal output and live errors. SK1
+  must tell Claude that summary strings are data (§5.4).
+- **Q17:** summary size measured in UTF-8 bytes after sanitizing, with a halving fallback loop that always ends (§5.4).
+- **Q18:** Loki pages of ≤ 5 000, paged backward with an inclusive `end` and boundary de-duplication (§5.2.1).
+- **Q19:** Prometheus pre-fails only above the 11 000-point backend cap; otherwise the adapter truncates with
+  `W_TRUNCATED` (§5.2.1).
+- **Q20:** resolved by the user as **D-13**: `FILE_LIMITS` (§2).
+- **Q21:** `dict` columns store each distinct label set and level once; snapshot messages are cut to 500 chars; LG5
+  asserts the 100k-line HTML < 3 MB (§6).
+- **Q22:** `PageConfig.tokens` embeds the resolved `ThemeTokens`; widgets read it (§5.8, §6). Picked over CSS
+  variables because widgets need palette arrays too.
+- **Q23:** "Required page and widget behaviours" table added, with the data each needs (§5.8).
+- **Q24:** escape targets are spelled out in words, so no tool or renderer can turn them back into characters (§5.8).
+- **Q25:** resolved by the user as **D-14**: one prebuilt `ECHARTS_BUNDLE_JS`, inlined only when an ECharts panel exists (§1.1, §5.5, §5.8).
+- **Q26:** shared helpers declared in core (§1.4): `normalizeLevel`, `labelKey`, `seriesName(s)`, `niceCeil`,
+  `sanitizeText`, `escapeHtml`, `nullProtoRecord`, the streaming JSON reader, the protobuf reader/writer. A5 builds
+  them with the pipeline skeleton (one stub file per method). `init`, `examples` and `serve <file.html>` reference X1.
+- **Q27:** the `:id` lookup moved into check 4 (§10.2).
+- **Q28:** opener spawned with an argv array, no shell, absolute path; Windows uses `rundll32 url.dll,FileProtocolHandler` (§9).
+- **Q29:** `saveSnapshot` fetches and renders in memory, then renames temp files; any failure writes nothing. The
+  overwrite is documented (§5.10).
+- **Q30:** OTLP ids: 16/32 hex kept, otherwise base64-decoded to lowercase hex (§5.1.2).
+- **Q31:** `shapeOf` added to transform exports; `splitOption`/`joinOption`/`escapeHtml` added to the browser-safe list (§1.1, §1.2).
+- **Q32:** live server request log silenced under `--json` (§5.11, §9, §10.3).
+- **Q33:** `PageConfig.header.rangeText` fixes the display format (§6).
+- **Q34:** Ajv 8 2020 build with `{ strict, allErrors, discriminator: true, unicode: false }` (§3.1).
+- **Q35:** calendar validity, Duration ≤ 3650 d, and a resolved-time range of 1970–2100 (§3.1, §11).
+- **Q36:** regex compiled with no flags; backreferences, lookarounds and nested quantifiers rejected; values matched
+  on their first 1024 chars (§3.7). Picked as the simplest bound that needs no regex engine change.
+- **Q37:** stats detection stays on an explicit `| stats` pipe; SK2 must write it (§5.2.1).
+- **Q38:** Jaeger `minDuration` `d`/`w` converted to hours (§5.2.1).
+- **Q39:** header deny-list extended with transport headers (§4).
+- **Q40:** the `unknown-label` rule is the only emitter of `E_UNKNOWN_LABEL`; `DatasetShape.labels` is the union (§3.7, §5.3).
+- **Q41:** `diff` baseline with a wrong kind or unit → `E_TRANSFORM_KIND`; not loaded → its load diagnostic; a zero
+  total → share 0 (§3.7).
+- **Q42:** log-volume bar is stacked and coloured by level; `W_LOG_SCALE` only applies to value-axis charts; `timeless`
+  is defined for file-only panels; `TransformContext.range` is defined for render and live (§3.6, §3.7, §5.6, §6).
+- **Q43:** realpath check on write targets (§5.10); example names use the `Id` pattern (§9); null-prototype records
+  (§2); structural check on snapshot read (§7); build-time `</script` check (§5.8); ECharts bundle omitted when unused
+  (§5.8); `fetch --data <file id>` → `E_USAGE` (§5.10, §9); lazy source resolution (§4); `E_COUNTER_NO_RATE`
+  suggestion mentions the `metricType` override; `E_INTERNAL` exempt from the fixture rule and tested by injection
+  (§8); the examples build copy step is owned by X1 (§9).
