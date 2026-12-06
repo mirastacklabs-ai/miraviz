@@ -65,6 +65,9 @@ importers:
       '@miraviz/profile':
         specifier: workspace:*
         version: link:../profile
+      '@miraviz/raster':
+        specifier: workspace:*
+        version: link:../raster
       '@miraviz/render-echarts':
         specifier: workspace:*
         version: link:../render-echarts
@@ -130,7 +133,14 @@ importers:
         specifier: workspace:*
         version: link:../core
 
-  packages/raster: {}
+  packages/raster:
+    dependencies:
+      '@miraviz/core':
+        specifier: workspace:*
+        version: link:../core
+      '@resvg/resvg-wasm':
+        specifier: 2.6.2
+        version: 2.6.2
 
   packages/render-echarts:
     dependencies:
@@ -648,6 +658,10 @@ packages:
   '@nodelib/fs.walk@1.2.8':
     resolution: {integrity: sha512-oGB+UxlgWcgQkgwo8GcEGwemoTFt3FIO9ababBmaGwXIoBKZ+GTy0pP185beGg7Llih/NSHSV2XAs1lnznocSg==}
     engines: {node: '>= 8'}
+
+  '@resvg/resvg-wasm@2.6.2':
+    resolution: {integrity: sha512-FqALmHI8D4o6lk/LRWDnhw95z5eO+eAa6ORjVg09YRR7BkcM6oPHU9uyC0gtQG5vpFLvgpeU4+zEAz2H8APHNw==}
+    engines: {node: '>= 10'}
 
   '@rollup/rollup-android-arm-eabi@4.70.0':
     resolution: {integrity: sha512-GvblXKeO/rBZ4swnV598HlKjmdAx2W7GRP2qhl6I2gRrezdhbeSRsqBeIKuJt73QeuJ/JiHvvlJyRxs8GKlQyg==}
@@ -2203,6 +2217,8 @@ snapshots:
     dependencies:
       '@nodelib/fs.scandir': 2.1.5
       fastq: 1.20.3
+
+  '@resvg/resvg-wasm@2.6.2': {}
 
   '@rollup/rollup-android-arm-eabi@4.70.0':
     optional: true
