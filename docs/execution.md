@@ -58,7 +58,7 @@ Status legend: ⬜ todo · 🟡 in progress · 🔍 in review · ✅ done · ⛔
 | P11 | M3 | Docker compose: all backends, seeded synthetic data | sonnet | 4.5 | A3 | T+3 → 7.5h | Mon 07 Dec | ✅ | [#4](https://github.com/mirastacklabs-ai/miraviz/pull/4) |
 | P6 | M3 | Sources config + schema, env/.env.local, `sources list/test` | sonnet | 3 | A4 | T+8 → 11h | Tue 08 Dec | ✅ | [#12](https://github.com/mirastacklabs-ai/miraviz/pull/12) |
 | P7 | M3 | Connector framework: HTTP, auth, limits, timeouts, F_* + recorded fixtures | sonnet | 4.5 | A5 | T+8 → 12.5h | Tue 08 Dec | ✅ | [#6](https://github.com/mirastacklabs-ai/miraviz/pull/6) |
-| P8 | M3 | Snapshot format + `fetch` + gitignore warning | sonnet | 3 | P6, P7 | T+12.5 → 15.5h | Tue 08 Dec | 🟡 | |
+| P8 | M3 | Snapshot format + `fetch` + gitignore warning | sonnet | 3 | P6, P7 | T+12.5 → 15.5h | Tue 08 Dec | 🔍 | [#17](https://github.com/mirastacklabs-ai/miraviz/pull/17) |
 | P9 | M3 | Live server: loopback, token, Host check, panel API, caps + security tests | opus | 7.5 | P8, P1 | T+15.5 → 23h | Wed 09 Dec | ⬜ | |
 | P10 | M3 | Live page: time picker, zoom-to-query, refresh, source dropdown, save snapshot | sonnet | 7.5 | P9 | T+23 → 30.5h | Thu 10 Dec | ⬜ | |
 | MT6 | M3 | `prometheus` connector (VM/Thanos/Mimir, step, time injection) | sonnet | 3 | P7 | T+33.5 → 36.5h | Fri 11 Dec | ⬜ | |
@@ -115,15 +115,16 @@ D7, D8, P11. Decisions D-01..D-30 in `DECISIONS.md` (D-23..D-30 are orchestrator
 DECISIONS.md as "(orchestrator)". Ask the user only about scope, weaker security, plan §14, publishing, force-push.
 **No force-push and no rebase of pushed branches**; agents update with `git merge origin/main` and push normally.
 
-**In flight at handoff.** The user asked to let running agents finish and launch nothing new. These were still
-running when session 2 ended. Each was told to push, confirm CI and report. If session 3 finds a branch without a PR
-(or a PR without green CI), its agent died: dispatch a fresh agent to finish from that branch.
+**State at handoff: nothing is running.** All session-2 agents finished. Each PR below has green CI on its own head.
 
-| Task | Branch / worktree | State | Next step |
+| Task | PR | State | Next step |
 |---|---|---|---|
-| **P8** (critical path) | `task/P8-snapshot-fetch` | implementing: @miraviz/snapshot (§7), `miraviz-snapshot` adapter at registry slot 1 + parseFile branch, pipeline `fetch` + CLI `fetch`, gitignore warning | PR → qa-reviewer (security: secrets in snapshots, write-target realpath) → fix → merge. Unblocks P9 (with P1). |
-| **MT2** (#15) | `task/MT2-transforms` (remote only) | done: all 19 §3.7 ops + applyTransforms/shapeOf/LTTB, 76 tests, CI green; interpretation choices in the PR body | qa-reviewer (check its choices: rate Δt≤0 skipped, histogram_quantile Prometheus semantics, count_over_time zero-fill, bucketize bounds, diff ordering, downsample null segments) → fix → merge; log any accepted choice as an orchestrator decision |
-| **MT3** (#16) | `task/MT3-metric-profile` (remote only) | done: metric summarize (shared ≤ 4 KB reduction ladder in `packages/profile/src/caps.ts` for LG2/TR2/PR2), pipeline.profile, CLI `profile`; ~55 tests, CI green | qa-reviewer (focus: ≤ 4096-byte guarantee, sanitizeText on labels, its 8 PR-body choices incl. 4095-byte budget, new core `profileFile` export) → fix → merge. After P8 merges: replace the placeholder CLI snapshot test |
+| **P8** (critical path) | #17 | done: @miraviz/snapshot (§7), `miraviz-snapshot` adapter at slot 1 + parseFile branch, pipeline `fetch` + CLI `fetch`, gitignore warning; 111 tests | 1. `gh pr update-branch 17` and confirm CI: it was built before TR1 merged; the merge is textually clean, but the `framework.test.ts` registry-order assertion may need the 3 trace adapters. 2. qa-reviewer (opus, security: secrets in snapshots, write-target realpath, its 9 PR-body choices, incl. the interim `core/src/pipeline/fetch-reference.ts` that P2 must replace with `runRules`, core serialising spans itself, and the snapshot head-detection fallback). 3. Fix, then merge. Unblocks P9 (with P1). |
+| **MT2** | #15 | done: all 19 §3.7 ops + applyTransforms/shapeOf/LTTB, 76 tests | qa-reviewer (check its choices: rate Δt≤0 skipped, histogram_quantile Prometheus semantics, count_over_time zero-fill, bucketize bounds, diff ordering, downsample null segments) → fix → merge |
+| **MT3** | #16 | done: metric summarize (shared ≤ 4 KB reduction ladder in `packages/profile/src/caps.ts` for LG2/TR2/PR2), pipeline.profile, CLI `profile`; ~55 tests | qa-reviewer (≤ 4096-byte guarantee, sanitizeText, its 8 choices incl. the 4095-byte budget and a new core `profileFile` export) → fix → merge. After P8 merges, replace the placeholder CLI snapshot test. |
+
+Several of these PRs hand-edited `pnpm-lock.yaml` importers and touch shared files (cli helpers, pipeline stubs,
+`pipeline.test.ts`). Merge them one at a time, running `gh pr update-branch` and re-checking CI before each.
 
 **Open PRs waiting for a fix lane (reviews done, no P0/P1):**
 - **P1 (#13, HTML shell)** — fix before merge. Most important (P2):
@@ -203,4 +204,4 @@ Things a task must pick up from earlier work. Repeat the relevant lines in each 
 | 2026-12-06 | Contracts review: D-11..D-15 decided; A5 +3h (shared helpers, pipeline skeleton); new task X1; A4 added as a dependency of MT2, MT4, P1, PR3, TR3. Finish date unchanged: tasks so far run well under estimate. |
 | 2026-12-06 | A5b merged (#7). Session 2: MT1, PR1, LG1, TR1 adapters in review; A4 (#5), P7 (#6) merged. |
 | 2026-12-06 | User relaxed the project's deviation rule: the orchestrator decides contract gaps, logs them in DECISIONS.md as "(orchestrator)" and lists them in the handoff; the user is asked only about scope, security posture, plan §14, publishing and force-push. |
-| 2026-12-06 | Session 2 ends: A4, P7, A5b, MT1, P6, LG1, PR1 merged; P1 (#13), MT4 (#14) reviewed awaiting fixes; TR1 (#11) merged; P8, MT2, MT3 in progress. |
+| 2026-12-06 | Session 2 ends: A4, P7, A5b, MT1, P6, LG1, PR1 merged; P1 (#13), MT4 (#14) reviewed awaiting fixes; TR1 (#11) merged; P8 (#17), MT2 (#15), MT3 (#16) done, awaiting review. |
