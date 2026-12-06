@@ -1,0 +1,20 @@
+{
+  "version": "1",
+  "title": "gauge on a line",
+  "ask": "fixture",
+  "data": {
+    "g": {
+      "file": "data/gauge.json"
+    }
+  },
+  "panels": [
+    {
+      "id": "p",
+      "title": "p",
+      "intent": "trend",
+      "data": "g",
+      "chart": "line",
+      "rationale": "fixture"
+    }
+  ]
+}

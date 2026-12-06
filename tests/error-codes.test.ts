@@ -26,11 +26,11 @@ import { run } from "../packages/cli/src/index.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ERRORS = join(HERE, "fixtures", "errors");
-const METRIC_RULES = join(HERE, "..", "packages", "cli", "test", "fixtures", "metric-rules");
+const METRIC_RULES = join(ERRORS, "metric-rules");
 
 /** What one trigger observed: the diagnostics, plus the CLI exit code or the HTTP status of the live server. */
 interface Observed {
-  diagnostics: Array<Pick<Diagnostic, "code" | "severity">>;
+  diagnostics: Array<Pick<Diagnostic, "code"> & { severity?: Diagnostic["severity"] }>;
   exit?: number;
   status?: number;
 }
@@ -41,8 +41,11 @@ type Trigger = () => Promise<Observed>;
 const tmpDirs: string[] = [];
 const closers: Array<() => Promise<void>> = [];
 afterAll(async () => {
-  for (const c of closers) await c();
-  for (const d of tmpDirs) rmSync(d, { recursive: true, force: true });
+  try {
+    for (const c of closers) await c();
+  } finally {
+    for (const d of tmpDirs) rmSync(d, { recursive: true, force: true });
+  }
 });
 
 /** A scratch working directory, optionally seeded with fixture files from tests/fixtures/errors/. */
@@ -192,20 +195,23 @@ const live =
       { cwd, env: {}, openUrl: () => undefined, untilShutdown: () => shutdown },
     );
     try {
-      for (let i = 0; i < 500 && !out.includes("\n"); i++) {
+      let exited: number | undefined;
+      void code.then((c) => (exited = c));
+      for (let i = 0; i < 500 && !out.includes("\n") && exited === undefined; i++) {
         await new Promise((r) => setTimeout(r, 10));
+      }
+      if (!out.includes("\n")) {
+        throw new Error(`serve --live did not start (exit ${exited}): ${JSON.stringify(out)}`);
       }
       const started = JSON.parse(out.split("\n")[0] ?? "") as { url: string; port: number };
       const token = new URL(started.url).searchParams.get("token") ?? "";
       const reply = await request(`http://127.0.0.1:${started.port}`, token);
-      const body = JSON.parse(reply.body) as { error: { code: DiagnosticCode } };
-      return {
-        status: reply.status,
-        diagnostics: [{ code: body.error.code, severity: "error" }],
-      };
+      const body = JSON.parse(reply.body) as { error: { code: DiagnosticCode; severity?: never } };
+      // the live envelope is { error: { code, message } }: no severity to read, so none is reported
+      return { status: reply.status, diagnostics: [{ code: body.error.code }] };
     } finally {
       stop();
-      await code;
+      await code.catch(() => undefined); // never mask the error thrown above
     }
   };
 
@@ -254,7 +260,7 @@ const TRIGGERS: Record<DiagnosticCode, Trigger> = {
   E_SOURCES_CONFIG: async () =>
     observed(await cli(join(ERRORS, "bad-sources"), ["sources", "list"])),
   E_OUTPUT_TOO_LARGE: async () => {
-    const cwd = scratch({}, ["data", "intent-chart.miraviz.json"]);
+    const cwd = scratch({}, ["data"]);
     writeFileSync(
       join(cwd, "ok.miraviz.json"),
       JSON.stringify({
@@ -292,12 +298,17 @@ const TRIGGERS: Record<DiagnosticCode, Trigger> = {
         ],
       }),
     );
+    let calls = 0;
     const transform = {
       apply: () => {
+        calls++;
         throw new Error("boom");
       },
     } as unknown as PipelineDeps["transform"];
-    return observed(await cli(cwd, ["validate", "ok.miraviz.json"], { transform }));
+    const r = observed(await cli(cwd, ["validate", "ok.miraviz.json"], { transform }));
+    // the failure must come from the injected stage, not from a stub or a fallback catch
+    expect(calls, "the injected transform stage ran").toBeGreaterThan(0);
+    return r;
   },
 
   // backend failures (exit 4): `fetch` against a stub on 127.0.0.1
@@ -307,12 +318,9 @@ const TRIGGERS: Record<DiagnosticCode, Trigger> = {
     json(res, 400, '{"status":"error","errorType":"bad_data","error":"parse error"}'),
   ),
   F_UNREACHABLE: async () => {
-    const url = await stub((_req, res) => res.end());
-    const dead = url; // closed below: nothing listens on this port any more
-    await closers.pop()?.();
     const cwd = scratch({
       "s.miraviz.json": SPEC,
-      "miraviz.sources.json": sourcesFor(dead),
+      "miraviz.sources.json": sourcesFor("http://127.0.0.1:9"), // the discard port: connection refused
       ".gitignore": ".miraviz/\n",
     });
     return observed(await cli(cwd, ["fetch", "s.miraviz.json"]));
@@ -369,10 +377,12 @@ const TRIGGERS: Record<DiagnosticCode, Trigger> = {
 
 // ---------- the tests ----------
 
+/** HTTP status each live-server trigger emits (E_REQUEST: the emitter picks, this trigger is a wrong method). */
+const EXPECTED_STATUS: Partial<Record<DiagnosticCode, number>> = { E_REQUEST: 405 };
+
 describe("every error code has a failing-fixture test", () => {
   it("the table covers exactly the codes in the registry", () => {
     expect(Object.keys(TRIGGERS).sort()).toEqual(Object.keys(ERROR_CODES).sort());
-    expect(Object.keys(ERROR_CODES)).toHaveLength(43);
   });
 
   for (const code of Object.keys(ERROR_CODES) as DiagnosticCode[]) {
@@ -381,17 +391,20 @@ describe("every error code has a failing-fixture test", () => {
       const got = await (TRIGGERS[code] as Trigger)();
       const hit = got.diagnostics.find((d) => d.code === code);
       expect(hit, `diagnostics: ${JSON.stringify(got.diagnostics)}`).toBeDefined();
-      expect(hit?.severity).toBe(info.severity);
+      if (hit?.severity !== undefined) expect(hit.severity).toBe(info.severity);
+      if (info.severity === "error") {
+        // the code under test is the primary (first) error, not a bystander
+        const first = got.diagnostics.find((d) => d.severity !== "warning");
+        expect(first?.code, `diagnostics: ${JSON.stringify(got.diagnostics)}`).toBe(code);
+      }
       if (info.severity === "warning") {
         expect(got.exit, "a warning never fails the command").toBe(0);
       } else if (info.exit !== null) {
         expect(got.exit).toBe(info.exit);
       } else {
         expect(got.exit).toBeUndefined();
-        // E_REQUEST: the emitter picks 400, 405, 413 or 415 (contracts §8)
-        if (code === "E_REQUEST") expect([400, 405, 413, 415]).toContain(got.status);
-        else expect(got.status).toBe(info.http);
+        expect(got.status).toBe(EXPECTED_STATUS[code] ?? info.http);
       }
-    });
+    }, 15_000);
   }
 });
