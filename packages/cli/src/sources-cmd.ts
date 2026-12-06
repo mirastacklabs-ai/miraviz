@@ -44,22 +44,42 @@ export function diagLine(d: Diagnostic): string {
   return `${d.severity} ${d.code} ${where}: ${sanitizeText(d.message, 300)}${hint}\n`;
 }
 
+/** Same sanitizing and caps on the json and human paths. */
+function clean(d: Diagnostic): Diagnostic {
+  const out: Diagnostic = {
+    ...d,
+    pointer: sanitizeText(d.pointer, 300),
+    message: sanitizeText(d.message, 300),
+  };
+  if (d.suggestion !== undefined) out.suggestion = sanitizeText(d.suggestion, 300);
+  if (d.file !== undefined) out.file = sanitizeText(d.file, 128);
+  return out;
+}
+
 export function fail(io: Io, json: boolean, diagnostics: Diagnostic[]): number {
-  const list = diagnostics.slice(0, MAX_DIAGNOSTICS);
+  const list = diagnostics.slice(0, MAX_DIAGNOSTICS).map(clean);
   if (json) io.out(`${canonicalJson({ ok: false, diagnostics: list })}\n`);
   else for (const d of list) io.err(diagLine(d));
   return exitCodeFor(diagnostics);
 }
 
-function usage(io: Io, json: boolean, detail: string): number {
+export function usage(io: Io, json: boolean, detail: string, command = "sources"): number {
   return fail(io, json, [
     {
       code: "E_USAGE",
       severity: "error",
       pointer: "",
       message: sanitizeText(detail, 300),
-      suggestion: "run miraviz sources --help",
+      suggestion: `run miraviz ${command} --help`,
     },
+  ]);
+}
+
+/** Maps anything thrown by a command to the failure envelope / stderr lines and an exit code. */
+export function failFrom(e: unknown, io: Io, json: boolean): number {
+  if (e instanceof MiravizError) return fail(io, json, e.diagnostics);
+  return fail(io, json, [
+    { code: "E_INTERNAL", severity: "error", pointer: "", message: "internal error" },
   ]);
 }
 
@@ -173,7 +193,7 @@ export async function sourcesCommand(
       return 0;
     }
     const flag = args.find((a) => a.startsWith("-"));
-    if (flag !== undefined) return usage(io, json, `unknown flag '${flag}'`);
+    if (flag !== undefined) return usage(io, json, `unknown flag '${sanitizeText(flag, 100)}'`);
     const cwd = deps.cwd ?? process.cwd();
     const [sub, ...rest] = args;
     if (sub === "list") {
@@ -192,9 +212,6 @@ export async function sourcesCommand(
       sub === undefined ? "sources needs list or test" : `unknown sources command '${sub}'`,
     );
   } catch (e) {
-    if (e instanceof MiravizError) return fail(io, json, e.diagnostics);
-    return fail(io, json, [
-      { code: "E_INTERNAL", severity: "error", pointer: "", message: "internal error" },
-    ]);
+    return failFrom(e, io, json);
   }
 }

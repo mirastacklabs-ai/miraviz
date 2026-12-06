@@ -13,7 +13,6 @@ import type {
   QueryObject,
   ResolvedRange,
   ResolvedRangeJson,
-  SerializedDataset,
   SnapshotFile,
   SourceDef,
   SourceEntry,

@@ -4,6 +4,7 @@ import type { Adapter } from "@miraviz/core";
 import { MetricCollector } from "../util/collector.js";
 import { finishMetric } from "../util/finish.js";
 import { sniffJson } from "../util/sniff.js";
+import { inRange } from "./log-common.js";
 import { isObject, sampleValue, toLabels } from "../util/values.js";
 
 const bad = (detail: string): MiravizError => new MiravizError("E_PARSE", detail);
@@ -41,7 +42,10 @@ export const prometheusMatrix: Adapter = {
           if (!Array.isArray(pair) || pair.length < 2 || typeof pair[0] !== "number") {
             throw bad(`result[${p[2]}] has a sample that is not [timestamp, "value"]`);
           }
-          b.push(Math.round(pair[0] * 1000), sampleValue(pair[1], "sample value"));
+          const ms = inRange(Math.round(pair[0] * 1000));
+          if (ms === undefined)
+            throw bad(`result[${p[2]}] has a timestamp outside the supported range`);
+          b.push(ms, sampleValue(pair[1], "sample value"));
         }
       } else if (p.length === 2 && p[0] === "data" && p[1] === "result") {
         throw bad('"data.result" must be an array');
