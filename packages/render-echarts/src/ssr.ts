@@ -1,11 +1,29 @@
 import * as echarts from "echarts/core";
-import { BarChart, GaugeChart, LineChart } from "echarts/charts";
-import { GridComponent, LegendComponent } from "echarts/components";
+import {
+  BarChart,
+  BoxplotChart,
+  GaugeChart,
+  HeatmapChart,
+  LineChart,
+  ScatterChart,
+} from "echarts/charts";
+import { GridComponent, LegendComponent, VisualMapComponent } from "echarts/components";
 import { SVGRenderer } from "echarts/renderers";
 import { hydrateOption, type EChartsOptionJson } from "@miraviz/core";
 
-// Only what the SSR charts need (tree-shaken): line/area, bar, stat (gauge tiles), axes and the legend.
-echarts.use([LineChart, BarChart, GaugeChart, GridComponent, LegendComponent, SVGRenderer]);
+// Only what the SSR charts need (tree-shaken): line/area, bar, stat (gauge tiles), scatter, heatmap (with its visual map), boxplot, axes and the legend.
+echarts.use([
+  LineChart,
+  BarChart,
+  GaugeChart,
+  ScatterChart,
+  HeatmapChart,
+  BoxplotChart,
+  GridComponent,
+  LegendComponent,
+  VisualMapComponent,
+  SVGRenderer,
+]);
 
 /** A `<style>` block (its CSS may contain `>`), or any other tag. Text between tokens is never touched: it is
  *  escaped, so it never contains `<` or `>`. */

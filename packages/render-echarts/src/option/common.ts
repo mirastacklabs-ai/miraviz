@@ -97,3 +97,10 @@ export function timeAxisLabelLayout(
     right,
   };
 }
+
+/** Axis-label precision from a time span in ms: < 5 min seconds, < 2 days minutes, else day. A NaN or negative
+ *  span (no or one distinct timestamp, no data) is seconds. */
+export function precisionForSpan(spanMs: number): "s" | "min" | "day" {
+  if (!(spanMs >= 5 * 60_000)) return "s";
+  return spanMs < 2 * 86_400_000 ? "min" : "day";
+}

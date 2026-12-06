@@ -284,11 +284,6 @@ describe("buildOption rules", () => {
 
   it("unimplemented charts throw E_INTERNAL", () => {
     for (const c of [
-      "heatmap",
-      "histogram",
-      "boxplot",
-      "line-dual-axis",
-      "scatter",
       "area-stacked",
       "bar-stacked",
       "bar-grouped",
