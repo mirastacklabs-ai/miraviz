@@ -68,13 +68,13 @@ Status legend: ⬜ todo · 🟡 in progress · 🔍 in review · ✅ done · ⛔
 | PR3 | M4 | render-flame: SVG + interactive HTML + diff | sonnet | 7.5 | A4, A5, P1 | T+17 → 24.5h | Sun 06 Dec | ✅ | [#24](https://github.com/mirastacklabs-ai/miraviz/pull/24) |
 | PR4 | M4 | `pyroscope` + `pprof-http` connectors | sonnet | 4.5 | P7 | T+29 → 33.5h | Sun 06 Dec | ✅ | [#34](https://github.com/mirastacklabs-ai/miraviz/pull/34) |
 | PR2 | M4 | Profile summary + self/total/diff transforms | sonnet | 3 | PR1 | T+33.5 → 36.5h | Sun 06 Dec | ✅ | [#30](https://github.com/mirastacklabs-ai/miraviz/pull/30) |
-| PR5 | M4 | Profiles integration + E2E | sonnet | 3 | PR2–4, P11, P10 | T+41 → 44h | **Sun 06 Dec** | 🟡 | branch only (wip; Docker after LG5, serial) |
+| PR5 | M4 | Profiles integration + E2E | sonnet | 3 | PR2–4, P11, P10 | T+41 → 44h | **Sun 06 Dec** | 🟡 | branch only (Docker done, docs + PR left) |
 | D7 | M5 | **User:** decide §14 #7 (VictoriaTraces API) | user | 0.5 | — | T+0 → 0.5h | Mon 07 Dec | ✅ | — |
 | TR1 | M5 | Trace adapters: OTLP, Jaeger, Zipkin | sonnet | 4.5 | A5 | T+18.5 → 23h | Wed 09 Dec | ✅ | [#11](https://github.com/mirastacklabs-ai/miraviz/pull/11) |
 | TR3 | M5 | render-trace: waterfall + trace list | sonnet | 7.5 | A4, A5, P1 | T+17 → 24.5h | Sun 06 Dec | ✅ | [#23](https://github.com/mirastacklabs-ai/miraviz/pull/23) |
 | TR4 | M5 | Connectors: jaeger (legacy + api_v3, D-16; +VictoriaTraces), tempo, zipkin | sonnet | 7.5 | P7, D7 | T+29 → 33.5h | Sun 06 Dec | ✅ | [#28](https://github.com/mirastacklabs-ai/miraviz/pull/28) |
 | TR2 | M5 | Trace profile summary | sonnet | 1.5 | TR1 | T+36.5 → 38h | Sun 06 Dec | ✅ | [#33](https://github.com/mirastacklabs-ai/miraviz/pull/33) |
-| TR5 | M5 | Traces integration + perf (1k spans < 1 s) | sonnet | 3 | TR2–4, P11, P10 | T+47 → 50h | **Sun 06 Dec** | 🟡 | [#45](https://github.com/mirastacklabs-ai/miraviz/pull/45) (fixing: Jaeger/VT identical render) |
+| TR5 | M5 | Traces integration + perf (1k spans < 1 s) | sonnet | 3 | TR2–4, P11, P10 | T+47 → 50h | **Sun 06 Dec** | 🟡 | [#45](https://github.com/mirastacklabs-ai/miraviz/pull/45) (re-verify on stack, then review) |
 | D8 | M6 | **User:** decide §14 #8 (ES/OpenSearch versions) | user | 0.5 | — | T+0 → 0.5h | Mon 07 Dec | ✅ | — |
 | LG1 | M6 | Log adapters: Loki, ES/OS, NDJSON/VictoriaLogs, OTLP | sonnet | 4.5 | A5 | T+12.5 → 17h | Wed 09 Dec | ✅ | [#8](https://github.com/mirastacklabs-ai/miraviz/pull/8) |
 | LG3 | M6 | Volume-by-level chart + virtualized log table | sonnet | 6 | P1, MT4 | T+23 → 29h | Sun 06 Dec | ✅ | [#27](https://github.com/mirastacklabs-ai/miraviz/pull/27) |
@@ -107,50 +107,42 @@ Bold ETA = milestone complete. Milestone acceptance criteria are in [plan.md §1
 | M7 | Charts, layouts, gallery | Tue 15 Dec | ⬜ |
 | M8 | Docs, eval, release | Wed 16 Dec | ⬜ |
 
-## Session handoff (2026-12-06 ~11:00 IST, orchestrator session 3 → 4)
+## Session handoff (2026-12-06, orchestrator session 4 → 5, paused by the user)
 
-**Resume:** start a new session with "Resume the miraviz build from docs/execution.md → Session handoff". The scratchpad queue
-from session 3 is gone; everything needed is in this section. State re-verified at ~11:00: main `1d99846` clean, open PRs
-#31/#32/#35, nothing running, no worktrees, no containers.
+**Resume:** start a new session with "Resume the miraviz build from docs/execution.md → Session handoff".
+State at pause: main clean, nothing running, no worktrees, no containers, no compose stack. Open PR #45 (TR5);
+pushed branch `task/PR5-profiles-integration` (no PR yet).
 
-**Merged this session (21):** P2, MT2, MT3, MT6, P8, MT4, P1, LG4, MT5, TR3 (#23), P3 (#21), SK1 (#26), PR3 (#24), LG3 (#27),
-P9 (#22), PR2 (#30), P4 (#29), TR4 (#28), TR2 (#33), PR4 (#34) and earlier ones. DECISIONS.md on main: D-01..D-82, D-85, D-87.
-Reserved in open PRs: **D-83, D-86 (LG2 #31), D-84 (P10 #32)**. Next free id: **D-88**.
+**Merged this session (14):** P10 #32, LG2 #31, M7b #35, X1 #37, SK2 #38, P5 #36, MT7 #40, SK3 #39, M7a #41,
+C4 #42, M2a #43 (new task), LG5 #44. DECISIONS on main: up to D-111 (D-100..D-102, D-108, D-109 unused).
+Reserved on open branches: **D-112..D-114 (TR5)**, **D-115..D-117 (PR5)**. Next free id: **D-118**.
 
-**State at handoff: nothing is running.** All agents stopped, all branches pushed, worktrees removed, no waiters/containers.
-
-| Task | PR / branch | State | Next step |
+| Task | Branch / PR | State | Next step |
 |---|---|---|---|
-| **P10** (critical path) | #32 | Review fixes done (incl. the flaky-token test fix), D-84 on branch; CI green on ebb569f, but main moved (PR4 merged) | `gh pr update-branch 32`, confirm CI on the new head, merge. Then start **MT7** (first Docker integration task). |
-| **LG2** | #31, head dcd42ab | Review fixes + D-83 + D-86 (snapshot: loki/victorialogs may hold log OR metric data) pushed; full tests passed before the last commit; **CI failed on dcd42ab** (lint: 1 error after the last merge, likely prettier/unused import) | `scripts/dev.sh lint` → fix → full gate → CI → `gh pr comment 31` fix list → merge. |
-| **M7b** | #35, head e63590f | Done, CI green, **not reviewed yet**. Layouts were already implemented (`layout: {columns: 1..4}` only); added tick-label fix `timeAxisLabelLayout` (render-echarts `option/common.ts`), dark-token contrast fixes, responsive grid (900/560 px), goldens incl. dark PNG | qa-reviewer → fix → record D-88 (M7b choices 1–6 in the PR body) → merge. |
-| **SK2** | branch `task/SK2-guides`, head 9a3d764, **no PR yet** | 4 signal guides + 7 query guides with `json` examples (source examples validated via fixture snapshots + fixture sources config); log examples skipped by a `PENDING_STAGE` tolerance until LG2 lands | After LG2 merges: `git merge origin/main`, remove the `PENDING_STAGE` skip, promote the loki/victorialogs metric-volume `json-fragment` examples in logql.md/logsql.md to `json`, full gate, open PR `SK2: Signal + query guides` (Choices section), review, merge. |
+| **TR5** | #45, head 44bf98e | Integration 61/61 on the real stack (before the fix). Then the Jaeger-legacy adapter was normalised so Jaeger and VictoriaTraces give identical models (D-114 rewritten: OTLP writes `span.kind`/`otel.scope.*` attrs; legacy reads `otel.status_code`; waterfall shows `ok` as `unset`). Unit equivalence test green; `same-trace.it.ts` asserting byte-identical HTML/SVG **not yet run on the stack**. CI not re-run after 44bf98e. Review was started and stopped (no findings yet). | Re-run `scripts/it.sh up/seed/test/down traces` → fix → push → CI. qa-reviewer (focus: legacy fallback on 400 must not mask 401/403; v3 404 → empty only for "No traces found"; attr precedence) → fix P0/P1 → merge. |
+| **PR5** | `task/PR5-profiles-integration`, head 77f6ebb, no PR | Integration 13/13 on the real stack (pprof-http heap + cpu from Go, Pyroscope fetch/render, empty match, live range change, capture-again, no secrets). SelectMergeProfile fields 1–4 verified on Pyroscope 2.5.1. Deep stacks keep the root-most 100 000 frames and flag `maxStackDepth` (pprof and .cpuprofile). Empty Pyroscope match (6-byte profile) → empty dataset. Connect 408→F_TIMEOUT, 429→F_LIMIT. | Write D-115..D-117 + contracts §5.2.3 and the limits list (new `maxStackDepth` limit name), full gate, open PR `PR5: Profiles integration + E2E`, CI, qa-reviewer, fix, merge. |
 
-**Next tasks (≤ 4 lanes; Docker integration tasks one at a time):**
-1. Merge P10 → **MT7** (metrics integration, Prometheus + VM, file→HTML and live E2E).
-2. Then LG5 (after LG2), TR5, PR5 — one at a time, via `scripts/it.sh`.
-3. Unstarted, unblocked: **M7a** (must use `timeAxisLabelLayout` for new time-axis charts), **P5**, **X1**, **SK3**, then C4 (after SK2+MT7), C1 (after all integration + P5 + M7a/M7b), C2, C3, C5 (**user publish approval**), C6.
-4. Verify M0 and M1 acceptance (plan §13) by command output and mark the milestone rows; M2+ as their tasks land.
+**Then:** C1 (gallery ≥ 10 examples + Playwright; also covers M6 "table scrolls smoothly"), then C2 (also covers M1
+"prompt →"), C3, C5 (**user publish approval**), C6.
 
-**Brief additions for the integration tasks (from reviews; repeat in the briefs):**
-- **TR5:** profile/src/trace.ts `ceilMs` for negative ns + test; nested Map (or JSON key) instead of the `traceId\0spanId` key; a 20k-span chain test (maxDepth 20000) and a tail-into-cycle test. Verify the Jaeger v3 `query.attributes` JSON format against a real Jaeger (D-77).
-- **PR5:** verify Pyroscope `SelectMergeProfile` field numbers (1 type, 2 selector, 3 start, 4 end) against a real Pyroscope and add a hex golden request; empty-match result → clear message or empty dataset (decide, log); stacks deeper than the adapter cap / sample caps → cut and flag truncation instead of an F_QUERY throw (plan §5.3; D-87 pending part); Connect 408 → F_TIMEOUT, 429 → F_LIMIT, prefix the Connect `code`; `isObj(query)` guards; clamp `extraTimeoutMs` ≤ 60 000 in the client; `src.destroy()` in a `finally` in the pprof adapter.
-- **LG5:** assert the 100k-line fixture page < 3 MB, and a LogQL metric query snapshot round-trips (D-86).
-- **MT7:** the live page E2E against real Prometheus/VM (range change re-queries; token/Host/query-text rejection).
+**Milestones:** M0 ✅, M2 ✅, M3 ✅ (verified with command output). M1, M6 🟡 (remaining parts named in the summary).
+M4 / M5 close with PR5 / TR5 (M5: the byte-identical Jaeger/VT run is the open item).
 
-**For user review (orchestrator decisions, all logged in DECISIONS.md):** D-23..D-30, D-31..D-87 marked "(orchestrator)".
-Notable: D-75 (snapshot log table also capped at 2.5 MB of page-escaped JSON), D-80 (invisible Unicode stripped from all
-untrusted text), D-81 (PNG ≤ 16 384 px/side, ≤ 64 Mpx), D-86 (loki/victorialogs snapshots may hold metric data),
-D-87 pending part (profiles deeper than the adapter cap are cut and flagged in PR5, per plan §5.3). No open user question
-except C5 publish approval.
+**For user review (orchestrator decisions, logged in DECISIONS.md):** D-88..D-99, D-103..D-107, D-110..D-111 this
+session. Notable: D-94 (determinism lint rule; `html/src/browser/**` exempt), D-103 (TOCTOU on serve/init/examples
+accepted: local attacker only), D-107 (docs site = plain Markdown in `docs/site/`; hosting deferred to C5 with your
+approval), D-112..D-114 (TR5, pending merge). No open user question except C5 publish approval.
 
-**Orchestration lessons (session 3):**
-- CI does not run on a PR that conflicts with main (usually DECISIONS.md). Resolve by keeping rows in numeric id order; reserve D-ids per open PR in this handoff.
-- After every merge, the next PR needs `git merge origin/main` (or `gh pr update-branch`) and a fresh CI run before merging if main moved in code.
-- pnpm's merge can drop the lockfile `settings:` block; regenerate with a one-off `docker run node:22-bookworm … pnpm install --no-frozen-lockfile` (same env as dev.sh).
-- Reviewers with a 20-turn cap: ask for "src first" and SendMessage "deliver now" if they stop without a report.
-- Agents finishing implementation keep their context: resume them (SendMessage) for review fixes instead of spawning a new lane.
-- The flaky `server.test.ts` "no token → 401" was a 1-in-16 test bug (base64url last char); fixed in #32. Other PR branches that still show it will be fine after merging main.
+**Orchestration lessons (session 4):**
+- Agents' `gh pr checks --watch` often says "no checks" right after a push; wait for the run to register and re-watch.
+  CI also does not run while a PR conflicts with main (almost always DECISIONS.md row order).
+- After every merge, check `git log origin/main --not origin/<branch>`; if main moved in code that overlaps
+  (e.g. lint rules vs render code, harness vs integration tests), merge main and re-run CI before merging.
+- Pinned determinism hashes (P5) catch real renderer changes: M7a found the SVG renderer never registered
+  ScatterChart (trace-list scatter drew no points in SVG/PNG) — fixed in #41.
+- Docker integration tasks: let the next one do its non-Docker work in parallel and gate the stack by SendMessage
+  ("ready for Docker" → "go").
+- Review the acceptance wording yourself: an agent may redefine a criterion in a DECISIONS row (TR5's first D-114).
 
 ## Handoff notes (cross-task)
 
@@ -187,5 +179,6 @@ Things a task must pick up from earlier work. Repeat the relevant lines in each 
 | 2026-12-06 | A5b merged (#7). Session 2: MT1, PR1, LG1, TR1 adapters in review; A4 (#5), P7 (#6) merged. |
 | 2026-12-06 | User relaxed the project's deviation rule: the orchestrator decides contract gaps, logs them in DECISIONS.md as "(orchestrator)" and lists them in the handoff; the user is asked only about scope, security posture, plan §14, publishing and force-push. |
 | 2026-12-06 | Session 2 ends: A4, P7, A5b, MT1, P6, LG1, PR1 merged; P1 (#13), MT4 (#14) reviewed awaiting fixes; TR1 (#11) merged; P8 (#17), MT2 (#15), MT3 (#16) done, awaiting review. |
+| 2026-12-06 | Session 4 paused by the user: 12 task merges + M2a; TR5 and PR5 in flight; remaining C1, C2, C3, C5, C6. |
 | 2026-12-06 | Session 4: M0 verified ✅. M2 verification found no enforced per-code failing-fixture test; added task M2a. M1 acceptance's "prompt →" step is verified by C2. |
 | 2026-12-06 | Session 3 paused (Mac offline) at ~10:50 IST: 21 merges this session; projected M8 ~6 h of work after resume (integration tasks serial). |
