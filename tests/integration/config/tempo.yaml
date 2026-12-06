@@ -24,10 +24,17 @@ storage:
       ingestion_time_range_slack: 24h
     local:
       path: /var/tempo/blocks
-# Seeded spans are up to 45 min old; the default 2m slack would hide them from search.
+# Seeded spans are minutes old; the default 2m slack would hide them from search.
 live_store:
+  complete_block_timeout: 24h
   wal:
     ingestion_time_range_slack: 24h
 block_builder:
   wal:
     ingestion_time_range_slack: 24h
+# Search the live store for the whole test lifetime instead of only the last 15-30 min
+# (the backend is only consulted for data older than 24h, which never exists here).
+query_frontend:
+  search:
+    query_backend_after: 24h
+    query_ingesters_until: 24h

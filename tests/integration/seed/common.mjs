@@ -10,6 +10,8 @@ export const N_STEPS = WINDOW_S / STEP_S; // 720 samples per series
 const anchorEnv = Number(process.env.IT_ANCHOR || 0);
 export const ANCHOR_S = Math.floor((anchorEnv || Date.now() / 1000) / STEP_S) * STEP_S;
 export const ANCHOR_MS = ANCHOR_S * 1000;
+/** All data ends at the anchor: tests must evaluate "now" queries at this time (unix seconds), not at wall-clock now. */
+export const evalTime = () => ANCHOR_S;
 
 export const SERVICES = Array.from({ length: 12 }, (_, i) => `svc-${String(i).padStart(2, "0")}`);
 export const CODES = ["200", "404", "500"];

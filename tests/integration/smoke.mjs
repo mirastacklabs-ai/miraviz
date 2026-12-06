@@ -12,6 +12,9 @@ import {
   BIG_TRACE_INDEX,
   BIG_TRACE_SPANS,
   PROFILE_APP,
+  PROFILE_COUNT,
+  PROFILE_SAMPLE_TOTAL,
+  PROFILE_STACKS,
   buildMetrics,
   buildLogs,
   logCounts,
@@ -299,7 +302,19 @@ async function profiles() {
     const names = r.flamebearer.names;
     for (const n of ["main.fib", "main.handleRequest", "crypto/sha256.block"])
       if (!names.includes(n)) throw new Error(`${n} missing from flamegraph names`);
-    if (!(r.flamebearer.numTicks > 0)) throw new Error("numTicks is 0");
+    // 100 Hz CPU profile: total = profiles x samples x 10 ms (in ns). Pyroscope ingests asynchronously, so retry.
+    eq(r.flamebearer.numTicks, PROFILE_COUNT * PROFILE_SAMPLE_TOTAL * 10_000_000, "numTicks");
+    const fibTotal = PROFILE_STACKS.find(([f]) => f.at(-1) === "main.fib")[1];
+    const lvl = r.flamebearer.levels.flatMap((l) => {
+      const out = [];
+      for (let i = 0; i < l.length; i += 4) out.push([l[i + 1], r.flamebearer.names[l[i + 3]]]);
+      return out;
+    });
+    eq(
+      lvl.find(([, n]) => n === "main.fib")[0],
+      PROFILE_COUNT * fibTotal * 10_000_000,
+      "main.fib total",
+    );
     return `${names.length} frames, numTicks=${r.flamebearer.numTicks}`;
   });
   await check("pprof-app /debug/pprof/profile (CPU, 2s)", async () => {

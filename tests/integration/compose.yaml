@@ -42,9 +42,9 @@ services:
     image: grafana/loki:3.7.11
     command: ["-config.file=/etc/loki/local-config.yaml", "-log.level=warn"]
     ports: ["127.0.0.1:13100:3100"]
-    mem_limit: 512m
+    mem_limit: 384m
     environment:
-      GOMEMLIMIT: 400MiB
+      GOMEMLIMIT: 300MiB
     healthcheck:
       <<: *hc
       test: ["CMD", "/hc/busybox", "wget", "-qO-", "http://127.0.0.1:3100/ready"]
@@ -57,7 +57,7 @@ services:
     image: victoriametrics/victoria-logs:v1.55.0
     command: ["-retentionPeriod=2d", "-memory.allowedPercent=60"]
     ports: ["127.0.0.1:19428:9428"]
-    mem_limit: 256m
+    mem_limit: 128m
     healthcheck:
       <<: *hc
       test: ["CMD", "/hc/busybox", "wget", "-qO-", "http://127.0.0.1:9428/health"]
@@ -75,7 +75,7 @@ services:
       cluster.routing.allocation.disk.threshold_enabled: "false"
       ES_JAVA_OPTS: -Xms512m -Xmx512m
     ports: ["127.0.0.1:19200:9200"]
-    mem_limit: 1g
+    mem_limit: 1280m
     healthcheck:
       <<: *hc
       test:
@@ -96,7 +96,7 @@ services:
     ulimits:
       nofile: { soft: 65536, hard: 65536 }
     ports: ["127.0.0.1:19201:9200"]
-    mem_limit: 1g
+    mem_limit: 1280m
     healthcheck:
       <<: *hc
       test:
@@ -111,7 +111,7 @@ services:
     image: docker.elastic.co/elasticsearch/elasticsearch:8.19.5
     environment: *es-env
     ports: ["127.0.0.1:19202:9200"]
-    mem_limit: 1g
+    mem_limit: 1280m
     healthcheck:
       <<: *hc
       test:
@@ -127,7 +127,7 @@ services:
     ulimits:
       nofile: { soft: 65536, hard: 65536 }
     ports: ["127.0.0.1:19203:9200"]
-    mem_limit: 1g
+    mem_limit: 1280m
     healthcheck:
       <<: *hc
       test:

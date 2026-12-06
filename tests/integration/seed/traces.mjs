@@ -14,19 +14,18 @@ const targets = [
   ["tempo", process.env.TEMPO_URL || "http://tempo:4318", "/v1/traces", "otlp"],
   ["zipkin", process.env.ZIPKIN_URL || "http://zipkin:9411", "/api/v2/spans", "zipkin"],
 ];
-let seeded = 0;
+const missing = [];
 for (const [name, base, path, kind] of targets) {
   try {
     await fetch(base, { method: "GET" });
   } catch {
-    console.log(`traces: ${name} not reachable, skipped`);
+    missing.push(name);
     continue;
   }
   for (const t of traces) {
     const body = JSON.stringify(kind === "otlp" ? otlpPayload(t) : zipkinPayload(t));
     await http("POST", base + path, { headers: json, body });
   }
-  seeded++;
   console.log(`traces: ${name} seeded with ${traces.length} traces`);
 }
-if (!seeded) throw new Error("FAIL no trace backend reachable");
+if (missing.length) throw new Error(`FAIL trace backends unreachable: ${missing.join(", ")}`);

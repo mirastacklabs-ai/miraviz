@@ -111,14 +111,20 @@ const jobs = [
   ["elasticsearch-8", targets.es8, "/", bulk],
   ["opensearch-2", targets.os2, "/", bulk],
 ];
-let seeded = 0;
+// Every backend of the profile must be reachable: logs = 4, logs-compat = 2.
+const profile = process.argv[2] || "logs";
+const expected =
+  profile === "logs-compat"
+    ? ["elasticsearch-8", "opensearch-2"]
+    : ["loki", "victorialogs", "elasticsearch-9", "opensearch-3"];
+const missing = [];
 for (const [name, url, probe, fn] of jobs) {
+  if (!expected.includes(name)) continue;
   if (!(await up(url, probe))) {
-    console.log(`logs: ${name} not reachable, skipped`);
+    missing.push(name);
     continue;
   }
   await fn(url);
-  seeded++;
   console.log(`logs: ${name} seeded with ${lines.length} lines`);
 }
-if (!seeded) throw new Error("FAIL no log backend reachable");
+if (missing.length) throw new Error(`FAIL log backends unreachable: ${missing.join(", ")}`);
