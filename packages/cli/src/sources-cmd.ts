@@ -1,6 +1,5 @@
 // contracts §9: `miraviz sources list` and `miraviz sources test <name>`.
 import {
-  DEFAULT_LIMITS,
   MiravizError,
   SOURCES_FILE,
   canonicalJson,
@@ -36,8 +35,9 @@ export const SOURCES_USAGE = "sources list | test <name> [--json]";
 const bytes = (s: string): number => new TextEncoder().encode(s).length;
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
+/** Every untrusted field is sanitized (§11) before it reaches a terminal. */
 function diagLine(d: Diagnostic): string {
-  const where = `${d.file ?? ""}#${d.pointer}`;
+  const where = `${sanitizeText(d.file ?? "", 128)}#${sanitizeText(d.pointer, 300)}`;
   const hint = d.suggestion ? ` (${sanitizeText(d.suggestion, 300)})` : "";
   return `${d.severity} ${d.code} ${where}: ${sanitizeText(d.message, 300)}${hint}\n`;
 }
@@ -134,10 +134,9 @@ async function test(io: Io, json: boolean, cwd: string, name: string, deps: Deps
     ]);
   }
   const env = deps.env ?? loadEnv(cwd);
-  const def = config.sources[name] as SourceDef;
   const runtime = createConnectorRuntime({ config, env, ...deps.runtime });
-  const timeout = def.limits?.timeoutMs ?? DEFAULT_LIMITS.timeoutMs;
-  const probed: ProbeResult = await runtime.probe(name, AbortSignal.timeout(timeout));
+  // The HTTP client owns the timeout (limits.timeoutMs, timer-capped): this signal never fires.
+  const probed: ProbeResult = await runtime.probe(name, new AbortController().signal);
   const result: ProbeResult = {
     name: probed.name,
     type: probed.type,

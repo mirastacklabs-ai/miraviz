@@ -1,7 +1,7 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Connector, ConnectorType, ProbeResult } from "@miraviz/core";
 import { run } from "../src/index.js";
 import { loadSourcesConfig } from "../src/sources-config.js";
@@ -93,6 +93,24 @@ describe("loadSourcesConfig", () => {
     const r = loadSourcesConfig(cwd, { required: true });
     expect(r.diagnostics[0]?.code).toBe("E_SOURCES_CONFIG");
     expect(r.diagnostics[0]?.message).toContain("256 KiB");
+  });
+
+  it("a symlink to a file inside cwd is read; one pointing outside is E_SOURCES_CONFIG", () => {
+    writeFileSync(join(cwd, "real.json"), JSON.stringify(CONFIG));
+    symlinkSync(join(cwd, "real.json"), join(cwd, "miraviz.sources.json"));
+    expect(loadSourcesConfig(cwd, { required: true }).config).not.toBeNull();
+    rmSync(join(cwd, "miraviz.sources.json"));
+    const outside = mkdtempSync(join(tmpdir(), "miraviz-p6-out-"));
+    try {
+      writeFileSync(join(outside, "x.json"), JSON.stringify(CONFIG));
+      symlinkSync(join(outside, "x.json"), join(cwd, "miraviz.sources.json"));
+      const r = loadSourcesConfig(cwd, { required: true });
+      expect(r.config).toBeNull();
+      expect(r.diagnostics[0]?.code).toBe("E_SOURCES_CONFIG");
+      expect(r.diagnostics[0]?.message).toContain("outside");
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
   });
 
   it("a directory is E_SOURCES_CONFIG", () => {
@@ -367,5 +385,73 @@ describe("sources test", () => {
       env: { PROM_TOKEN: SECRET },
     });
     expect(a.out).toBe(b.out);
+  });
+});
+
+describe("sources: review fixes", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("human diagnostics never carry raw control or bidi characters", async () => {
+    const evil = "\u001b]0;x\u0007\u202e";
+    write(
+      JSON.stringify({
+        sources: {
+          [`bad${evil}`]: { type: "loki", url: "http://x.test", headers: { [`H${evil}`]: "v" } },
+          logs: { type: "loki", url: "http://x.test", [`unk${evil}`]: 1 },
+        },
+      }),
+    );
+    for (const sub of [["list"], ["test", "logs"]]) {
+      const r = await exec(["sources", ...sub]);
+      expect(r.code).toBe(2);
+      const all = r.out + r.err;
+      const bad = [...all].filter((ch) => {
+        const c = ch.charCodeAt(0);
+        return (c < 0x20 && c !== 0x0a) || (c >= 0x7f && c <= 0x9f) || (c >= 0x202a && c <= 0x202e);
+      });
+      expect(bad).toEqual([]);
+      expect(all).toContain("E_SOURCES_CONFIG");
+    }
+  });
+
+  it("a hung backend gives F_TIMEOUT from the client, exit 4; huge timeoutMs is not E_INTERNAL", async () => {
+    for (const timeoutMs of [50, 9999999999]) {
+      write({
+        sources: { logs: { type: "loki", url: "http://loki.test", limits: { timeoutMs } } },
+      });
+      // A fake connector over the real HTTP client; only the global fetch is faked (never a real endpoint).
+      vi.stubGlobal(
+        "fetch",
+        (_u: string, init: RequestInit) =>
+          new Promise<Response>((_res, rej) => {
+            init.signal?.addEventListener("abort", () => rej(new Error("aborted")));
+            if (timeoutMs > 1000) setTimeout(() => rej(new Error("boom")), 100);
+          }),
+      );
+      let out = "";
+      const code = await run(
+        ["sources", "test", "logs", "--json"],
+        { out: (s) => (out += s), err: () => undefined },
+        {
+          cwd,
+          env: {},
+          runtime: {
+            connectors: {
+              loki: fake("loki", async (src, http, signal) => {
+                await http.request({ method: "GET", path: ["ready"] }, signal);
+                return { name: src.name, type: src.type, ok: true, latencyMs: 0 };
+              }),
+            },
+          },
+        },
+      );
+      const doc = JSON.parse(out);
+      expect(code).toBe(4);
+      expect(doc.result.error.code).not.toBe("E_INTERNAL");
+      if (timeoutMs === 50) {
+        expect(doc.result.error.code).toBe("F_TIMEOUT");
+        expect(doc.result.error.message).toContain("no response within 50 ms");
+      }
+    }
   });
 });
