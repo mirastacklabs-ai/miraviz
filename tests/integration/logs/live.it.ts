@@ -74,6 +74,7 @@ d("serve --live on log backends (needs scripts/it.sh test logs)", () => {
   it.each(all.map((b) => [b.name, b] as [string, Backend]))(
     "%s: spec.time returns every seeded line; the table is complete, the chart counts by level",
     async (name) => {
+      // All 20k rows come back: the live cap is the 16 MiB LIVE_LOG_TABLE_MAX_BYTES budget plus maxLogLines (contracts §5.8, D-11).
       const t = await panel(name, "table");
       expect(t.status, t.text.slice(0, 300)).toBe(200);
       const tp = t.json as unknown as Payload;

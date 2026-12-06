@@ -159,7 +159,8 @@ export function volumeByLevel(
 }
 
 async function count(b: Backend): Promise<number> {
-  const get = async (path: string): Promise<string> => (await fetch(b.url + path)).text();
+  const get = async (path: string): Promise<string> =>
+    (await fetch(b.url + path, { signal: AbortSignal.timeout(5000) })).text();
   if (b.type === "loki") {
     const q = encodeURIComponent('sum(count_over_time({service=~".+"}[361m]))');
     const j = JSON.parse(await get(`/loki/api/v1/query?query=${q}&time=${anchorS}`)) as {
@@ -178,21 +179,24 @@ async function count(b: Backend): Promise<number> {
 }
 
 /** Right after `seed` a backend may still serve a partial result (Loki reads from its ingesters while they settle): the
- *  smoke test polls for the same reason. Waits up to 90 s until every backend holds all seeded lines. */
+ *  smoke test polls for the same reason. Each backend gets its own 90 s until it holds all seeded lines. */
 export async function waitSeeded(bs: Backend[]): Promise<void> {
-  const deadline = Date.now() + 90_000;
   for (const b of bs) {
+    const deadline = Date.now() + 90_000;
     let n = -1;
-    while (Date.now() < deadline) {
+    let last = "no answer";
+    for (;;) {
       try {
         n = await count(b);
-      } catch {
+        last = String(n);
+      } catch (e) {
         n = -1;
+        last = `error: ${(e as Error).message}`;
       }
-      if (n === lines.length) break;
+      if (n === lines.length || Date.now() >= deadline) break;
       await new Promise((r) => setTimeout(r, 1000));
     }
     if (n !== lines.length)
-      throw new Error(`${b.name}: ${n} of ${lines.length} seeded lines after 90 s`);
+      throw new Error(`${b.name}: last count ${last} of ${lines.length} seeded lines after 90 s`);
   }
 }

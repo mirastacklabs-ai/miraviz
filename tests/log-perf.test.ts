@@ -93,29 +93,34 @@ describe("100k log lines -> HTML (M6)", () => {
       `LG5 perf: ${N} lines -> ${bytes} bytes (${(bytes / 1048576).toFixed(2)} MiB) in ${ms} ms`,
     );
     expect(bytes).toBeLessThan(3 * 1024 * 1024);
+    expect(ms).toBeLessThan(30_000);
 
     const html = readFileSync(file, "utf8");
-    const m = /<script type="application\/json" id="miraviz-data">([\s\S]*?)<\/script>/.exec(html);
-    expect(m).not.toBeNull();
-    const page = JSON.parse((m as RegExpExecArray)[1] as string) as {
-      panels: Record<string, any>;
+    const grab = (id: string): any => {
+      const m = new RegExp(`<script type="application/json" id="${id}">([\\s\\S]*?)</script>`).exec(
+        html,
+      );
+      expect(m, id).not.toBeNull();
+      return JSON.parse((m as RegExpExecArray)[1] as string);
     };
-    // The volume chart sums to every line, per level.
+    const page = grab("miraviz-data") as { panels: Record<string, any> };
+    const config = grab("miraviz-config") as { panels: Array<{ id: string; option: any }> };
+    // The volume chart sums to every line, per level name.
+    const names: string[] = (config.panels.find((p) => p.id === "volume")?.option.series ?? []).map(
+      (s: { name: string }) => s.name,
+    );
     const vol = page.panels["volume"];
     const perLevel: Record<string, number> = {};
     for (const [i, s] of (vol.seriesData as Array<Array<[number, number | null]>>).entries())
-      perLevel[String(i)] = s.reduce((a, p) => a + (p[1] ?? 0), 0);
-    const total = Object.values(perLevel).reduce((a, b) => a + b, 0);
-    expect(total).toBe(N);
-    expect(Object.values(perLevel).sort((a, b) => a - b)).toEqual(
-      Object.values(byLevel).sort((a, b) => a - b),
-    );
+      perLevel[names[i] as string] = s.reduce((a, p) => a + (p[1] ?? 0), 0);
+    expect(perLevel).toEqual(byLevel);
+    expect(Object.values(perLevel).reduce((a, b) => a + b, 0)).toBe(N);
     // The table: the newest 10k rows, a visible notice.
     const tbl = page.panels["lines"];
     expect(tbl.widget.rows).toHaveLength(10_000);
     expect(tbl.widget.totalRows).toBe(N);
     expect(tbl.widget.truncated).toBe(true);
-    expect(tbl.notices.join(" ")).toMatch(/10000|10,000/);
+    expect(tbl.notices).toContain("showing 10,000 of 100,000 lines");
     expect(JSON.stringify(tbl.widget.rows[0])).toContain(String(T0 + (N - 1) * 200));
   }, 120_000);
 });

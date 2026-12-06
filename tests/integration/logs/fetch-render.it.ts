@@ -108,11 +108,9 @@ d("logs fetch -> snapshot -> render (needs scripts/it.sh test logs)", () => {
         const e = byTs.get(l.ts);
         expect(e, `ts ${l.ts}`).toBeDefined();
         if (e === undefined) continue;
-        if (e.message !== l.message || e.level.toLowerCase() !== l.level) {
-          expect(e, `line at ${l.ts}`).toMatchObject({ message: l.message, level: l.level });
-        }
-        if (e.labels["service"] !== l.service)
-          expect(e.labels["service"], `service at ${l.ts}`).toBe(l.service);
+        expect(e.message, `message at ${l.ts}`).toBe(l.message);
+        expect(e.level.toLowerCase(), `level at ${l.ts}`).toBe(l.level);
+        expect(e.labels["service"], `service at ${l.ts}`).toBe(l.service);
       }
       // Newest first, and the one line with the needle.
       expect(entries[0]?.ts).toBe((lines[lines.length - 1] as { ts: number }).ts);
@@ -198,26 +196,25 @@ d("logs fetch -> snapshot -> render (needs scripts/it.sh test logs)", () => {
     expect(r.out + r.err).not.toContain(SECRET);
   });
 
-  it("a query that matches nothing fetches an empty dataset (not an error)", () => {
-    const b = all[0] as Backend;
-    const empty =
-      b.type === "loki"
-        ? { expr: '{service="no-such-service-lg5"}' }
-        : b.type === "victorialogs"
-          ? { expr: "no_such_word_lg5" }
-          : {
-              ...b.query,
-              query: { term: { service: "no-such-service-lg5" } },
-            };
-    put(
-      cwd,
-      "empty.miraviz.json",
-      logSpec(b, { data: { lines: { source: b.name, query: empty } } }),
-    );
-    const f = cli(cwd, ["fetch", "empty.miraviz.json"]);
-    expect(f.code, f.out + f.err).toBe(0);
-    expect((f.json["entries"] as Array<{ count: number }>)[0]?.count).toBe(0);
-  });
+  it.each(all.map((b) => [b.name, b] as [string, Backend]))(
+    "%s: a query that matches nothing fetches an empty dataset (not an error)",
+    (name, b) => {
+      const empty =
+        b.type === "loki"
+          ? { expr: '{service="no-such-service-lg5"}' }
+          : b.type === "victorialogs"
+            ? { expr: "no_such_word_lg5" }
+            : { ...b.query, query: { term: { service: "no-such-service-lg5" } } };
+      put(
+        cwd,
+        `empty-${name}.miraviz.json`,
+        logSpec(b, { data: { lines: { source: b.name, query: empty } } }),
+      );
+      const f = cli(cwd, ["fetch", `empty-${name}.miraviz.json`]);
+      expect(f.code, f.out + f.err).toBe(0);
+      expect((f.json["entries"] as Array<{ count: number }>)[0]?.count).toBe(0);
+    },
+  );
 });
 
 // D-86: a LogQL / LogsQL metric query snapshot holds metric data and round-trips through render.
@@ -260,20 +257,26 @@ describe.skipIf(!enabled || metricBackends.length === 0)(
         }>;
         expect(series.length).toBeGreaterThanOrEqual(4);
         const sums: Record<string, number> = {};
+        const want: Record<string, number> = {};
         for (const s of series) {
           const lvl = (s.labels["level"] ?? "").toLowerCase();
+          expect(s.points.length, `series ${lvl} has points`).toBeGreaterThan(0);
           for (const [t, v] of s.points) {
+            sums[lvl] = (sums[lvl] ?? 0) + (v ?? 0);
             if (b.type === "loki") {
               // count_over_time[5m] at t: lines in (t - 5 min, t]
-              const want = lines.filter(
+              const w = lines.filter(
                 (l) => l.level === lvl && l.ts > t - STEP_MS && l.ts <= t,
               ).length;
-              expect(v, `${lvl}@${iso(t / 1000)}`).toBe(want);
+              expect(v, `${lvl}@${iso(t / 1000)}`).toBe(w);
+              want[lvl] = (want[lvl] ?? 0) + w;
             }
-            sums[lvl] = (sums[lvl] ?? 0) + (v ?? 0);
           }
         }
-        if (b.type === "victorialogs") expect(sums).toEqual(counts);
+        for (const [lvl, n] of Object.entries(sums)) expect(n, `${lvl} sum`).toBeGreaterThan(0);
+        expect(Object.keys(sums).sort()).toEqual(Object.keys(counts).sort());
+        // Loki: totals equal the seeded lines in the covered windows; VictoriaLogs buckets cover the whole range.
+        expect(sums).toEqual(b.type === "loki" ? want : counts);
 
         // render from the snapshot alone
         const r = cli(cwd, [
