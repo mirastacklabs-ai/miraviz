@@ -8,7 +8,7 @@ import {
   type JsonValue,
 } from "@miraviz/core";
 import { bucketGrid } from "./buckets.js";
-import { metricInputs, unitOf, type Obj } from "./common.js";
+import { metricInputs, precisionForSpan, unitOf, type Obj } from "./common.js";
 import { textStyle, tooltipBox, valueAxis } from "./shared.js";
 
 /** D-90: at most this many heatmap columns; longer series are averaged in consecutive groups. */
@@ -83,7 +83,7 @@ export function buildHistogram(input: EChartsPanelInput): EChartsOptionJson {
 
 function timeLabels(times: number[]): string[] {
   const span = times.length > 0 ? (times[times.length - 1] as number) - (times[0] as number) : 0;
-  const precision = span < 5 * 60_000 ? "s" : span < 2 * 86_400_000 ? "min" : "day";
+  const precision = precisionForSpan(span);
   return times.map((t) => formatTime(t, precision));
 }
 

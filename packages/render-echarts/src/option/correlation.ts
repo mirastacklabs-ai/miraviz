@@ -11,10 +11,17 @@ import {
   type MetricData,
   type MetricPoint,
 } from "@miraviz/core";
-import { metricInputs, placeholder, timeAxisLabelLayout, type Obj } from "./common.js";
+import {
+  metricInputs,
+  placeholder,
+  precisionForSpan,
+  timeAxisLabelLayout,
+  type Obj,
+} from "./common.js";
 import { pairOf, textStyle, tooltipBox, valueAxis } from "./shared.js";
 
-/** D-30: a scatter series whose colour label is missing is grouped and named this. */
+/** D-30: a scatter series whose colour label is missing is named this. It is grouped under the key `null`, so a
+ *  literal "(none)" label value is a separate series (Q06). */
 const NONE = "(none)";
 
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -43,7 +50,7 @@ export function buildScatter(input: EChartsPanelInput): EChartsOptionJson {
     if (m === undefined) ySeries.set(key, (m = new Map()));
     for (const [ts, v] of s.points) if (v !== null && !m.has(ts)) m.set(ts, v);
   }
-  const groups = new Map<string, Array<[number, number, number]>>(); // colour value -> [ts, x, y]
+  const groups = new Map<string | null, Array<[number, number, number]>>(); // colour value (null = missing) -> [ts, x, y]
   const seen = new Set<string>();
   for (const s of xd.series) {
     const key = withoutName(s.labels);
@@ -51,7 +58,7 @@ export function buildScatter(input: EChartsPanelInput): EChartsOptionJson {
     seen.add(key);
     const m = ySeries.get(key);
     if (m === undefined) continue;
-    const g = color === undefined ? "" : (s.labels[color] ?? NONE);
+    const g = color === undefined ? "" : (s.labels[color] ?? null);
     let list = groups.get(g);
     if (list === undefined) groups.set(g, (list = []));
     for (const [ts, v] of s.points) {
@@ -59,13 +66,19 @@ export function buildScatter(input: EChartsPanelInput): EChartsOptionJson {
       if (v !== null && y !== undefined) list.push([ts, v, y]);
     }
   }
-  const keys = color === undefined ? [""] : [...groups.keys()].sort(cmp);
+  const keys: Array<string | null> =
+    color === undefined
+      ? [""]
+      : [
+          ...[...groups.keys()].filter((k): k is string => k !== null).sort(cmp),
+          ...(groups.has(null) ? [null] : []),
+        ];
   const fallback =
     metricName(xd) !== undefined && metricName(yd) !== undefined
       ? `${metricName(yd)} vs ${metricName(xd)}`
       : "points";
   const planned = keys.map((k, i) => ({
-    name: color === undefined ? fallback : k,
+    name: color === undefined ? fallback : (k ?? NONE),
     color: theme.palette[i % theme.palette.length] as string,
     data: (groups.get(k) ?? [])
       .sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2])
@@ -132,7 +145,7 @@ function extent(inputs: MetricData[]): { span: number; precision: "s" | "min" | 
     }
   }
   const span = hi > lo ? hi - lo : 0;
-  return { span, precision: !(span >= 5 * 60_000) ? "s" : span < 2 * 86_400_000 ? "min" : "day" };
+  return { span, precision: precisionForSpan(span) };
 }
 
 /** `line-dual-axis`: data[0] on the left axis (`encoding.y`), data[1] on the right axis (`encoding.y2`). */

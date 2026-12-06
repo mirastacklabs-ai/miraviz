@@ -31,7 +31,7 @@ const cmp = (a: number, b: number): number => (a < b ? -1 : a > b ? 1 : 0);
  *  Series are grouped into instances by their labels without `le` (and by input); each instance is de-cumulated per
  *  timestamp over its buckets sorted by bound (negative deltas clamp to 0; a null bucket makes itself and the next
  *  one null); instances are then summed per bucket and timestamp (null only when every contribution is null).
- *  The `+Inf` bin is dropped when it is 0 or null everywhere (D-89). */
+ *  The `+Inf` bin is dropped when it is 0 or null everywhere (D-89). Without a `+Inf` series there is no overflow bin: counts above the last bound are not invented. */
 export function bucketGrid(inputs: MetricData[]): BucketGrid {
   const totals = new Map<number, Map<number, number | null>>(); // bound -> ts -> sum
   const texts = new Map<number, string>();
@@ -65,7 +65,8 @@ export function bucketGrid(inputs: MetricData[]): BucketGrid {
         let prev: number | null = 0;
         for (const b of bounds) {
           const v = (byBound.get(b) as Map<number, number | null>).get(ts) ?? null;
-          const delta: number | null = v === null || prev === null ? null : Math.max(0, v - prev);
+          const raw: number | null = v === null || prev === null ? null : v - prev;
+          const delta = raw === null || raw < 0 ? null : raw; // a decrease (counter reset) is unknown, not 0 (Q04)
           prev = v;
           let t = totals.get(b);
           if (t === undefined) totals.set(b, (t = new Map()));

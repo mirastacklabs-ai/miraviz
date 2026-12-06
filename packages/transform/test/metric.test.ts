@@ -329,6 +329,40 @@ describe("bucketize", () => {
     expect(o.series.map((s) => s.labels["le"])).toEqual(["10", "100", "1000", "+Inf"]);
     expect(o.series.map((s) => vals(s))).toEqual([[2], [3], [4], [4]]);
   });
+  it("linear bounds keep the raw float when it is above the rounded text (Q05)", () => {
+    const o = runMetric(met([ser({}, [0]), ser({}, [1 / 3]), ser({}, [2 / 3]), ser({}, [1])]), [
+      { op: "bucketize", buckets: 3 },
+    ]);
+    expect(o.series.map((s) => s.labels["le"])).toEqual([
+      "0.333333333333",
+      "0.666666666667",
+      "1",
+      "+Inf",
+    ]);
+    expect(o.series.map((s) => vals(s))).toEqual([[2], [3], [4], [4]]);
+  });
+  it("negative linear range (Q05)", () => {
+    const o = runMetric(met([ser({}, [-10]), ser({}, [-5]), ser({}, [0])]), [
+      { op: "bucketize", buckets: 2 },
+    ]);
+    expect(o.series.map((s) => s.labels["le"])).toEqual(["-5", "0", "+Inf"]);
+    expect(o.series.map((s) => vals(s))).toEqual([[2], [3], [3]]);
+  });
+  it("log scale with min <= 0 (zero or negative) falls back to linear (Q05)", () => {
+    const o = runMetric(met([ser({}, [-1]), ser({}, [4])]), [
+      { op: "bucketize", buckets: 2, scale: "log" },
+    ]);
+    expect(o.series.map((s) => s.labels["le"])).toEqual(["1.5", "4", "+Inf"]);
+    expect(o.series.map((s) => vals(s))).toEqual([[1], [2], [2]]);
+  });
+  it("non-finite values are skipped: no RangeError, NaN never lands in +Inf (Q05)", () => {
+    const o = runMetric(met([ser({}, [1]), ser({}, [NaN]), ser({}, [Infinity]), ser({}, [3])]), [
+      { op: "bucketize", buckets: 2 },
+    ]);
+    expect(o.series.map((s) => s.labels["le"])).toEqual(["2", "3", "+Inf"]);
+    expect(o.series.map((s) => vals(s))).toEqual([[1], [2], [2]]);
+    expect(runMetric(met([ser({}, [NaN, -Infinity])]), [{ op: "bucketize" }]).series).toEqual([]);
+  });
   it("no values gives no series; constant values collapse bounds", () => {
     expect(runMetric(met([ser({}, [null])]), [{ op: "bucketize" }]).series).toEqual([]);
     const o = runMetric(met([ser({}, [3, 3])]), [{ op: "bucketize", buckets: 4 }]);

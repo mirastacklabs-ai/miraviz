@@ -284,7 +284,7 @@ export function bucketize(d: MetricData, p: P<"bucketize">): MetricData {
         arr = [];
         perTs.set(t, arr);
       }
-      if (v === null) continue;
+      if (v === null || !Number.isFinite(v)) continue; // NaN / ±Infinity are skipped (Q05)
       arr.push(v);
       if (v < min) min = v;
       if (v > max) max = v;
@@ -295,8 +295,9 @@ export function bucketize(d: MetricData, p: P<"bucketize">): MetricData {
   const bounds: number[] = [];
   for (let i = 1; i <= n; i++) {
     const b = i === n ? max : log ? min * Math.pow(max / min, i / n) : min + ((max - min) * i) / n;
-    // Round like the label text (12 significant digits), so a value equal to the printed bound is counted.
-    bounds.push(i === n ? max : Math.min(roundSig(b, 12), max));
+    // The larger of the raw float and the printed (12 significant digits) bound, so a value equal to the label is
+    // counted (1000^(1/3) = 9.999999999999998 prints as 10) and no value the raw bound counted is lost.
+    bounds.push(i === n ? max : Math.min(Math.max(b, roundSig(b, 12)), max));
   }
   // Dedup on the rounded text, keeping the last duplicate (its bound is the largest, so counts stay cumulative).
   const texts: Array<{ text: string; bound: number }> = [];

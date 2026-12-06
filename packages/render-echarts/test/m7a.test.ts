@@ -46,7 +46,7 @@ describe("histogram", () => {
     expect(o.series[0].data).toEqual([1, 2]);
   });
 
-  it("clamps non-monotonic buckets at 0, ignores series with a bad le, null gaps", () => {
+  it("a negative delta (counter reset) is null, not 0; bad le ignored; null gaps (Q04)", () => {
     const d = metric([
       { labels: { le: "1" }, values: [5, null] },
       { labels: { le: "2" }, values: [3, 4] },
@@ -55,8 +55,31 @@ describe("histogram", () => {
     ]);
     const o = buildOption(input("histogram", [d], HINT)) as any;
     expect(o.xAxis.data).toEqual(["1", "2"]);
-    // t0: le1 = 5, le2 = max(0, 3-5) = 0; t1: le1 null, le2 null (previous bucket unknown)
-    expect(o.series[0].data).toEqual([5, 0]);
+    // t0: le1 = 5, le2 = 3-5 < 0 -> null; t1: le1 null, le2 null (previous bucket unknown)
+    expect(o.series[0].data).toEqual([5, null]);
+  });
+
+  it("without a +Inf series there is no overflow bin; counts above the last bound are not invented (Q04)", () => {
+    const d = metric([
+      { labels: { le: "1" }, values: [2] },
+      { labels: { le: "5" }, values: [3] },
+    ]);
+    const o = buildOption(input("histogram", [d], HINT)) as any;
+    expect(o.xAxis.data).toEqual(["1", "5"]);
+    expect(o.series[0].data).toEqual([2, 1]);
+  });
+
+  it("log scale: a bin whose mean is <= 0 is null; linear keeps 0 (Q08)", () => {
+    const d = metric([
+      { labels: { le: "1" }, values: [0, 0] },
+      { labels: { le: "5" }, values: [3, 3] },
+    ]);
+    const lin = buildOption(input("histogram", [d], HINT)) as any;
+    expect(lin.series[0].data).toEqual([0, 3]);
+    const log = buildOption(
+      input("histogram", [d], { ...HINT, encoding: { y: { scale: "log" } } }),
+    ) as any;
+    expect(log.series[0].data).toEqual([null, 3]);
   });
 
   it("no bucket series gives an empty chart", () => {
@@ -132,6 +155,12 @@ describe("heatmap", () => {
     expect(o.xAxis.data.length).toBe(400); // ceil(1200/500) = 3 per group -> 400 columns
     expect(o.series[0].data[0]).toEqual([0, 0, 1]); // mean(0,1,2)
     expect(o.series[0].data[1]).toEqual([0, 1, 10]); // +Inf: delta 10 constant
+  });
+
+  it("ignores encoding.y.scale (Q08)", () => {
+    const a = buildOption(input("heatmap", [HIST], HINT));
+    const b = buildOption(input("heatmap", [HIST], { ...HINT, encoding: { y: { scale: "log" } } }));
+    expect(b).toEqual(a);
   });
 
   it("svg target has no tooltip", () => {
@@ -247,6 +276,40 @@ describe("scatter (metric correlation)", () => {
     expect(e.xAxis.type).toBe("log");
     expect(e.yAxis.type).toBe("log");
     expect(e.yAxis.axisLabel.formatter).toBe("$mv:value:percent");
+  });
+
+  it("a literal (none) label value and a missing label are separate series (Q06)", () => {
+    const x = metric([
+      { labels: { __name__: "c", k: "(none)" }, values: [1] },
+      { labels: { __name__: "c", k: "z" }, values: [2] },
+      { labels: { __name__: "c" }, values: [3] },
+    ]);
+    const y = metric([
+      { labels: { __name__: "m", k: "(none)" }, values: [10] },
+      { labels: { __name__: "m", k: "z" }, values: [20] },
+      { labels: { __name__: "m" }, values: [30] },
+    ]);
+    const o = buildOption(input("scatter", [x, y], { ...opts, encoding: { color: "k" } })) as any;
+    expect(o.series.map((s: any) => s.name)).toEqual(["(none)", "z", "(none)"]);
+    expect(o.series.map((s: any) => s.data)).toEqual([[[1, 10]], [[2, 20]], [[3, 30]]]);
+  });
+
+  it("duplicate label keys: the first series wins on each side; unmatched series are dropped (Q06)", () => {
+    const x = metric([
+      { labels: { __name__: "a", h: "1" }, values: [1, 2] },
+      { labels: { __name__: "b", h: "1" }, values: [100, 200] },
+      { labels: { __name__: "a", h: "only-x" }, values: [7, 7] },
+    ]);
+    const y = metric([
+      { labels: { __name__: "m", h: "1" }, values: [10, null] },
+      { labels: { __name__: "n", h: "1" }, values: [50, 60] },
+    ]);
+    const o = buildOption(input("scatter", [x, y], opts)) as any;
+    // x: first series of key h=1; y: first non-null value per timestamp in series order (t1 comes from the 2nd y series)
+    expect(o.series[0].data).toEqual([
+      [1, 10],
+      [2, 60],
+    ]);
   });
 
   it("needs exactly two metric inputs", () => {
@@ -387,6 +450,26 @@ describe("M7a goldens and determinism", () => {
     }
   }
 
+  it("html tooltips and formatters are only $mv: placeholders or absent (Q03)", () => {
+    const walk = (v: any, path: string, out: Array<[string, unknown]>) => {
+      if (Array.isArray(v)) v.forEach((x, i) => walk(x, `${path}[${i}]`, out));
+      else if (v !== null && typeof v === "object") {
+        for (const [k, x] of Object.entries(v)) {
+          if (k === "formatter") out.push([`${path}.${k}`, x]);
+          if (k !== "data") walk(x, `${path}.${k}`, out);
+        }
+      }
+    };
+    for (const [name, mk] of cases) {
+      const found: Array<[string, unknown]> = [];
+      walk(buildOption(mk("html", "light")), name, found);
+      for (const [path, f] of found) {
+        expect(typeof f, path).toBe("string");
+        expect(f as string, path).toMatch(/^\$mv:(value|time|tooltip)(:[^:]*)?$/);
+      }
+    }
+  });
+
   it("every placeholder is accepted by hydrateOption", () => {
     for (const [, mk] of cases) {
       expect(() => hydrateOption(buildOption(mk("html", "light")))).not.toThrow();
@@ -400,6 +483,36 @@ describe("hostile labels", () => {
     expect(svg).not.toContain("<script");
     for (const tag of svg.match(/<[^<>]*>/g) ?? []) expect(tag).not.toMatch(/onerror|alert\(/);
   };
+  it("heatmap: hostile instance labels never reach the option; a hostile unit is plain text (Q03)", () => {
+    const d = metric(
+      HOSTILE.flatMap((h, i) => [
+        { labels: { job: h, le: "1" }, values: [1 + i, 2] },
+        { labels: { job: h, le: "+Inf" }, values: [2 + i, 4] },
+      ]),
+    );
+    const enc = { y: { unit: HOSTILE[0] as string } };
+    for (const target of ["html", "svg"] as const) {
+      const o = buildOption(input("heatmap", [d], { target, ...HINT, encoding: enc })) as any;
+      const json = JSON.stringify(o);
+      expect(json).not.toContain("</script>");
+      expect(o.visualMap.text[0]).toContain("<img src=x onerror=alert(1)>"); // data, drawn as text
+      expect(o.xAxis.data.every((t: string) => /^[0-9: -]+$/.test(t))).toBe(true);
+      if (target === "html") {
+        const h = hydrateOption(o) as any;
+        expect(typeof h.tooltip).toBe("object");
+        expect(h.tooltip.formatter).toBeUndefined();
+      }
+    }
+    const svg = renderOptionSvg(
+      buildOption(input("heatmap", [d], { target: "svg", ...HINT, encoding: enc })),
+      size,
+      0,
+    );
+    bad(svg);
+    expect(svg).toContain("&lt;img src=x onerror=alert(1)&gt;");
+    expectGolden("render-echarts/svg/heatmap-hostile.svg", svg);
+  });
+
   it("hostile le text, series names, color values and units render escaped in SVG", () => {
     const h = metric([{ labels: { x: HOSTILE[1] as string }, values: [1, 2, 3] }], HOSTILE[0]);
     const hostileLe = metric([
