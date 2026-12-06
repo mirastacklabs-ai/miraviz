@@ -646,8 +646,16 @@ export interface Layout { columns?: 1 | 2 | 3 | 4 }   // default 1; panels fill 
 ## 4. Sources config (`miraviz.sources.json`, `schema/sources-v1.json`)
 
 Read from `<cwd>/miraviz.sources.json` only (no upward search). The file is committable and holds **no secrets**: only
-env-var names. File ≤ 256 KiB. Every object has `additionalProperties: false`. A missing file, invalid JSON or a schema
-violation → `E_SOURCES_CONFIG`. The pointer is into the sources file and the diagnostic's `file` names it.
+env-var names. File ≤ 256 KiB. Every object has `additionalProperties: false`. Invalid JSON, a duplicate key or a
+schema violation → `E_SOURCES_CONFIG`. The pointer is into the sources file and the diagnostic's `file` names it.
+
+**When the file is required:** only `fetch`, `serve --live` and `sources list|test` need it; for them a missing file
+→ `E_SOURCES_CONFIG`. `validate` and `render` work without it (the D-06 share-snapshots flow). In that case
+`E_SOURCE_UNKNOWN` is skipped, and the connector type for `E_QUERY_SHAPE` and the D-12 time rule comes from each
+entry's snapshot `provenance.connector`.
+
+**Lazy resolution:** only the sources used by the entries being fetched are resolved (`resolveSource`). A missing env
+var for an unused source never fails.
 
 ```ts
 export interface SourcesConfig {
@@ -688,8 +696,9 @@ export declare function parseSourcesConfig(text: string, file: string): { config
 Rules:
 - `flavor` is allowed only on `prometheus` and `elasticsearch`. VictoriaTraces is `type: "jaeger"` whose `url` includes
   its Jaeger API prefix (D-07).
-- `headers` MUST NOT name `Authorization`, `Proxy-Authorization`, `Cookie` or `X-Api-Key` (case-insensitive) →
-  `E_SOURCES_CONFIG`. Credentials go through `auth`.
+- `headers` MUST NOT name `Authorization`, `Proxy-Authorization`, `Cookie`, `X-Api-Key`, `Host`, `Content-Length`,
+  `Content-Type`, `Transfer-Encoding`, `Connection`, `TE` or `Upgrade` (case-insensitive) → `E_SOURCES_CONFIG`.
+  Credentials go through `auth`; the client owns the transport headers.
 - **Secret values** come from `loadEnv(cwd)`, which reads `<cwd>/.env.local` and `process.env`. `process.env` wins when
   both define a name. `.env.local` format: `KEY=VALUE` lines, `#` comment lines, blank lines, optional matching `'`/`"`
   quotes around VALUE, no expansion. A referenced env var that is missing or empty → `F_AUTH` with message
@@ -779,7 +788,11 @@ Key sniffing on the ≤ 64 KiB head may use a tolerant prefix scan. A wrong gues
 - **otlp-traces / jaeger / zipkin-v2:** service from the `service.name` resource attribute / `process.serviceName` /
   `localEndpoint.serviceName`. Status: OTLP code 2, Jaeger tag `error=true` or a Zipkin `error` tag → `error`; OTLP
   code 1 → `ok`; else `unset`. µs × 1000 → ns. Zipkin accepts `Span[]` and `Span[][]`. Remaining tags → `attrs`.
-- **pprof:** sample type = `default_sample_type` if set, else the last sample type. Units: `nanoseconds` → `cpu-ns`;
+  **Ids:** a trace id of 32 or span id of 16 hex chars is lowercased as-is. Any other id (OTLP JSON from Tempo uses
+  base64) is base64-decoded and written as lowercase hex. An id that is neither → `E_PARSE`.
+- **pprof:** `parse` accepts both gzip-compressed and raw protobuf input: it gunzips when the input starts with `1f 8b`,
+  else decodes directly. Pyroscope returns raw protobuf, and its format is passed explicitly, never detected. Sample
+  type = `default_sample_type` if set, else the last sample type. Units: `nanoseconds` → `cpu-ns`;
   `microseconds`/`milliseconds`/`seconds` → scaled to `cpu-ns`; `bytes` → `bytes`; else `count`. Frame = function name,
   or `0x<address>` if none. Inlined functions expand root → leaf.
 - **collapsed:** `a;b;c 123` → stack `["a","b","c"]`, value 123, unit `count`. Duplicate stacks are summed.
@@ -809,27 +822,38 @@ From the uniform `__name__`, after stripping `_total`/`_bucket`/`_sum`/`_count`:
 ### 5.2 Connectors (`@miraviz/connectors`)
 
 ```ts
+/** Holds secrets. Implemented as a class whose headers sit in a #private field, exposed only to the HttpClient through
+ *  a module-internal accessor. toJSON() and [util.inspect.custom]() both return { name, type }, so neither
+ *  JSON.stringify, console.log nor util.inspect can reveal a secret. */
 export interface ResolvedSource {
   readonly name: string;
   readonly type: ConnectorType;
   readonly flavor?: string;
   readonly url: URL;
-  readonly headers: Readonly<Record<string, string>>;   // static headers + auth header: SECRET
   readonly limits: Readonly<FetchLimits>;               // DEFAULT_LIMITS overlaid with the source's limits
-  toJSON(): { name: string; type: ConnectorType };      // redaction: headers are never serialized
+  // no public headers/secret members
+  toJSON(): { name: string; type: ConnectorType };
 }
 export interface ResolvedRange { fromMs: number; toMs: number; stepMs: number }
 
 export interface HttpRequest {
   method: 'GET' | 'POST';
-  path: string;                          // appended to source.url's path
-  params?: Record<string, string>;       // query string, keys in sorted order
+  /** Path segments appended to source.url's path. Each is encodeURIComponent-encoded by the client. A segment that is
+   *  empty, '.', '..' or contains '/', '?' or '#' before encoding → F_QUERY ("invalid path"), and nothing is sent. */
+  path: string[];
+  params?: Record<string, string>;       // query string, keys in sorted order, URLSearchParams-encoded
   body?: string | Uint8Array;            // JSON bodies are canonical JSON (§11)
-  headers?: Record<string, string>;      // request-specific (Accept, Content-Type)
+  headers?: Record<string, string>;      // request-specific only: Accept, Content-Type
 }
 export interface HttpResponse { status: number; headers: Record<string, string>; body: Uint8Array }
-/** Shared client: adds the source headers, enforces timeoutMs (F_TIMEOUT) and maxResponseBytes (F_LIMIT), queues past
- *  maxConcurrency, maps transport errors and statuses (5.2.2). Never logs headers or bodies. */
+/** Shared client (one per process; queues per source):
+ *  - adds the source's static and auth headers;
+ *  - redirect: 'manual' — any 3xx → F_UNREACHABLE ("redirect to <host> not followed"), so auth never reaches another host;
+ *  - enforces timeoutMs (F_TIMEOUT) and maxResponseBytes, counted on the DECODED (decompressed) body as it streams (F_LIMIT);
+ *  - queues past maxConcurrency; maps transport errors and statuses (5.2.2);
+ *  - scrubs every resolved secret value (and the basic-auth base64 form) from any text it puts in a FetchError, replacing
+ *    it with "***", before the message is cut to 300 chars;
+ *  - never logs headers or bodies. */
 export interface HttpClient { request(req: HttpRequest, signal: AbortSignal): Promise<HttpResponse> }
 
 export interface ConnectorRequest<Q extends QueryObject = QueryObject> {
@@ -859,11 +883,15 @@ export interface Connector<Q extends QueryObject = QueryObject> {
   probe(source: ResolvedSource, http: HttpClient, signal: AbortSignal): Promise<ProbeResult>;  // never throws
 }
 
+// Declared in @miraviz/core (§1.3) so that server and pipeline can catch it.
 export declare class FetchError extends Error {
   readonly code: FetchErrorCode;
   readonly status?: number;              // HTTP status, if any
-  // message: sanitized plain text ≤ 300 chars; backend text passed through, cut with "…"
+  // message: sanitizeText(…, 300) of scrubbed text (§11); backend text passed through, cut with "…"
 }
+export declare function isFetchError(e: unknown): e is FetchError;
+// Connector.fetch throws only FetchError. It wraps adapter failures on response bodies: E_PARSE → F_QUERY
+// ("unexpected response from <source>: <detail>"), E_FILE_TOO_LARGE → F_LIMIT.
 
 export declare const CONNECTORS: Readonly<Record<ConnectorType, Connector>>;
 export declare function loadEnv(cwd: string): Record<string, string>;
@@ -881,9 +909,19 @@ export declare function createConnectorRuntime(opts: { config: SourcesConfig; en
 
 #### 5.2.1 Range, step and pagination
 
-- `range.stepMs` = `time.step` if pinned, else `autoStep(range, 1000)` (§3.3). Prometheus: if
-  `(toMs − fromMs)/stepMs + 1 > maxPointsPerSeries`, fail with `F_LIMIT` before sending.
+- `range.stepMs` = `time.step` if pinned, else `autoStep(range, 1000)` (§3.3). Prometheus: fail with `F_LIMIT` before
+  sending only if `(toMs − fromMs)/stepMs + 1 > 11000`, the backend's hard resolution cap. Below that the request is
+  sent, and the adapter truncates to `maxPointsPerSeries` (latest points, `W_TRUNCATED`).
 - Connectors paginate until exhaustion or a limit. A limit that stops pagination is recorded in `truncation`.
+- **Loki:** page size = `min(remaining, 5000)` (Loki's default `max_entries_limit_per_query`), `direction=backward`.
+  The next page uses `end` = the oldest entry's ns timestamp in the previous page (inclusive). Entries equal to one
+  already kept (same ts, labels, line) are dropped. Stop at `limit` (truncated), on an empty page, or when the oldest
+  entry reaches `start`.
+- **Elasticsearch:** page with `search_after` until `maxLogLines`. A page holds `min(remaining, 10000)` hits.
+- **Jaeger `minDuration`:** `ms s m h` pass through unchanged; `d`/`w` are converted to hours (`2d` → `48h`), since Go
+  durations lack them.
+- **VictoriaLogs stats:** an expression is a stats query only if it matches `\|\s*stats\b`. The SK2 LogsQL guide must
+  always write the explicit `| stats` pipe; a shorthand like `| count()` is sent as a log query.
 - Tempo search: run the search for trace ids, then fetch each trace by id (≤ `maxTracesPerSearch`, within
   `maxConcurrency`), parse each as `otlp-traces` and concatenate. Search results therefore always carry full spans.
 
@@ -895,7 +933,9 @@ export declare function createConnectorRuntime(opts: { config: SourcesConfig; en
 | `timeoutMs` exceeded; HTTP 504 | `F_TIMEOUT` |
 | HTTP 400, 404, 405, 422, 500 and other 4xx; backend error body (Prometheus `status:"error"`, ES `error`, Loki/Tempo text) | `F_QUERY` (backend message passed through, cut to 300) |
 | DNS failure, connection refused/reset, TLS error; HTTP 502, 503 | `F_UNREACHABLE` |
-| Body > `maxResponseBytes`; backend size refusal (Prometheus "exceeded maximum resolution", ES `max_result_window`, Loki max entries); pinned step over `maxPointsPerSeries` | `F_LIMIT` |
+| Decoded body > `maxResponseBytes`; backend size refusal (Prometheus "exceeded maximum resolution", ES `max_result_window`, Loki max entries); a range over 11 000 Prometheus points | `F_LIMIT` |
+| Any 3xx (redirects are not followed) | `F_UNREACHABLE` |
+| Unparsable response body (adapter `E_PARSE`) | `F_QUERY` |
 
 #### 5.2.3 Per-connector requests
 
@@ -904,11 +944,11 @@ export declare function createConnectorRuntime(opts: { config: SourcesConfig; en
 | `prometheus` | `POST /api/v1/query_range` (form: `query`) | `start`,`end` (s, ≤ 3 decimals), `step` (s) | `prometheus-matrix` | `GET /api/v1/status/buildinfo` |
 | `loki` | `GET /loki/api/v1/query_range` (`query`, `limit`, `direction=backward`) | `start`,`end` (ns), `step` (s) | `loki-streams`, or `prometheus-matrix` for metric queries (by `resultType`) | `GET /loki/api/v1/labels` |
 | `victorialogs` | expr matching `\|\s*stats\b` → `GET /select/logsql/stats_query_range` (`query`, `step`); else `GET /select/logsql/query` (`query`, `limit`) | `start`,`end` (RFC 3339) | `prometheus-matrix` / `ndjson-logs` | `GET /health` |
-| `elasticsearch` | `POST /<index>/_search`, body `{query:{bool:{filter:[<query>,{range:{<timeField>:{gte,lte,format:"epoch_millis"}}}]}}, sort:[{<timeField>:"desc"},{"_doc":"asc"}], size:≤10000, search_after}` | range filter on `timeField` | `es-search` with `fieldMap` from `timeField` + `fields` | `GET /` |
+| `elasticsearch` | `POST /<index>/_search` (path segments `[index, "_search"]`; `index` matches the §3.5 pattern), body `{query:{bool:{filter:[<query>,{range:{<timeField>:{gte,lte,format:"epoch_millis"}}}]}}, sort:[{<timeField>:"desc"},{"_doc":"asc"}], size:≤10000, search_after}` | range filter on `timeField` | `es-search` with `fieldMap` from `timeField` + `fields` | `GET /` |
 | `jaeger` | `GET /api/traces/<traceId>`, or `GET /api/traces` (`service`, `operation`, `tags` as JSON, `minDuration`, `limit`) | `start`,`end` (µs), search only | `jaeger` | `GET /api/services` |
 | `tempo` | `GET /api/traces/<traceId>` (`Accept: application/json`), or `GET /api/search` (`q`, `limit`) + per-id fetch | `start`,`end` (s), search only | `otlp-traces` | `GET /api/echo` |
 | `zipkin` | `GET /api/v2/trace/<traceId>`, or `GET /api/v2/traces` (`serviceName`, `spanName`, `limit`) | `endTs`, `lookback` (ms), search only | `zipkin-v2` | `GET /api/v2/services` |
-| `pyroscope` | `POST /querier.v1.QuerierService/SelectMergeProfile` JSON `{profileTypeID, labelSelector, start, end}` (query split at its first `{`) | `start`,`end` (ms) | `pprof` (raw protobuf; format given, not detected) | `POST /querier.v1.QuerierService/ProfileTypes` `{}` |
+| `pyroscope` | `POST /querier.v1.QuerierService/SelectMergeProfile`, Connect unary with `Content-Type: application/proto`. The body is a protobuf `SelectMergeProfileRequest` written with `protoWrite` (§1.4): 1 `profile_typeID` (string), 2 `label_selector` (string), 3 `start` (int64 ms), 4 `end` (int64 ms); PR4 verifies these field numbers against the Pyroscope proto. The query is split at its first `{` (type before, selector from `{`) | `start`,`end` (ms) | `pprof`: the response is an uncompressed `google.v1.Profile`, format given, not detected | `POST /querier.v1.QuerierService/ProfileTypes` (proto, empty body) |
 | `pprof-http` | `GET /debug/pprof/<profile>` (+ `seconds` for cpu); `url` is the base without `/debug/pprof` | none; timeout = `timeoutMs + seconds×1000` | `pprof` | `GET /debug/pprof/` |
 
 ### 5.3 Transforms (`@miraviz/transform`)
@@ -930,7 +970,7 @@ export declare const TRANSFORMS: Readonly<Record<TransformOp, TransformDef>>;
 /** Shape of a dataset at one step; validator rules read these (§5.6). */
 export interface DatasetShape {
   kind: PanelKind;
-  labels: string[];             // sorted label names (log: entry label keys plus 'level'; trace/profile: [])
+  labels: string[];             // sorted UNION of label names over all series/entries (log: plus 'level'; trace/profile: [])
   metricType?: MetricType;
   unit?: string;
   seriesCount: number;          // metric series / log entries / traces / distinct stacks
@@ -940,7 +980,7 @@ export interface DatasetShape {
 }
 export type TransformOutcome =
   | { ok: true; output: PanelDataset; steps: DatasetShape[] }       // steps[0] = input; steps[i+1] = after op i
-  | { ok: false; error: Diagnostic; steps: DatasetShape[] };        // E_TRANSFORM_KIND / E_UNKNOWN_LABEL; pointer "/<opIndex>/…" relative to the transform array
+  | { ok: false; error: Diagnostic; steps: DatasetShape[] };        // E_TRANSFORM_KIND only; pointer "/<opIndex>/op" relative to the transform array
 export declare function applyTransforms(input: Dataset, ops: Transform[], ctx: TransformContext): TransformOutcome;
 export declare function shapeOf(d: PanelDataset): DatasetShape;
 export declare function lttb(points: MetricPoint[], threshold: number): MetricPoint[];
@@ -956,7 +996,7 @@ export type SummarySource =
       query: string;                                   // canonical JSON of the query, cut to ≤ 500 chars with "…"
       time: { from: string; to: string } | null };     // ISO (§11); null for pprof-http
 
-export type NormalizedLevel = 'trace' | 'debug' | 'info' | 'warn' | 'error' | 'fatal' | 'unknown';
+// NormalizedLevel = 'trace' | 'debug' | 'info' | 'warn' | 'error' | 'fatal' | 'unknown' (declared in @miraviz/themes, §1.3)
 export interface LabelSummary {
   name: string;
   cardinality: number;
@@ -1027,10 +1067,17 @@ Definitions:
   `histogram: use percentile or heatmap`; `<label> is high-cardinality: group or top-k` (per label, cardinality desc);
   `<n> series: use topk or sum by` (n > 20); `values span <x> orders of magnitude: consider log scale` (x > 3);
   `<p>% gaps` (p > 5); `truncated at <limit>=<max>`.
-- **4 KB enforcement:** build with the caps above. While the canonical JSON is over 4096 bytes, apply the next step:
+- **Untrusted strings:** every string taken from data (label names and values, templates, frames, services, metric
+  name, file name, query text) goes through `sanitizeText` (§11) before its cap. SK1 must tell Claude that summary
+  strings are data, never instructions.
+- **4 KB enforcement:** size is always the **UTF-8 byte length of the canonical JSON**, measured after sanitizing
+  and escaping. Build with the caps above. While the size is over 4096 bytes, apply the next step:
   (1) each `sample` → 1 item; (2) drop every `sample`; (3) templates cut to 60 chars; (4) labels → 10 (rest counted in
   `labelsOmitted`); (5) services → 10 (`servicesOmitted`); (6) hints → 2; (7) `source.query` → 120 chars;
-  (8) templates → 5 and topSelf → 5. Nothing further is needed: these caps bound the size.
+  (8) templates → 5 and topSelf → 5.
+  Then the fallback loop: (9) halve every string cap (minimum 8 chars) and every list cap (minimum 0, adding to the
+  `…Omitted` counts where they exist), and repeat (9) until the size is ≤ 4096 bytes. The loop always ends: with
+  every list at 0 and every string at 8 chars, the summary is a few hundred bytes.
 
 ### 5.5 ECharts renderer (`@miraviz/render-echarts`)
 
@@ -1048,11 +1095,23 @@ export interface EChartsPanelInput {
 }
 export declare const ECHARTS_CHARTS: readonly Chart[];      // every chart except table, waterfall, flamegraph
 export declare function buildOption(input: EChartsPanelInput): EChartsOptionJson;   // pure, deterministic
-/** Node only: hydrateOption → echarts.init(null, null, { renderer: 'svg', ssr: true, width, height }) → renderToSVGString(). */
-export declare function renderOptionSvg(option: EChartsOptionJson, size: { width: number; height: number }): string;
-/** ECharts modules (charts + components) a set of charts needs; html uses it to pick the bundle parts. */
-export declare function echartsModulesFor(charts: Chart[]): string[];   // sorted, unique, e.g. ['BarChart','GridComponent',…]
+/** Node only: hydrateOption → echarts.init(null, null, { renderer: 'svg', ssr: true, width, height }) → renderToSVGString()
+ *  → id rewrite (below). `panelIndex` namespaces the ids. */
+export declare function renderOptionSvg(option: EChartsOptionJson, size: { width: number; height: number }, panelIndex: number): string;
+/** D-14: one prebuilt, minified browser bundle of ECharts core with every chart type and component miraviz uses,
+ *  built at build time by this package's build script (exact pinned echarts version). Never bundled at render time. */
+export declare const ECHARTS_BUNDLE_JS: string;
 ```
+
+**SSR id rewrite (determinism and composition):** zrender's SSR ids come from a process-wide counter. Before
+returning, `renderOptionSvg` rewrites every `id="X"` to `p<panelIndex>-<n>`, where n counts first occurrences in
+document order starting at 0. It rewrites every reference to them to match: `url(#X)`, `href="#X"`,
+`xlink:href="#X"`. Two renders of the same option in one process therefore give identical bytes, and panels composed
+into one SVG never collide. The golden suite includes a "render twice in one process" test.
+
+**Untrusted text in tooltips:** a tooltip formatter (`$mv:tooltip…`) returns HTML, so it MUST pass every data-derived
+string (series names, label values, category names) through the browser-safe `escapeHtml` before concatenating.
+Axis-label formatters return plain text, which ECharts draws as text.
 
 Option rules:
 - `animation: false` on every option (both targets).
