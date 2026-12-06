@@ -71,6 +71,17 @@ describe("serializeSvg", () => {
     );
   });
 
+  it("throws on a style containing any url(, even url(#id)", () => {
+    for (const style of ["fill:url(#a)", "background:URL(#a)"]) {
+      expect(() => serializeSvg({ tag: "rect", attrs: { style } })).toThrowError(
+        /invalid SVG node/,
+      );
+    }
+    expect(serializeSvg({ tag: "rect", attrs: { fill: "url(#a)" } })).toBe(
+      '<rect fill="url(#a)"/>',
+    );
+  });
+
   it("is byte-identical across two runs in one process", () => {
     const a = serializeSvg(sample());
     const b = serializeSvg(sample());
