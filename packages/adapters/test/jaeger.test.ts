@@ -207,3 +207,120 @@ describe("jaeger errors", () => {
     );
   });
 });
+
+describe("jaeger review fixes", () => {
+  const bad = (data: string) =>
+    expect(parse(data)).rejects.toMatchObject({ diagnostics: [{ code: "E_PARSE" }] });
+  const sp = {
+    traceID: "a".repeat(32),
+    spanID: "b".repeat(16),
+    operationName: "x",
+    startTime: 1,
+  };
+  const one = (s: Record<string, unknown>, processes: unknown = {}): string =>
+    JSON.stringify({ data: [{ spans: [s], processes }] });
+  const first = async (data: string) => traces(await parse(data)).spans[0];
+
+  it("E_PARSE for a wrong-shaped document", async () => {
+    await bad('{"data":null,"errors":[{"code":404,"msg":"trace not found"}]}');
+    await bad('{"foo":1}');
+    await bad('{"data":{"spans":[]}}');
+    await bad("{}");
+    await bad("");
+  });
+  it("an empty result with the usual extra members is fine", async () => {
+    const d = traces(await parse('{"data":[],"total":0,"limit":0,"offset":0,"errors":null}'));
+    expect(d.spans).toEqual([]);
+  });
+  it("E_PARSE for trailing data after the document", () => bad('{"data":[]}{"data":[]}'));
+  it("E_PARSE for a span that is not an object, or spans that is not an array", async () => {
+    await bad(JSON.stringify({ data: [{ spans: [4], processes: {} }] }));
+    await bad(JSON.stringify({ data: [{ spans: [null] }] }));
+    await bad(JSON.stringify({ data: [{ spans: {}, processes: {} }] }));
+    await bad(JSON.stringify({ data: [{ spans: "x" }] }));
+  });
+  it("E_PARSE for a bad startTime or duration", async () => {
+    await bad(one({ ...sp, startTime: "1".repeat(21) }));
+    await bad(one({ ...sp, startTime: 1.5 }));
+    await bad(one({ ...sp, startTime: 1e20 }));
+    await bad(one({ ...sp, startTime: -1 }));
+    await bad(one({ ...sp, duration: -5 }));
+    await bad(one({ ...sp, duration: 2.5 }));
+    await bad(one({ ...sp, duration: "9".repeat(21) }));
+    await bad(one({ ...sp, duration: null }));
+    await bad(one({ ...sp, duration: true }));
+  });
+  it("E_PARSE for an empty reference spanID", async () => {
+    await bad(one({ ...sp, references: [{ refType: "CHILD_OF", spanID: "" }] }));
+  });
+  it("D-22: hex ids up to 32/16 chars stay lowercase and unpadded; base64 must be exact", async () => {
+    const s = await first(
+      one({ ...sp, traceID: "ABCD", spanID: "F", references: [{ spanID: "A1" }] }),
+    );
+    expect([s?.traceId, s?.spanId, s?.parentId]).toEqual(["abcd", "f", "a1"]);
+    await bad(one({ ...sp, traceID: "a".repeat(33) }));
+    await bad(one({ ...sp, spanID: "b".repeat(17) }));
+    const b64 = await first(one({ ...sp, traceID: "W47_95gDgQPSabYzgT_GDA" }));
+    expect(b64?.traceId).toBe("5b8efff798038103d269b633813fc60c");
+    await bad(one({ ...sp, traceID: "W47_95gDgQPSabYzgT_GDB" }));
+    await bad(one({ ...sp, traceID: "W47_95gDgQPSabYzgT_G" }));
+  });
+  it("int64 tags: a number only when exactly representable, else the digits", async () => {
+    const s = await first(
+      one({
+        ...sp,
+        tags: [
+          { key: "a", type: "int64", value: "42" },
+          { key: "b", type: "int64", value: "9223372036854775807" },
+          { key: "c", type: "int64", value: 9007199254740992 },
+          { key: "d", type: "int64", value: 7 },
+          { key: "e", type: "int64", value: "-0" },
+          { key: "f", type: "int64", value: "-9007199254740993" },
+        ],
+      }),
+    );
+    expect(s?.attrs).toEqual({
+      a: 42,
+      b: "9223372036854775807",
+      c: "9007199254740992",
+      d: 7,
+      e: 0,
+      f: "-9007199254740993",
+    });
+  });
+  it("drops tags without a value (missing or null), keeps falsy values", async () => {
+    const s = await first(
+      one({
+        ...sp,
+        tags: [
+          { key: "none", type: "string" },
+          { key: "nil", type: "string", value: null },
+          { key: "i", type: "int64" },
+          { key: "f", type: "float64", value: null },
+          { key: "b", type: "bool", value: false },
+          { key: "z", type: "string", value: "" },
+          { key: "n", type: "float64", value: 0 },
+        ],
+      }),
+    );
+    expect(s?.attrs).toEqual({ b: false, n: 0, z: "" });
+  });
+  it("service: processes[processID] first, then the inline process", async () => {
+    const both = await first(
+      one(
+        { ...sp, processID: "p1", process: { serviceName: "inline" } },
+        { p1: { serviceName: "mapped" } },
+      ),
+    );
+    expect(both?.service).toBe("mapped");
+    const inlineOnly = await first(one({ ...sp, process: { serviceName: "inline" } }));
+    expect(inlineOnly?.service).toBe("inline");
+    const unknownId = await first(
+      one(
+        { ...sp, processID: "p9", process: { serviceName: "inline" } },
+        { p1: { serviceName: "m" } },
+      ),
+    );
+    expect(unknownId?.service).toBe("inline");
+  });
+});

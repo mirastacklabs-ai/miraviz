@@ -1,6 +1,14 @@
 // Shared helpers for the trace adapters (contracts §2, §5.1.2): ids, attrs, truncation, tolerant detection.
-import { MiravizError, nullProtoRecord } from "@miraviz/core";
-import type { AttrValue, FetchLimits, LimitName, Span, TraceData, Truncation } from "@miraviz/core";
+import { MiravizError, nullProtoRecord, streamJsonArray } from "@miraviz/core";
+import type {
+  AttrValue,
+  FetchLimits,
+  JsonStreamEvent,
+  LimitName,
+  Span,
+  TraceData,
+  Truncation,
+} from "@miraviz/core";
 
 export function isObject(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
@@ -13,9 +21,9 @@ export function parseFail(format: string, detail: string): MiravizError {
 const HEX = /^[0-9a-fA-F]+$/;
 const B64 = /^[A-Za-z0-9+/_-]+={0,2}$/;
 
-/** Contract §5.1.2 ids: exactly `hexLen` hex chars → lowercased as-is; otherwise base64 (standard or URL-safe,
- *  padding optional) that decodes to `hexLen / 2` bytes → lowercase hex. `lenientHex` (Jaeger, Zipkin: hex-only
- *  wire formats) also keeps shorter hex ids (64-bit trace ids) as-is, lowercased, without padding. */
+/** Contract §5.1.2 ids: exactly `hexLen` hex chars → lowercased as-is; otherwise canonical base64 (standard or
+ *  URL-safe, padding optional) that decodes to exactly `hexLen / 2` bytes → lowercase hex. `lenientHex` (Jaeger and
+ *  Zipkin, D-22) also keeps shorter hex ids (64-bit trace ids) as-is, lowercased, without padding. */
 export function normalizeId(
   raw: unknown,
   hexLen: 16 | 32,
@@ -28,8 +36,12 @@ export function normalizeId(
     return raw.toLowerCase();
   }
   if (B64.test(raw)) {
-    const bytes = Buffer.from(raw.replace(/-/g, "+").replace(/_/g, "/"), "base64");
-    if (bytes.length === hexLen / 2) return bytes.toString("hex");
+    const std = raw.replace(/-/g, "+").replace(/_/g, "/").replace(/=+$/, "");
+    const bytes = Buffer.from(std, "base64");
+    // Canonical only: re-encoding must give the input back (rejects stray bits and wrong lengths).
+    if (bytes.length === hexLen / 2 && bytes.toString("base64").replace(/=+$/, "") === std) {
+      return bytes.toString("hex");
+    }
   }
   throw parseFail(
     format,
@@ -37,12 +49,11 @@ export function normalizeId(
   );
 }
 
-/** Fixed-point µs (number or digit string) → ns. */
+/** Fixed-point µs (safe-integer number or digit string of at most 20 digits) → ns. */
 export function microsToNs(raw: unknown, what: string, format: string): bigint {
-  if (typeof raw === "string" && /^\d+$/.test(raw)) return BigInt(raw) * 1000n;
-  if (typeof raw === "number" && Number.isFinite(raw) && raw >= 0)
-    return BigInt(Math.round(raw)) * 1000n;
-  throw parseFail(format, `${what} is not a non-negative number`);
+  if (typeof raw === "string" && /^\d{1,20}$/.test(raw)) return BigInt(raw) * 1000n;
+  if (typeof raw === "number" && Number.isSafeInteger(raw) && raw >= 0) return BigInt(raw) * 1000n;
+  throw parseFail(format, `${what} is not a non-negative integer`);
 }
 
 export function attrRecord(entries: Iterable<[string, AttrValue]>): Record<string, AttrValue> {
@@ -153,3 +164,192 @@ export function headText(head: Uint8Array): { t: string; at: number } {
   return { t, at: skipWs(t, 0) };
 }
 export { skipWs };
+
+// ---------- document splitting and shape tracking (streamed JSON, one or several documents) ----------
+
+const MAX_NESTING = 512;
+const isWs = (c: number): boolean => c === 0x20 || c === 0x09 || c === 0x0a || c === 0x0d;
+
+interface Frame {
+  obj: boolean;
+  key: string;
+  expectKey: boolean;
+}
+
+/** Byte-level JSON scanner: finds top-level document ends and whether each document holds an array at one of
+ *  `arrayPaths` (object-key chains of depth 1 or 2). An empty array counts, a `null` or a missing member does not. */
+class ShapeScanner {
+  private readonly stack: Frame[] = [];
+  private inStr = false;
+  private esc = false;
+  private isKey = false;
+  private keyOk = false;
+  private keyBuf: number[] = [];
+  private scalar = false;
+  private started = false;
+  private seen = false;
+
+  constructor(
+    private readonly paths: ReadonlySet<string>,
+    private readonly format: string,
+  ) {}
+
+  /** A document has started and not yet ended. */
+  get open(): boolean {
+    return this.started;
+  }
+  get seenNow(): boolean {
+    return this.seen;
+  }
+
+  /** Returns the end offsets (exclusive) of the documents that finish in `chunk`, each with its `seen` flag. */
+  feed(chunk: Uint8Array): Array<{ end: number; seen: boolean }> {
+    const ends: Array<{ end: number; seen: boolean }> = [];
+    const finish = (end: number): void => {
+      ends.push({ end, seen: this.seen });
+      this.seen = false;
+      this.started = false;
+    };
+    for (let i = 0; i < chunk.length; i++) {
+      const c = chunk[i] as number;
+      const top = this.stack[this.stack.length - 1];
+      if (this.inStr) {
+        if (this.esc) {
+          this.esc = false;
+          this.keyOk = false;
+        } else if (c === 0x5c) {
+          this.esc = true;
+          this.keyOk = false;
+        } else if (c === 0x22) {
+          this.inStr = false;
+          if (this.isKey && top) {
+            top.key = this.keyOk ? Buffer.from(this.keyBuf).toString("utf8") : "\u0000";
+            top.expectKey = false;
+          }
+          if (this.stack.length === 0) finish(i + 1);
+        } else if (this.keyOk) {
+          if (this.keyBuf.length >= 32) this.keyOk = false;
+          else this.keyBuf.push(c);
+        }
+        continue;
+      }
+      if (this.scalar) {
+        if (!isWs(c)) continue;
+        this.scalar = false;
+        finish(i);
+        continue;
+      }
+      if (isWs(c) || (this.stack.length === 0 && (c === 0xef || c === 0xbb || c === 0xbf)))
+        continue;
+      if (c === 0x22) {
+        this.inStr = true;
+        this.started = true;
+        this.isKey = top?.obj === true && top.expectKey;
+        this.keyOk = this.isKey && this.stack.length <= 2;
+        this.keyBuf = [];
+      } else if (c === 0x7b || c === 0x5b) {
+        if (this.stack.length >= MAX_NESTING) throw parseFail(this.format, "nesting too deep");
+        this.started = true;
+        const obj = c === 0x7b;
+        this.stack.push({ obj, key: "", expectKey: obj });
+        if (!obj) this.noteArray();
+      } else if ((c === 0x7d || c === 0x5d) && this.stack.length > 0) {
+        this.stack.pop();
+        if (this.stack.length === 0) finish(i + 1);
+      } else if (c === 0x2c) {
+        if (top?.obj) top.expectKey = true;
+      } else if (c === 0x3a) {
+        // key/value separator
+      } else if (this.stack.length === 0) {
+        this.started = true;
+        this.scalar = true; // a stray top-level scalar: ends at whitespace, rejected later by the JSON reader
+      }
+    }
+    return ends;
+  }
+
+  private noteArray(): void {
+    const [a, b] = this.stack;
+    const n = this.stack.length;
+    let path: string[] | undefined;
+    if (n === 2 && a?.obj) path = [a.key];
+    else if (n === 3 && a?.obj && b?.obj) path = [a.key, b.key];
+    if (path !== undefined && this.paths.has(JSON.stringify(path))) this.seen = true;
+  }
+}
+
+interface DocPiece {
+  bytes: Uint8Array;
+  end: boolean;
+  seen: boolean;
+}
+
+async function* splitDocuments(
+  input: AsyncIterable<Uint8Array>,
+  maxBytes: number,
+  scanner: ShapeScanner,
+): AsyncGenerator<DocPiece> {
+  let total = 0;
+  for await (const chunk of input) {
+    total += chunk.byteLength;
+    if (total > maxBytes) {
+      throw new MiravizError("E_FILE_TOO_LARGE", `input exceeds the limit of ${maxBytes} bytes`);
+    }
+    let start = 0;
+    for (const { end, seen } of scanner.feed(chunk)) {
+      yield { bytes: chunk.subarray(start, end), end: true, seen };
+      start = end;
+    }
+    if (scanner.open) yield { bytes: chunk.subarray(start), end: false, seen: false };
+  }
+  if (scanner.open) yield { bytes: new Uint8Array(0), end: true, seen: scanner.seenNow };
+}
+
+/** Streams every document of `input` (several only when `multi`, as NDJSON or concatenated) through
+ *  `streamJsonArray` over `arrayPaths`, calling `handle` per event. A document without any array at those paths
+ *  (a `null`, a missing member, another shape) is `E_PARSE`, as is empty input. */
+export async function forEachDocument(
+  input: AsyncIterable<Uint8Array>,
+  cfg: { format: string; maxBytes: number; arrayPaths: string[][]; multi: boolean },
+  handle: (ev: JsonStreamEvent) => void,
+): Promise<void> {
+  const scanner = new ShapeScanner(
+    new Set(cfg.arrayPaths.map((p) => JSON.stringify(p))),
+    cfg.format,
+  );
+  const it = splitDocuments(input, cfg.maxBytes, scanner);
+  try {
+    let docs = 0;
+    for (;;) {
+      let r = await it.next();
+      if (r.done) break;
+      if (++docs > 1 && !cfg.multi) {
+        throw parseFail(cfg.format, "unexpected data after the JSON document");
+      }
+      let seen = false;
+      const bytes = async function* (): AsyncGenerator<Uint8Array> {
+        for (;;) {
+          if (r.done) return;
+          yield r.value.bytes;
+          if (r.value.end) {
+            seen = r.value.seen;
+            return;
+          }
+          r = await it.next();
+        }
+      };
+      for await (const ev of streamJsonArray(bytes(), cfg.arrayPaths, { maxBytes: cfg.maxBytes })) {
+        handle(ev);
+      }
+      if (!seen) {
+        throw parseFail(
+          cfg.format,
+          `no ${cfg.arrayPaths.map((p) => p.join(".")).join(" or ")} array found`,
+        );
+      }
+    }
+    if (docs === 0) throw parseFail(cfg.format, "empty input");
+  } finally {
+    await it.return(undefined);
+  }
+}

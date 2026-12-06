@@ -132,3 +132,58 @@ describe("zipkin-v2 errors", () => {
     });
   });
 });
+
+describe("zipkin-v2 review fixes", () => {
+  const bad = (data: string) =>
+    expect(parse(data)).rejects.toMatchObject({ diagnostics: [{ code: "E_PARSE" }] });
+  const span = { traceId: "a".repeat(32), id: "b".repeat(16), timestamp: 1 };
+
+  it("E_PARSE for a wrong-shaped document", async () => {
+    await bad('{"foo":1}');
+    await bad('{"data":null,"errors":[]}');
+    await bad("null");
+    await bad("7");
+    await bad("");
+  });
+  it("E_PARSE for timestamp magnitude", async () => {
+    await bad(JSON.stringify([{ ...span, timestamp: "1".repeat(21) }]));
+    await bad(JSON.stringify([{ ...span, timestamp: 1.5 }]));
+    await bad(JSON.stringify([{ ...span, timestamp: 1e20 }]));
+    await bad(JSON.stringify([{ ...span, duration: 0.5 }]));
+  });
+  it("keeps a span with no timestamp as E_PARSE (contract-literal)", () =>
+    bad(JSON.stringify([{ traceId: span.traceId, id: span.id }])));
+  it("D-22: short hex ids stay lowercase, unpadded; bad base64 is E_PARSE", async () => {
+    const s = traces(
+      await parse(
+        JSON.stringify([{ ...span, traceId: "ABCDEF0123456789", id: "AB", parentId: "C" }]),
+      ),
+    ).spans[0];
+    expect([s?.traceId, s?.spanId, s?.parentId]).toEqual(["abcdef0123456789", "ab", "c"]);
+    await bad(JSON.stringify([{ ...span, traceId: "a".repeat(33) }]));
+    await bad(JSON.stringify([{ ...span, id: "b".repeat(17) }]));
+    await bad(JSON.stringify([{ ...span, id: "7uGbfsPBsXR=" }]));
+  });
+  it("empty parentId means no parent; a non-string parentId is E_PARSE", async () => {
+    const s = traces(await parse(JSON.stringify([{ ...span, parentId: "" }]))).spans[0];
+    expect(s?.parentId).toBeUndefined();
+    await bad(JSON.stringify([{ ...span, parentId: 5 }]));
+  });
+  it("keeps both halves of a shared span (same traceId and id), in input order", async () => {
+    const doc = JSON.stringify([
+      { ...span, kind: "CLIENT", name: "client", localEndpoint: { serviceName: "a" } },
+      {
+        ...span,
+        kind: "SERVER",
+        shared: true,
+        name: "server",
+        localEndpoint: { serviceName: "b" },
+      },
+    ]);
+    const d = traces(await parse(doc));
+    expect(d.spans.map((s) => [s.spanId, s.name, s.service])).toEqual([
+      ["b".repeat(16), "client", "a"],
+      ["b".repeat(16), "server", "b"],
+    ]);
+  });
+});

@@ -67,8 +67,12 @@ function readSpan(s: unknown, out: TraceCollector): void {
     status: error ? "error" : "unset",
     attrs: attrRecord(attrs),
   };
-  if (typeof s["parentId"] === "string" && s["parentId"] !== "") {
-    span.parentId = normalizeId(s["parentId"], 16, "parentId", FORMAT, true);
+  const parent = s["parentId"];
+  if (parent !== undefined && parent !== null && typeof parent !== "string") {
+    throw parseFail(FORMAT, "parentId is not a string");
+  }
+  if (typeof parent === "string" && parent !== "") {
+    span.parentId = normalizeId(parent, 16, "parentId", FORMAT, true);
   }
   out.add(span);
 }

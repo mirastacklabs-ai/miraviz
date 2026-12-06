@@ -1,5 +1,4 @@
 // contracts §5.1.2 jaeger: legacy query API (`GET /api/traces`) and Jaeger UI export, both `{ "data": [trace…] }`.
-import { streamJsonArray } from "@miraviz/core";
 import type {
   Adapter,
   AttrValue,
@@ -11,6 +10,7 @@ import type {
 import {
   TraceCollector,
   attrRecord,
+  forEachDocument,
   headText,
   isObject,
   microsToNs,
@@ -36,10 +36,21 @@ function detect(input: DetectInput): boolean {
 
 function tagValue(tag: Record<string, unknown>): AttrValue | undefined {
   const v = tag["value"];
+  if (v === undefined || v === null) return undefined;
   switch (tag["type"]) {
     case "bool":
       return v === true || v === "true";
-    case "int64":
+    case "int64": {
+      // a number only when exact; otherwise the digits, so no precision is lost silently
+      if (typeof v === "string" && /^-?\d+$/.test(v)) {
+        const n = Number(v);
+        return Number.isSafeInteger(n) ? (n === 0 ? 0 : n) : v;
+      }
+      if (typeof v === "number" && Number.isFinite(v)) {
+        return Number.isSafeInteger(v) ? (v === 0 ? 0 : v) : String(v);
+      }
+      return typeof v === "string" ? v : String(v);
+    }
     case "float64": {
       const n = typeof v === "string" ? Number(v) : v;
       return typeof n === "number" && Number.isFinite(n) ? n : String(v);
@@ -71,11 +82,11 @@ function readTrace(trace: unknown, out: TraceCollector): void {
   const processes = isObject(trace["processes"]) ? trace["processes"] : {};
   for (const s of spans) {
     if (!isObject(s)) throw parseFail(FORMAT, "a span is not an object");
-    const proc = isObject(s["process"])
-      ? s["process"]
-      : typeof s["processID"] === "string" && Object.hasOwn(processes, s["processID"])
+    const byId =
+      typeof s["processID"] === "string" && Object.hasOwn(processes, s["processID"])
         ? processes[s["processID"]]
         : undefined;
+    const proc = isObject(byId) ? byId : s["process"]; // the trace's processes map first, then the inline process
     const service =
       isObject(proc) && typeof proc["serviceName"] === "string" ? proc["serviceName"] : "";
     const startNs = microsToNs(s["startTime"], "startTime", FORMAT);
@@ -112,10 +123,14 @@ function readTrace(trace: unknown, out: TraceCollector): void {
 
 async function parse(input: AsyncIterable<Uint8Array>, opts: ParseOptions): Promise<ParsedDataset> {
   const out = new TraceCollector(opts.limits);
-  for await (const ev of streamJsonArray(input, [["data"]], { maxBytes: opts.maxBytes })) {
-    if (ev.path.length === 0) throw parseFail(FORMAT, "top level is not an object");
-    if (ev.path.length === 2) readTrace(ev.value, out);
-  }
+  await forEachDocument(
+    input,
+    { format: FORMAT, maxBytes: opts.maxBytes, multi: false, arrayPaths: [["data"]] },
+    (ev) => {
+      if (ev.path.length === 0) throw parseFail(FORMAT, "top level is not an object");
+      if (typeof ev.path[ev.path.length - 1] === "number") readTrace(ev.value, out);
+    },
+  );
   return { dataset: out.finish(), format: FORMAT };
 }
 
