@@ -19,18 +19,31 @@ const contracts = readFileSync(
 );
 
 /** Rows of the §8 table: | `CODE` | sev | exit | http | message | suggestion | */
-function section8Rows(): Array<{ code: string; sev: string; exit: string; http: string }> {
+function section8Rows(): Array<{
+  code: string;
+  sev: string;
+  exit: string;
+  http: string;
+  message: string;
+  suggestion: string;
+}> {
   const start = contracts.indexOf("## 8. Error code registry");
   const end = contracts.indexOf("## 9. CLI contracts");
-  const rows: Array<{ code: string; sev: string; exit: string; http: string }> = [];
+  const rows: ReturnType<typeof section8Rows> = [];
   for (const line of contracts.slice(start, end).split("\n")) {
-    const m = /^\| `([EFW]_[A-Z_]+)` \| (\w+) \| ([^|]+?) \| ([^|]+?) \|/.exec(line);
+    // cells may contain escaped pipes (`\|`), so split on unescaped pipes only
+    const m =
+      /^\| `([EFW]_[A-Z_]+)` \| (\w+) \| ([^|]+?) \| ((?:[^|]|\\\|)+?) \| (.*) \| (.*) \|$/.exec(
+        line,
+      );
     if (m)
       rows.push({
         code: m[1] as string,
         sev: m[2] as string,
         exit: m[3] as string,
         http: m[4] as string,
+        message: m[5] as string,
+        suggestion: m[6] as string,
       });
   }
   return rows;
@@ -65,6 +78,28 @@ describe("error registry (§8)", () => {
     }
   });
 
+  it("stores the first message and suggestion template of each §8 row", () => {
+    // Rows may list alternatives separated by " / " (each a code span or prose); the registry keeps the first.
+    // A prose alternative ("did-you-mean over …") leaves `suggestion` unset.
+    const spans = (cell: string): string[] =>
+      [...cell.matchAll(/`((?:[^`]|\\\|)+)`/g)].map((m) => (m[1] as string).replace(/\\\|/g, "|"));
+    for (const r of rows) {
+      const info = ERROR_CODES[r.code as DiagnosticCode];
+      const msg = spans(r.message)[0];
+      expect(msg, `${r.code} message cell`).toBeDefined();
+      expect(info.message, r.code).toBe(msg);
+      if (r.suggestion.trim().startsWith("`")) {
+        expect(info.suggestion, r.code).toBe(spans(r.suggestion)[0]);
+      } else if (r.suggestion.trim() === "–") {
+        expect(info.suggestion, r.code).toBeUndefined();
+      } else {
+        expect(info.suggestion === undefined || typeof info.suggestion === "string", r.code).toBe(
+          true,
+        );
+      }
+    }
+  });
+
   it("gives every code a message template", () => {
     for (const info of Object.values(ERROR_CODES))
       expect(info.message.length, info.code).toBeGreaterThan(0);
@@ -87,6 +122,16 @@ describe("exitCodeFor", () => {
     expect(exitCodeFor([d("E_PATH")])).toBe(2);
     expect(exitCodeFor([d("F_QUERY")])).toBe(4);
     expect(exitCodeFor([d("E_INTERNAL")])).toBe(3);
+  });
+  it("treats a code that is not in the registry as internal (3)", () => {
+    const unknown = {
+      code: "E_NOT_A_CODE",
+      severity: "error",
+      pointer: "",
+      message: "m",
+    } as unknown as Diagnostic;
+    expect(exitCodeFor([unknown])).toBe(3);
+    expect(exitCodeFor([d("E_SCHEMA"), unknown])).toBe(3);
   });
   it("applies precedence 3 > 2 > 4 > 1 > 0", () => {
     expect(exitCodeFor([d("E_SCHEMA"), d("F_AUTH")])).toBe(4);
