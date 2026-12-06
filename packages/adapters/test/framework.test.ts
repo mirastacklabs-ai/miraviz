@@ -28,16 +28,19 @@ const fileOpts = (cwd: string, over: Record<string, unknown> = {}) => ({
 });
 
 describe("registry and detectFormat", () => {
-  it("lists the adapters in detection order (2, 3, 4, 5, 6, 8, 10, 11, 13, 14, 15, 16)", () => {
+  it("lists the adapters in detection order (2 to 16)", () => {
     expect(ADAPTERS.map((a) => a.format)).toEqual([
       "pprof",
       "prometheus-matrix",
       "loki-streams",
       "otlp-metrics",
       "otlp-logs",
+      "otlp-traces",
       "es-search",
+      "jaeger",
       "speedscope",
       "cpuprofile",
+      "zipkin-v2",
       "vm-export",
       "ndjson-logs",
       "csv",
