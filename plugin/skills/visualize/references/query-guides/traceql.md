@@ -14,7 +14,7 @@ Exactly one of two shapes, never a mix (`E_QUERY_SHAPE`):
 { "traceql": "{ resource.service.name = \"checkout\" && duration > 500ms }", "limit": 20 }
 ```
 
-- `traceId`: 16-32 hex characters; fetches one trace (`GET /api/traces/<id>`), no time range used.
+- `traceId`: 16-32 hex characters; fetches one trace (`GET /api/traces/<id>`), the range is not sent, but the spec still needs `time` (`E_TIME`).
 - `traceql`: 1-4096 characters; `limit`: required, 1-100.
 - A search runs `GET /api/search` with `q`, `limit` and the range from `time` (whole seconds, start rounded down, end
   up), then fetches **each found trace by id**, so results always carry full spans. At most `limit` traces (and never
@@ -48,13 +48,13 @@ names are case-sensitive and depend on the instrumentation; if a search finds no
 
 ## Pitfalls
 
-| Symptom                                       | Fix                                                                                            |
-| --------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `E_QUERY_SHAPE` "limit"                       | searches need `limit` (1-100)                                                                  |
-| `E_QUERY_SHAPE` with `traceId` and `traceql`  | pick one; by id has no other fields                                                            |
-| `F_QUERY` parse error                         | braces around every condition; strings in double quotes; units on durations                    |
-| `E_TIME` on a search                          | add `time` (by-id queries do not need it, searches do)                                         |
-| `W_TRUNCATED` on spans or traces              | tighter conditions, shorter range, smaller `limit`                                             |
+| Symptom                                      | Fix                                                                         |
+| -------------------------------------------- | --------------------------------------------------------------------------- |
+| `E_QUERY_SHAPE` "limit"                      | searches need `limit` (1-100)                                               |
+| `E_QUERY_SHAPE` with `traceId` and `traceql` | pick one; by id has no other fields                                         |
+| `F_QUERY` parse error                        | braces around every condition; strings in double quotes; units on durations |
+| `E_TIME`                                     | add `time` to the spec; it is required for by-id queries too                |
+| `W_TRUNCATED` on spans or traces             | tighter conditions, shorter range, smaller `limit`                          |
 
 ## Examples
 
@@ -88,13 +88,14 @@ Slow checkout traces, as a scatter of duration over time:
 }
 ```
 
-One trace by id, as a waterfall (no `time` needed):
+One trace by id, as a waterfall (`time` is required but not sent):
 
 ```json
 {
   "version": "1",
   "title": "Trace 5b8efff7",
   "ask": "show trace 5b8efff798038103d269b633813fc60c",
+  "time": { "from": "now-1h", "to": "now" },
   "data": {
     "trace": {
       "source": "tempo-prod",

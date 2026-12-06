@@ -8,16 +8,16 @@ checked by the real validator; `json invalid=CODE` fails with exactly that code.
 
 ## Question -> intent -> chart
 
-| The user asks                                  | Intent         | Chart                                            | Typical transforms                                                |
-| ---------------------------------------------- | -------------- | ------------------------------------------------ | ----------------------------------------------------------------- |
-| "how did X change over time?"                  | `trend`        | `line` (`area` for a filled single series)       | counter: `rate`; many series: `topk` or `sum by`                  |
-| "p95 / p99 latency over time"                  | `trend`        | `line`                                           | histogram: `histogram_quantile` with `by: ["service"]`            |
+| The user asks                                  | Intent         | Chart                                            | Typical transforms                                               |
+| ---------------------------------------------- | -------------- | ------------------------------------------------ | ---------------------------------------------------------------- |
+| "how did X change over time?"                  | `trend`        | `line` (`area` for a filled single series)       | counter: `rate`; many series: `topk` or `sum by`                 |
+| "p95 / p99 latency over time"                  | `trend`        | `line`                                           | histogram: `histogram_quantile` with `by: ["service"]`           |
 | "how is latency spread?"                       | `distribution` | `heatmap` (over time) or `histogram` (one shape) | histogram data as is; raw gauge values: `bucketize`              |
-| "which services are highest?"                  | `ranking`      | `bar-horizontal`                                 | `rate`, `sum by`, then `topk` (last value is ranked)              |
-| "this week vs last week", "prod vs staging"    | `comparison`   | `line` (1-4 entries overlaid) or `bar-grouped`   | same transform for every entry (a panel's ops run on each entry)  |
-| "what share of traffic is each status/service" | `composition`  | `area-stacked` or `bar-stacked`                  | stack rates or counts only: `rate` then `sum by`                  |
-| "does A follow B?" (two signals)               | `correlation`  | `line-dual-axis` (or `scatter`), exactly 2 ids   | both entries already comparable (gauges); separate `unit`s        |
-| "what is it right now?"                        | `single-value` | `stat` (`gauge` for percent or ratio)            | `sum` with `by: []` for one number                                |
+| "which services are highest?"                  | `ranking`      | `bar-horizontal`                                 | `rate`, `sum by`, then `topk` (last value is ranked)             |
+| "this week vs last week", "prod vs staging"    | `comparison`   | `line` (1-4 entries overlaid) or `bar-grouped`   | same transform for every entry (a panel's ops run on each entry) |
+| "what share of traffic is each status/service" | `composition`  | `area-stacked` or `bar-stacked`                  | stack rates or counts only: `rate` then `sum by`                 |
+| "does A follow B?" (two signals)               | `correlation`  | `line-dual-axis` (or `scatter`), exactly 2 ids   | both entries already comparable (gauges); separate `unit`s       |
+| "what is it right now?"                        | `single-value` | `stat` (`gauge` for percent or ratio)            | `sum` with `by: []` for one number                               |
 
 ## Typical transforms
 
@@ -39,16 +39,16 @@ checked by the real validator; `json invalid=CODE` fails with exactly that code.
 
 ## Pitfalls and fixes
 
-| Symptom                                   | Code                       | Fix                                                                                          |
-| ----------------------------------------- | -------------------------- | -------------------------------------------------------------------------------------------- |
-| flat staircase line of a counter          | `E_COUNTER_NO_RATE`        | add `rate` (query or first transform)                                                        |
-| `le` buckets drawn as lines               | `E_HIST_RAW_BUCKETS`       | `histogram_quantile`, or `distribution` + `heatmap`                                          |
-| spaghetti chart                           | `E_TOO_MANY_SERIES`        | `topk` / `sum by`; aggregate in the query                                                    |
-| seconds and requests on one axis          | `E_UNIT_MIX`               | `line-dual-axis` with intent `correlation`, or two panels                                    |
-| values from 1 to 1e9                      | `W_LOG_SCALE`              | `"encoding": { "y": { "scale": "log" } }`                                                    |
-| holes in lines                            | `W_GAPS`                   | tell the user; coarser step or `resample`                                                    |
-| stacked gauges                            | `W_STACKED_GAUGE`          | stack only rates and counts; otherwise `line`                                                |
-| fetch stopped early                       | `W_TRUNCATED`, `F_LIMIT`   | `sum by`, narrower `time`, or pin a larger `time.step` (more than 11,000 points per series) |
+| Symptom                          | Code                     | Fix                                                                                         |
+| -------------------------------- | ------------------------ | ------------------------------------------------------------------------------------------- |
+| flat staircase line of a counter | `E_COUNTER_NO_RATE`      | add `rate` (query or first transform)                                                       |
+| `le` buckets drawn as lines      | `E_HIST_RAW_BUCKETS`     | `histogram_quantile`, or `distribution` + `heatmap`                                         |
+| spaghetti chart                  | `E_TOO_MANY_SERIES`      | `topk` / `sum by`; aggregate in the query                                                   |
+| seconds and requests on one axis | `E_UNIT_MIX`             | `line-dual-axis` with intent `correlation`, or two panels                                   |
+| values from 1 to 1e9             | `W_LOG_SCALE`            | `"encoding": { "y": { "scale": "log" } }`                                                   |
+| holes in lines                   | `W_GAPS`                 | tell the user; coarser step or `resample`                                                   |
+| stacked gauges                   | `W_STACKED_GAUGE`        | stack only rates and counts; otherwise `line`                                               |
+| fetch stopped early              | `W_TRUNCATED`, `F_LIMIT` | `sum by`, narrower `time`, or pin a larger `time.step` (more than 11,000 points per series) |
 
 ## Example 1: counter to a stacked rate
 

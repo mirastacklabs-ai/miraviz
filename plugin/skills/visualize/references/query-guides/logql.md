@@ -43,12 +43,12 @@ keep the fetch tiny. The stream label `level` (or `detected_level`) becomes the 
 
 ## Pitfalls
 
-| Symptom                                       | Fix                                                                                              |
-| --------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Symptom                                                   | Fix                                                                                |
+| --------------------------------------------------------- | ---------------------------------------------------------------------------------- |
 | `F_QUERY` parse error, or "at least one equality matcher" | start with a selector that has an equality matcher: `{app="x"}`, not `{app=~".*"}` |
-| `F_QUERY` on a metric query with no range     | metric functions need a window: `count_over_time({...}[5m])`                                      |
-| `E_SIGNAL_CHART_MISMATCH` on `table`          | the query was a metric query: use a line query for a table                                        |
-| unreadable per-line labels                    | parse then `by (...)`: only a few low-cardinality labels belong in `sum by`                      |
+| `F_QUERY` on a metric query with no range                 | metric functions need a window: `count_over_time({...}[5m])`                       |
+| `E_SIGNAL_CHART_MISMATCH` on `table`                      | the query was a metric query: use a line query for a table                         |
+| unreadable per-line labels                                | parse then `by (...)`: only a few low-cardinality labels belong in `sum by`        |
 
 ## Examples
 
@@ -81,7 +81,7 @@ Lines to a table (the newest lines first):
 
 Volume computed by Loki, stacked by level, nothing to fetch but a matrix:
 
-```json
+```json-fragment
 {
   "version": "1",
   "title": "Checkout log volume",

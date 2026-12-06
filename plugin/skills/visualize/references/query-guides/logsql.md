@@ -42,12 +42,12 @@ record when present.
 
 ## Pitfalls
 
-| Symptom                                     | Fix                                                                                         |
-| ------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| `F_QUERY` "cannot parse query"              | check quotes (`\"` inside JSON), parentheses and pipe names; use `:=` for exact matches      |
-| stats expected but lines came back          | write `\| stats ...` literally; `\| count()` alone is a line query                           |
+| Symptom                                         | Fix                                                                                                                    |
+| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `F_QUERY` "cannot parse query"                  | check quotes (`\"` inside JSON), parentheses and pipe names; use `:=` for exact matches                                |
+| stats expected but lines came back              | write `\| stats ...` literally; `\| count()` alone is a line query                                                     |
 | `table` panel on a stats query (or the reverse) | `E_SIGNAL_CHART_MISMATCH`: tables need a line query, `log-volume` needs lines (with `group_by_level`) or a stats query |
-| huge result, `W_TRUNCATED`                  | add field filters, shorten the range, or use `\| stats by (...)`                             |
+| huge result, `W_TRUNCATED`                      | add field filters, shorten the range, or use `\| stats by (...)`                                                       |
 
 ## Examples
 
@@ -80,7 +80,7 @@ Lines to a table:
 
 Volume computed by VictoriaLogs:
 
-```json
+```json-fragment
 {
   "version": "1",
   "title": "Checkout log volume",
@@ -100,6 +100,34 @@ Volume computed by VictoriaLogs:
       "data": "volume",
       "chart": "bar",
       "rationale": "A stats query returns counts per level and step; the panel stacks them by level."
+    }
+  ]
+}
+```
+
+Lines counted on the spec side (small ranges only; prefer the stats query for long ones):
+
+```json
+{
+  "version": "1",
+  "title": "Checkout levels",
+  "ask": "how many lines per level in the last 30 minutes?",
+  "time": { "from": "now-30m", "to": "now" },
+  "data": {
+    "logs": {
+      "source": "vlogs-prod",
+      "query": { "expr": "{app=\"checkout\"}", "limit": 10000 }
+    }
+  },
+  "panels": [
+    {
+      "id": "levels",
+      "title": "Lines per minute, by level",
+      "intent": "log-volume",
+      "data": "logs",
+      "transform": [{ "op": "group_by_level", "step": "1m" }],
+      "chart": "bar",
+      "rationale": "Short range, so counting the fetched lines per level is cheap."
     }
   ]
 }

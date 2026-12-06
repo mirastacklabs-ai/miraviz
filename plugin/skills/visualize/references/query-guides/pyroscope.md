@@ -16,16 +16,16 @@ guide: [profiles](../signal-guides/profiles.md).
 - Profile type is `<name>:<sample type>:<sample unit>:<period type>:<period unit>`. Common ones (the exact set depends
   on what the app sends; ask the user or use a known one):
 
-| Profile                | Type string                                         | Unit    |
-| ---------------------- | --------------------------------------------------- | ------- |
-| CPU                    | `process_cpu:cpu:nanoseconds:cpu:nanoseconds`       | time    |
-| Heap, bytes allocated  | `memory:alloc_space:bytes:space:bytes`              | bytes   |
-| Heap in use            | `memory:inuse_space:bytes:space:bytes`              | bytes   |
-| Allocations, count     | `memory:alloc_objects:count:space:bytes`            | count   |
-| Goroutines             | `goroutine:goroutine:count:goroutine:count`         | count   |
+| Profile               | Type string                                   | Unit  |
+| --------------------- | --------------------------------------------- | ----- |
+| CPU                   | `process_cpu:cpu:nanoseconds:cpu:nanoseconds` | time  |
+| Heap, bytes allocated | `memory:alloc_space:bytes:space:bytes`        | bytes |
+| Heap in use           | `memory:inuse_space:bytes:space:bytes`        | bytes |
+| Allocations, count    | `memory:alloc_objects:count:space:bytes`      | count |
+| Goroutines            | `goroutine:goroutine:count:goroutine:count`   | count |
 
 - Selector: Prometheus-style matchers on profile labels: `{service_name="checkout"}`, `{service_name="checkout",
-  version="v2", region=~"eu-.*"}`; operators `=`, `!=`, `=~`, `!~`. `service_name` is the usual application label.
+version="v2", region=~"eu-.*"}`; operators `=`, `!=`, `=~`, `!~`. `service_name` is the usual application label.
 - The response is a protobuf `Profile` (pprof) parsed by the CLI. Failures: `F_QUERY` (bad type or selector), `F_AUTH`,
   `F_UNREACHABLE`. A profile with no samples renders empty: check type, labels and range with the user.
 - A before/after comparison is two entries over the same `time` with different selectors (for example `version`),

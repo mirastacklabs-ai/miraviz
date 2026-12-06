@@ -15,14 +15,14 @@ aggregations in this connector.
 }
 ```
 
-| Field               | Rule                                                                                                                       |
-| ------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `index`             | required; letters, digits and `. * , : + -` (so `logs-*` and `logs-a,logs-b` work), no leading `_` (or exactly `_all`), 1-256 |
-| `query`             | required; the query DSL clause only (what goes under `"query":` in a search body), at most 16 KiB and 32 levels deep       |
-| `timeField`         | required; the date field the range filter and sort use, 1-128 chars                                                        |
-| `fields.message`    | required; the field shown as the log message                                                                               |
-| `fields.level`      | optional; the field holding the level (normalized: `err` -> `error`, `warning` -> `warn` ...)                              |
-| `fields.labels`     | optional; at most 20 unique field names kept as labels (use them in `filter`, `count_over_time.by`, `encoding.color`)       |
+| Field            | Rule                                                                                                                          |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `index`          | required; letters, digits and `. * , : + -` (so `logs-*` and `logs-a,logs-b` work), no leading `_` (or exactly `_all`), 1-256 |
+| `query`          | required; the query DSL clause only (what goes under `"query":` in a search body), at most 16 KiB and 32 levels deep          |
+| `timeField`      | required; the date field the range filter and sort use, 1-128 chars                                                           |
+| `fields.message` | required; the field shown as the log message                                                                                  |
+| `fields.level`   | optional; the field holding the level (normalized: `err` -> `error`, `warning` -> `warn` ...)                                 |
+| `fields.labels`  | optional; at most 20 unique field names kept as labels (use them in `filter`, `count_over_time.by`, `encoding.color`)         |
 
 Anything else (`size`, `sort`, `aggs`, `_source`, a `range` on `timeField`) is not part of the object
 (`E_QUERY_SHAPE`).

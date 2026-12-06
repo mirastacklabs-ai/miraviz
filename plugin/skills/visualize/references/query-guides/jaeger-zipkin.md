@@ -14,18 +14,18 @@ object is a set of search fields. Each takes exactly one of two shapes, never a 
 { "service": "checkout", "operation": "POST /order", "tags": { "error": "true" }, "minDuration": "500ms", "limit": 20 }
 ```
 
-| Field         | Rule                                                                                          |
-| ------------- | --------------------------------------------------------------------------------------------- |
-| `service`     | required for a search, 1-256 chars; must be an exact service name                             |
-| `operation`   | optional, 1-256 chars; exact operation (span) name                                            |
-| `tags`        | optional, at most 20 pairs, values are **strings** (`"true"`, `"500"`), exact match           |
-| `minDuration` | optional Duration (`ms s m h d w`, one unit); `d` and `w` are converted to hours for Jaeger  |
-| `limit`       | required, 1-100                                                                               |
-| `traceId`     | by-id shape: 16-32 hex characters, nothing else                                               |
+| Field         | Rule                                                                                        |
+| ------------- | ------------------------------------------------------------------------------------------- |
+| `service`     | required for a search, 1-256 chars; must be an exact service name                           |
+| `operation`   | optional, 1-256 chars; exact operation (span) name                                          |
+| `tags`        | optional, at most 20 pairs, values are **strings** (`"true"`, `"500"`), exact match         |
+| `minDuration` | optional Duration (`ms s m h d w`, one unit); `d` and `w` are converted to hours for Jaeger |
+| `limit`       | required, 1-100                                                                             |
+| `traceId`     | by-id shape: 16-32 hex characters, nothing else                                             |
 
 The CLI picks the API once per source: `/api/v3` (OTLP JSON) on current Jaeger, the legacy `/api/traces` API on
 VictoriaTraces and Jaeger up to 2.15. The spec is the same either way. A search sends the range from `time`, so
-it needs `time`; a by-id query does not. Any other 200 response from a wrong url (an HTML page) is `F_QUERY`.
+it needs `time`; a by-id query ignores it, but the spec still needs it (`E_TIME`). Any other 200 response from a wrong url (an HTML page) is `F_QUERY`.
 
 ## Zipkin
 
@@ -33,12 +33,12 @@ it needs `time`; a by-id query does not. Any other 200 response from a wrong url
 { "serviceName": "checkout", "spanName": "post /order", "limit": 20 }
 ```
 
-| Field         | Rule                                                              |
-| ------------- | ----------------------------------------------------------------- |
-| `serviceName` | required for a search, 1-256 chars; Zipkin names are lowercase    |
-| `spanName`    | optional, 1-256 chars                                             |
-| `limit`       | required, 1-100                                                   |
-| `traceId`     | by-id shape: 16-32 hex characters                                 |
+| Field         | Rule                                                           |
+| ------------- | -------------------------------------------------------------- |
+| `serviceName` | required for a search, 1-256 chars; Zipkin names are lowercase |
+| `spanName`    | optional, 1-256 chars                                          |
+| `limit`       | required, 1-100                                                |
+| `traceId`     | by-id shape: 16-32 hex characters                              |
 
 Zipkin search here has **no** tags or duration filter; a `tags` or `minDuration` field is `E_QUERY_SHAPE`. The range
 from `time` is sent as `endTs` and `lookback`. To filter further, search wider and read the result in the page.
@@ -90,6 +90,7 @@ Zipkin trace by id:
   "version": "1",
   "title": "Trace 5b8efff7",
   "ask": "show trace 5b8efff798038103d269b633813fc60c",
+  "time": { "from": "now-1h", "to": "now" },
   "data": {
     "trace": {
       "source": "zipkin-prod",

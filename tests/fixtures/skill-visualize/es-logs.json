@@ -28,9 +28,7 @@
             "name": "checkout"
           }
         },
-        "sort": [
-          0
-        ]
+        "sort": [0]
       },
       {
         "_index": "logs-2023.11.14",
@@ -46,9 +44,7 @@
             "name": "checkout"
           }
         },
-        "sort": [
-          1
-        ]
+        "sort": [1]
       },
       {
         "_index": "logs-2023.11.14",
@@ -64,9 +60,7 @@
             "name": "checkout"
           }
         },
-        "sort": [
-          2
-        ]
+        "sort": [2]
       },
       {
         "_index": "logs-2023.11.14",
@@ -82,9 +76,7 @@
             "name": "checkout"
           }
         },
-        "sort": [
-          3
-        ]
+        "sort": [3]
       },
       {
         "_index": "logs-2023.11.14",
@@ -100,9 +92,7 @@
             "name": "checkout"
           }
         },
-        "sort": [
-          4
-        ]
+        "sort": [4]
       },
       {
         "_index": "logs-2023.11.14",
@@ -118,9 +108,7 @@
             "name": "checkout"
           }
         },
-        "sort": [
-          5
-        ]
+        "sort": [5]
       },
       {
         "_index": "logs-2023.11.14",
@@ -136,9 +124,7 @@
             "name": "checkout"
           }
         },
-        "sort": [
-          6
-        ]
+        "sort": [6]
       },
       {
         "_index": "logs-2023.11.14",
@@ -154,9 +140,7 @@
             "name": "checkout"
           }
         },
-        "sort": [
-          7
-        ]
+        "sort": [7]
       },
       {
         "_index": "logs-2023.11.14",
@@ -172,9 +156,7 @@
             "name": "checkout"
           }
         },
-        "sort": [
-          8
-        ]
+        "sort": [8]
       }
     ]
   }
