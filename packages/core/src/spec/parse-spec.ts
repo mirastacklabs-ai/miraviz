@@ -1,9 +1,13 @@
 import type { Diagnostic, DiagnosticCode, Spec } from "../contracts/index.js";
-import { sanitizeText } from "../contracts/index.js";
+import { sanitizeText } from "../helpers/text.js";
 import { comparePointers } from "./compare.js";
 import { parseJsonStrict } from "./json-parse.js";
-import { mapErrors } from "./map-errors.js";
+import { mapErrors, type Issue } from "./map-errors.js";
+import { filterRegexProblem } from "./filter-regex.js";
 import { validatorAt } from "./schema.js";
+
+/** 256 KiB (contracts §3.2). */
+const SPEC_MAX_BYTES = 262144;
 
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -40,6 +44,20 @@ function sorted(list: Diagnostic[]): Diagnostic[] {
  * (`E_UNKNOWN_FIELD`, `E_SCHEMA`). Returns `spec` only when there are no diagnostics.
  */
 export function parseSpec(text: string, file: string): { spec?: Spec; diagnostics: Diagnostic[] } {
+  const bytes = new TextEncoder().encode(text).length;
+  if (bytes > SPEC_MAX_BYTES) {
+    return {
+      diagnostics: [
+        diagnostic(
+          "E_FILE_TOO_LARGE",
+          "",
+          `"${file}" is ${(bytes / 1024).toFixed(1)} KiB; the limit is 256 KiB`,
+          "export a shorter range or aggregate before exporting",
+          file,
+        ),
+      ],
+    };
+  }
   const parsed = parseJsonStrict(text);
   if (parsed.issues.length > 0) {
     return {
@@ -66,8 +84,9 @@ export function parseSpec(text: string, file: string): { spec?: Spec; diagnostic
   }
   const validate = validatorAt("#");
   if (!validate) throw new Error("schema/v1.json failed to compile");
-  if (validate(parsed.value)) return { spec: parsed.value as Spec, diagnostics: [] };
-  const issues = mapErrors([...(validate.errors ?? [])], parsed.value);
+  const valid = validate(parsed.value);
+  const issues = valid ? [] : mapErrors([...(validate.errors ?? [])], parsed.value);
+  issues.push(...filterRegexIssues(parsed.value));
   const seen = new Set<string>();
   const diagnostics: Diagnostic[] = [];
   for (const i of issues) {
@@ -87,5 +106,31 @@ export function parseSpec(text: string, file: string): { spec?: Spec; diagnostic
       diagnostics.push(d);
     }
   }
+  if (diagnostics.length === 0) return { spec: parsed.value as Spec, diagnostics };
   return { diagnostics: sorted(diagnostics) };
+}
+
+/** `filter` transforms with a regex operator: the value must compile and stay linear-time safe (contracts §3.7). */
+function filterRegexIssues(spec: unknown): Issue[] {
+  const out: Issue[] = [];
+  const panels = (spec as { panels?: unknown } | null)?.panels;
+  if (!Array.isArray(panels)) return out;
+  panels.forEach((panel: unknown, i) => {
+    const transforms = (panel as { transform?: unknown } | null)?.transform;
+    if (!Array.isArray(transforms)) return;
+    transforms.forEach((t: unknown, j) => {
+      const f = t as { op?: unknown; operator?: unknown; value?: unknown } | null;
+      if (f?.op !== "filter" || (f.operator !== "=~" && f.operator !== "!~")) return;
+      if (typeof f.value !== "string") return;
+      const problem = filterRegexProblem(f.value);
+      if (problem) {
+        out.push({
+          kind: "schema",
+          pointer: `/panels/${i}/transform/${j}/value`,
+          message: problem,
+        });
+      }
+    });
+  });
+  return out;
 }

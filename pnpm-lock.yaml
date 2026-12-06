@@ -47,6 +47,9 @@ importers:
 
   packages/core:
     dependencies:
+      '@miraviz/themes':
+        specifier: workspace:*
+        version: link:../themes
       ajv:
         specifier: ^8
         version: 8.20.0

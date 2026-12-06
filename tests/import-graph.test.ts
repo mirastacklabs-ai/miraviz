@@ -84,6 +84,8 @@ export function violations(dir: string, file: string, text: string): string[] {
       const target = resolve(dirname(file), imp.spec);
       // the shared test helpers (golden harness) are the one place outside a package that tests may import
       if (target.startsWith(join(ROOT, "tests", "support") + sep)) continue;
+      // core bundles the spec schema, the source of truth for spec v1 (A4)
+      if (target === join(ROOT, "schema", "v1.json")) continue;
       const rel = relative(pkgDir, target);
       if (rel.startsWith("..") || resolve(pkgDir, rel) !== target) {
         out.push(`${file}: relative import "${imp.spec}" leaves the package`);

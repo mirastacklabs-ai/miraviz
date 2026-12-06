@@ -1,5 +1,5 @@
 import type { ConnectorType, QueryOf, QueryShapeIssue } from "../contracts/index.js";
-import { sanitizeText } from "../contracts/index.js";
+import { sanitizeText } from "../helpers/text.js";
 import { comparePointers } from "./compare.js";
 import { mapErrors } from "./map-errors.js";
 import { validatorAt } from "./schema.js";
