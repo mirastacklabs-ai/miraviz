@@ -44,11 +44,13 @@ interactive HTML / SVG / PNG. Built entirely by Claude agents, orchestrated from
 - Publishing (npm, marketplace, docs site) and any force-push need explicit user approval each time.
 
 ## Build & test: containers only
-Nothing gets installed on the host. Node/pnpm run in a container (Node ≥ 22.12):
+Nothing gets installed on the host. Node/pnpm run in a `node:22-bookworm` container (Node ≥ 22.12) via
+`scripts/dev.sh <pnpm args>` (bind-mounts the repo, named volume `miraviz-pnpm-store`, runs `corepack enable`):
 ```
-docker run --rm -v "$PWD":/w -w /w node:22-bookworm sh -c "corepack enable && pnpm install && pnpm test"
+scripts/dev.sh install | lint | typecheck | test | build | format
 ```
-- A3 adds wrapper scripts (e.g. `scripts/dev.sh <pnpm args>`) and documents them here. After that, use them.
+- `test` builds first (the e2e test runs `plugin/bin/miraviz`); `build` writes the gitignored `plugin/bin/miraviz.mjs`.
+- Use these for every install/build/test; never run node/pnpm on the host.
 - Integration backends: the docker compose stack from P11 only. Never point tests at real or shared endpoints.
 - Long runs: one background waiter, tailing the log, that exits on success, on failure
   (`FAIL|ERROR|Traceback|exit [1-9]`) or on job death. Stop compose stacks when done.

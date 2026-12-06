@@ -1,0 +1,8 @@
+{
+  "name": "miraviz",
+  "version": "0.0.0",
+  "description": "Turn metrics, logs, traces and profiles into interactive charts via a deterministic CLI.",
+  "author": { "name": "The miraviz Authors" },
+  "license": "Apache-2.0",
+  "keywords": ["observability", "visualization", "metrics", "traces", "logs", "profiles"]
+}
