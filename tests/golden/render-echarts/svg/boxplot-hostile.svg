@@ -1,0 +1,33 @@
+<svg width="600" height="320" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" baseProfile="full" viewBox="0 0 600 320">
+<rect width="600" height="320" x="0" y="0" fill="#ffffff"></rect>
+<path d="M174.4 293.5L584 293.5" fill="none" pointer-events="visible" stroke="#e6eaef" class="p0-cls-0"></path>
+<path d="M174.4 247.5L584 247.5" fill="none" pointer-events="visible" stroke="#e6eaef" class="p0-cls-0"></path>
+<path d="M174.4 200.5L584 200.5" fill="none" pointer-events="visible" stroke="#e6eaef" class="p0-cls-0"></path>
+<path d="M174.4 154.5L584 154.5" fill="none" pointer-events="visible" stroke="#e6eaef" class="p0-cls-0"></path>
+<path d="M174.4 108.5L584 108.5" fill="none" pointer-events="visible" stroke="#e6eaef" class="p0-cls-0"></path>
+<path d="M174.4 62.5L584 62.5" fill="none" pointer-events="visible" stroke="#e6eaef" class="p0-cls-0"></path>
+<path d="M174.4 16.5L584 16.5" fill="none" pointer-events="visible" stroke="#e6eaef" class="p0-cls-0"></path>
+<path d="M174.4 293.5L584 293.5" fill="none" pointer-events="visible" stroke="#8c959f" stroke-linecap="round" class="p0-cls-0"></path>
+<text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" xml:space="preserve" transform="translate(166.4 293)" fill="#59636e">0 &lt;img src=x onerror=alert(1)&gt;</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" xml:space="preserve" transform="translate(166.4 246.8333)" fill="#59636e">0.5 &lt;img src=x onerror=alert(1)&gt;</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" xml:space="preserve" transform="translate(166.4 200.6667)" fill="#59636e">1 &lt;img src=x onerror=alert(1)&gt;</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" xml:space="preserve" transform="translate(166.4 154.5)" fill="#59636e">1.5 &lt;img src=x onerror=alert(1)&gt;</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" xml:space="preserve" transform="translate(166.4 108.3333)" fill="#59636e">2 &lt;img src=x onerror=alert(1)&gt;</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" xml:space="preserve" transform="translate(166.4 62.1667)" fill="#59636e">2.5 &lt;img src=x onerror=alert(1)&gt;</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" xml:space="preserve" transform="translate(166.4 16)" fill="#59636e">3 &lt;img src=x onerror=alert(1)&gt;</text>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" y="5.5" transform="translate(379.2 301)" fill="#59636e">{x=&quot;&lt;/script&gt;&lt;script&gt;alert(2)&lt;/script&gt;&quot;}</text>
+<path d="M354.2 154.5L404.2 154.5L404.2 62.2L354.2 62.2ZM379.2 200.7L379.2 154.5M379.2 16L379.2 62.2M354.2 200.7L404.2 200.7M354.2 16L404.2 16M354.2 108.3L404.2 108.3" fill="#f6f8fa" stroke="#2563eb" stroke-width="1.5" ecmeta_series_index="0" ecmeta_data_index="0" ecmeta_ssr_type="chart" class="p0-cls-1"></path>
+<style ><![CDATA[
+.p0-cls-0:hover {
+pointer-events:none;
+}
+.p0-cls-1:hover {
+cursor:pointer;
+fill:rgba(255,255,255,1);
+stroke-width:2;
+}
+
+]]>
+
+</style>
+</svg>

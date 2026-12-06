@@ -1,0 +1,249 @@
+{
+ "animation": false,
+ "useUTC": true,
+ "backgroundColor": "#0d1117",
+ "textStyle": {
+  "color": "#e6edf3",
+  "fontFamily": "Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif"
+ },
+ "grid": {
+  "left": 57,
+  "right": 63,
+  "top": 36,
+  "bottom": 8,
+  "containLabel": true
+ },
+ "xAxis": {
+  "type": "time",
+  "splitNumber": 2.727273,
+  "axisLine": {
+   "lineStyle": {
+    "color": "#6e7681"
+   }
+  },
+  "axisTick": {
+   "lineStyle": {
+    "color": "#6e7681"
+   }
+  },
+  "axisLabel": {
+   "color": "#9198a1",
+   "fontFamily": "Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif",
+   "fontSize": 11,
+   "formatter": "$mv:time:s",
+   "hideOverlap": true
+  },
+  "splitLine": {
+   "show": false
+  }
+ },
+ "yAxis": [
+  {
+   "type": "value",
+   "axisLabel": {
+    "color": "#9198a1",
+    "fontFamily": "Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif",
+    "fontSize": 11,
+    "formatter": "$mv:value:percent"
+   },
+   "splitLine": {
+    "lineStyle": {
+     "color": "#21262d"
+    }
+   },
+   "position": "left"
+  },
+  {
+   "type": "value",
+   "axisLabel": {
+    "color": "#9198a1",
+    "fontFamily": "Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif",
+    "fontSize": 11,
+    "formatter": "$mv:value:bytes"
+   },
+   "splitLine": {
+    "show": false
+   },
+   "position": "right"
+  }
+ ],
+ "series": [
+  {
+   "id": "s0",
+   "name": "{host=\"a\"}",
+   "type": "line",
+   "yAxisIndex": 0,
+   "symbol": "none",
+   "connectNulls": false,
+   "data": [
+    [
+     1767225600000,
+     1
+    ],
+    [
+     1767225660000,
+     2
+    ],
+    [
+     1767225720000,
+     3
+    ],
+    [
+     1767225780000,
+     4
+    ]
+   ],
+   "lineStyle": {
+    "color": "#60a5fa",
+    "width": 1.5
+   },
+   "itemStyle": {
+    "color": "#60a5fa"
+   }
+  },
+  {
+   "id": "s1",
+   "name": "{host=\"b\"}",
+   "type": "line",
+   "yAxisIndex": 0,
+   "symbol": "none",
+   "connectNulls": false,
+   "data": [
+    [
+     1767225600000,
+     5
+    ],
+    [
+     1767225660000,
+     6
+    ],
+    [
+     1767225720000,
+     7
+    ],
+    [
+     1767225780000,
+     8
+    ]
+   ],
+   "lineStyle": {
+    "color": "#fbbf24",
+    "width": 1.5
+   },
+   "itemStyle": {
+    "color": "#fbbf24"
+   }
+  },
+  {
+   "id": "s2",
+   "name": "{host=\"a\"}",
+   "type": "line",
+   "yAxisIndex": 1,
+   "symbol": "none",
+   "connectNulls": false,
+   "data": [
+    [
+     1767225600000,
+     10
+    ],
+    [
+     1767225660000,
+     20
+    ],
+    [
+     1767225720000,
+     30
+    ],
+    [
+     1767225780000,
+     40
+    ]
+   ],
+   "lineStyle": {
+    "color": "#34d399",
+    "width": 1.5
+   },
+   "itemStyle": {
+    "color": "#34d399"
+   }
+  },
+  {
+   "id": "s3",
+   "name": "{host=\"b\"}",
+   "type": "line",
+   "yAxisIndex": 1,
+   "symbol": "none",
+   "connectNulls": false,
+   "data": [
+    [
+     1767225600000,
+     60
+    ],
+    [
+     1767225660000,
+     50
+    ],
+    [
+     1767225720000,
+     40
+    ],
+    [
+     1767225780000,
+     30
+    ]
+   ],
+   "lineStyle": {
+    "color": "#f87171",
+    "width": 1.5
+   },
+   "itemStyle": {
+    "color": "#f87171"
+   }
+  }
+ ],
+ "legend": {
+  "type": "scroll",
+  "top": 4,
+  "left": 8,
+  "data": [
+   "{host=\"a\"}",
+   "{host=\"b\"}",
+   "{host=\"a\"}",
+   "{host=\"b\"}"
+  ],
+  "textStyle": {
+   "color": "#9198a1",
+   "fontFamily": "Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif",
+   "fontSize": 11
+  }
+ },
+ "tooltip": {
+  "trigger": "axis",
+  "backgroundColor": "#e6edf3",
+  "borderColor": "#30363d",
+  "textStyle": {
+   "color": "#0d1117",
+   "fontFamily": "Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif",
+   "fontSize": 11
+  },
+  "formatter": "$mv:tooltip"
+ },
+ "dataZoom": [
+  {
+   "type": "inside",
+   "xAxisIndex": 0,
+   "filterMode": "none"
+  }
+ ],
+ "toolbox": {
+  "right": 8,
+  "top": 0,
+  "itemSize": 12,
+  "feature": {
+   "dataZoom": {
+    "yAxisIndex": "none",
+    "filterMode": "none"
+   }
+  }
+ }
+}

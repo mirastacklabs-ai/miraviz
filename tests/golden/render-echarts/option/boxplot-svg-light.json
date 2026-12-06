@@ -1,0 +1,90 @@
+{
+ "animation": false,
+ "backgroundColor": "#ffffff",
+ "textStyle": {
+  "color": "#1f2328",
+  "fontFamily": "Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif"
+ },
+ "grid": {
+  "left": 8,
+  "right": 16,
+  "top": 16,
+  "bottom": 8,
+  "containLabel": true
+ },
+ "xAxis": {
+  "type": "category",
+  "data": [
+   "api",
+   "db"
+  ],
+  "axisLine": {
+   "lineStyle": {
+    "color": "#8c959f"
+   }
+  },
+  "axisTick": {
+   "show": false
+  },
+  "axisLabel": {
+   "color": "#59636e",
+   "fontFamily": "Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif",
+   "fontSize": 11,
+   "hideOverlap": true
+  },
+  "splitLine": {
+   "show": false
+  }
+ },
+ "yAxis": {
+  "type": "value",
+  "axisLabel": {
+   "color": "#59636e",
+   "fontFamily": "Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif",
+   "fontSize": 11,
+   "formatter": "$mv:value:seconds"
+  },
+  "splitLine": {
+   "lineStyle": {
+    "color": "#e6eaef"
+   }
+  }
+ },
+ "series": [
+  {
+   "id": "s0",
+   "name": "box",
+   "type": "boxplot",
+   "data": [
+    {
+     "value": [
+      1,
+      2.25,
+      3.5,
+      4.75,
+      9
+     ],
+     "itemStyle": {
+      "color": "#f6f8fa",
+      "borderColor": "#2563eb",
+      "borderWidth": 1.5
+     }
+    },
+    {
+     "value": [
+      10,
+      11.5,
+      13.5,
+      16.25,
+      20
+     ],
+     "itemStyle": {
+      "color": "#f6f8fa",
+      "borderColor": "#d97706",
+      "borderWidth": 1.5
+     }
+    }
+   ]
+  }
+ ]
+}

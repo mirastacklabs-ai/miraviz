@@ -1,0 +1,161 @@
+{
+ "animation": false,
+ "backgroundColor": "#ffffff",
+ "textStyle": {
+  "color": "#1f2328",
+  "fontFamily": "Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif"
+ },
+ "grid": {
+  "left": 8,
+  "right": 16,
+  "top": 16,
+  "bottom": 64,
+  "containLabel": true
+ },
+ "xAxis": {
+  "type": "category",
+  "data": [
+   "2026-01-01 00:00:00",
+   "2026-01-01 00:01:00",
+   "2026-01-01 00:02:00"
+  ],
+  "axisLine": {
+   "lineStyle": {
+    "color": "#8c959f"
+   }
+  },
+  "axisTick": {
+   "alignWithLabel": true,
+   "lineStyle": {
+    "color": "#8c959f"
+   }
+  },
+  "axisLabel": {
+   "color": "#59636e",
+   "fontFamily": "Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif",
+   "fontSize": 11,
+   "hideOverlap": true
+  },
+  "splitLine": {
+   "show": false
+  }
+ },
+ "yAxis": {
+  "type": "category",
+  "data": [
+   "1",
+   "5",
+   "+Inf"
+  ],
+  "axisLine": {
+   "lineStyle": {
+    "color": "#8c959f"
+   }
+  },
+  "axisTick": {
+   "alignWithLabel": true,
+   "lineStyle": {
+    "color": "#8c959f"
+   }
+  },
+  "axisLabel": {
+   "color": "#59636e",
+   "fontFamily": "Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif",
+   "fontSize": 11,
+   "hideOverlap": true
+  },
+  "splitLine": {
+   "show": false
+  }
+ },
+ "visualMap": {
+  "type": "continuous",
+  "min": 0,
+  "max": 9,
+  "calculable": false,
+  "orient": "horizontal",
+  "left": "center",
+  "bottom": 8,
+  "itemWidth": 12,
+  "itemHeight": 140,
+  "textStyle": {
+   "color": "#59636e",
+   "fontFamily": "Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif",
+   "fontSize": 11
+  },
+  "text": [
+   "9",
+   "0"
+  ],
+  "inRange": {
+   "color": [
+    "#f7fbff",
+    "#deebf7",
+    "#c6dbef",
+    "#9ecae1",
+    "#6baed6",
+    "#4292c6",
+    "#2171b5",
+    "#08519c",
+    "#08306b"
+   ]
+  }
+ },
+ "series": [
+  {
+   "id": "s0",
+   "name": "count",
+   "type": "heatmap",
+   "data": [
+    [
+     0,
+     0,
+     1
+    ],
+    [
+     0,
+     1,
+     5
+    ],
+    [
+     0,
+     2,
+     1
+    ],
+    [
+     1,
+     0,
+     3
+    ],
+    [
+     1,
+     1,
+     5
+    ],
+    [
+     1,
+     2,
+     3
+    ],
+    [
+     2,
+     0,
+     4
+    ],
+    [
+     2,
+     1,
+     9
+    ],
+    [
+     2,
+     2,
+     3
+    ]
+   ],
+   "itemStyle": {
+    "borderWidth": 0
+   }
+  }
+ ]
+}

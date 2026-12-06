@@ -1,0 +1,137 @@
+{
+ "animation": false,
+ "backgroundColor": "#0d1117",
+ "textStyle": {
+  "color": "#e6edf3",
+  "fontFamily": "Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif"
+ },
+ "grid": {
+  "left": 8,
+  "right": 16,
+  "top": 36,
+  "bottom": 8,
+  "containLabel": true
+ },
+ "xAxis": {
+  "type": "value",
+  "axisLabel": {
+   "color": "#9198a1",
+   "fontFamily": "Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif",
+   "fontSize": 11,
+   "formatter": "$mv:value:percent"
+  },
+  "splitLine": {
+   "lineStyle": {
+    "color": "#21262d"
+   }
+  },
+  "scale": true,
+  "axisLine": {
+   "lineStyle": {
+    "color": "#6e7681"
+   }
+  },
+  "axisTick": {
+   "lineStyle": {
+    "color": "#6e7681"
+   }
+  }
+ },
+ "yAxis": {
+  "type": "value",
+  "axisLabel": {
+   "color": "#9198a1",
+   "fontFamily": "Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif",
+   "fontSize": 11,
+   "formatter": "$mv:value:bytes"
+  },
+  "splitLine": {
+   "lineStyle": {
+    "color": "#21262d"
+   }
+  },
+  "scale": true
+ },
+ "series": [
+  {
+   "id": "s0",
+   "name": "a",
+   "type": "scatter",
+   "symbolSize": 6,
+   "data": [
+    [
+     1,
+     10
+    ],
+    [
+     2,
+     20
+    ],
+    [
+     3,
+     30
+    ],
+    [
+     4,
+     40
+    ]
+   ],
+   "itemStyle": {
+    "color": "#60a5fa",
+    "opacity": 0.8
+   }
+  },
+  {
+   "id": "s1",
+   "name": "b",
+   "type": "scatter",
+   "symbolSize": 6,
+   "data": [
+    [
+     5,
+     60
+    ],
+    [
+     6,
+     50
+    ],
+    [
+     7,
+     40
+    ],
+    [
+     8,
+     30
+    ]
+   ],
+   "itemStyle": {
+    "color": "#fbbf24",
+    "opacity": 0.8
+   }
+  }
+ ],
+ "legend": {
+  "type": "scroll",
+  "top": 4,
+  "left": 8,
+  "data": [
+   "a",
+   "b"
+  ],
+  "textStyle": {
+   "color": "#9198a1",
+   "fontFamily": "Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif",
+   "fontSize": 11
+  }
+ },
+ "tooltip": {
+  "trigger": "item",
+  "backgroundColor": "#e6edf3",
+  "borderColor": "#30363d",
+  "textStyle": {
+   "color": "#0d1117",
+   "fontFamily": "Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif",
+   "fontSize": 11
+  }
+ }
+}
