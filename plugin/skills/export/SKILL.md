@@ -36,7 +36,7 @@ Always pass `--json` and parse the result.
    if several match.
 2. **Validate:** `miraviz validate <spec> --json`. If `valid` is `false`, stop and report the errors. Do not fix the
    spec here; that belongs to the visualize skill.
-2b. **Only if the user asked for fresh data:** `miraviz fetch <spec> --json` (network), then say so before rendering.
+   2b. **Only if the user asked for fresh data:** `miraviz fetch <spec> --json` (network), then say so before rendering.
 3. **Choose the target and state it.** Without `--out`, outputs go next to the spec as `<specName>.<ext>` and
    overwrite an earlier export of the same name (for example a different theme). If that would clobber a file, use
    `--out <dir>` with a new folder. Tell the user the target path before rendering.
