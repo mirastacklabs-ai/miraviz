@@ -2,15 +2,21 @@
 import { formatNumber, formatValue } from "@miraviz/core";
 import type { FlameNode, FlameTree, SvgNode } from "@miraviz/core";
 import type { ThemeTokens } from "@miraviz/themes";
+import { FLAME_MAX_DEPTH, FLAME_MAX_FRAMES, selectFrames } from "./tree.js";
+
+export { FLAME_MAX_DEPTH, FLAME_MAX_FRAMES };
 
 /** Nodes narrower than this many px are dropped (with their subtrees). */
 export const FLAME_MIN_WIDTH = 0.5;
-/** Choice (contracts silent): rows below this depth are not drawn, bounding SVG size. */
-export const FLAME_MAX_DEPTH = 128;
-/** Choice (contracts silent): at most this many frames are drawn (pre-order), bounding SVG size. */
-export const FLAME_MAX_FRAMES = 10000;
 const DIFF_CLAMP = 0.1;
 const CHAR_WIDTH = 0.6;
+const TIP_NAME_MAX = 200;
+
+/** Tooltip names are cut to 200 code points (surrogate-safe, via Array.from). */
+function tipName(name: string): string {
+  const cp = Array.from(name);
+  return cp.length <= TIP_NAME_MAX ? name : `${cp.slice(0, TIP_NAME_MAX).join("")}…`;
+}
 
 /** FNV-1a 32-bit over the UTF-8 bytes of the name. */
 export function fnv1a(s: string): number {
@@ -45,7 +51,8 @@ export function textColorFor(fill: string): string {
 export function frameFill(n: FlameNode, t: FlameTree, theme: ThemeTokens): string {
   if (!t.diff) return theme.flame[fnv1a(n.name) % theme.flame.length] as string;
   const base = t.totals.baseline ?? 0;
-  const a = t.totals.value > 0 ? n.total / t.totals.value : 0;
+  // root.total is the denominator (it equals totals.value for a well-formed diff; the guard keeps shares consistent).
+  const a = t.root.total > 0 ? n.total / t.root.total : 0;
   const b = base > 0 ? (n.baselineTotal ?? 0) / base : 0;
   const x = Math.max(-1, Math.min(1, (a - b) / DIFF_CLAMP));
   const d = theme.diverging;
@@ -68,17 +75,24 @@ export function renderFlameSvg(t: FlameTree, theme: ThemeTokens, width: number):
   const unit = UNIT[t.unit] ?? "count";
   const rootTotal = t.root.total;
   const scale = rootTotal > 0 ? width / rootTotal : 0;
-  const rows = Math.min(t.maxDepth, FLAME_MAX_DEPTH - 1) + 1;
+  const sel = selectFrames(t);
   const frames: SvgNode[] = [];
+  const nextX: number[] = [];
+  const drawn: boolean[] = [];
+  let rows = 1;
 
-  const stack: Array<{ n: FlameNode; depth: number; x: number }> = [{ n: t.root, depth: 0, x: 0 }];
-  for (let e = stack.pop(); e !== undefined && frames.length < FLAME_MAX_FRAMES; e = stack.pop()) {
-    const { n, depth, x } = e;
+  // Breadth-first: the same order and cap rule as the widget data. Nodes narrower than FLAME_MIN_WIDTH drop out.
+  sel.order.forEach(({ n, depth, parent }, i) => {
+    const x = parent < 0 ? 0 : (nextX[parent] as number);
     const w = depth === 0 ? width : n.total * scale;
-    if (w < FLAME_MIN_WIDTH) continue;
+    nextX[i] = x;
+    if (parent >= 0) nextX[parent] = x + w;
+    drawn[i] = (parent < 0 || drawn[parent] === true) && w >= FLAME_MIN_WIDTH;
+    if (!drawn[i]) return;
+    if (depth + 1 > rows) rows = depth + 1;
     const fill = frameFill(n, t, theme);
     const share = rootTotal > 0 ? (n.total / rootTotal) * 100 : 0;
-    let tip = `${n.name} (${formatValue(n.total, unit)}, ${formatNumber(share, 1)}%)`;
+    let tip = `${tipName(n.name)} (${formatValue(n.total, unit)}, ${formatNumber(share, 1)}%)`;
     if (t.diff) tip += `, baseline ${formatValue(n.baselineTotal ?? 0, unit)}`;
     const kids: SvgNode[] = [
       { tag: "title", children: [{ text: tip }] },
@@ -110,21 +124,28 @@ export function renderFlameSvg(t: FlameTree, theme: ThemeTokens, width: number):
       });
     }
     frames.push({ tag: "g", children: kids });
-    if (depth + 1 >= FLAME_MAX_DEPTH) continue;
-    // Children laid out left to right; pushed in reverse so they pop in order.
-    const xs: number[] = [];
-    let cx = x;
-    for (const c of n.children) {
-      xs.push(cx);
-      cx += c.total * scale;
-    }
-    for (let i = n.children.length - 1; i >= 0; i--) {
-      stack.push({ n: n.children[i] as FlameNode, depth: depth + 1, x: xs[i] as number });
-    }
-  }
+  });
+
+  const notes: string[] = [];
+  if (sel.omitted > 0) notes.push(`+${sel.omitted} frames not drawn`);
+  if (sel.baselineOnly > 0) notes.push(`${sel.baselineOnly} frames only in baseline (not drawn)`);
+  notes.forEach((text, i) => {
+    frames.push({
+      tag: "text",
+      attrs: {
+        x: 3,
+        y: (rows + i) * rh + rh / 2 + fs * 0.35,
+        "font-family": theme.font.sans,
+        "font-size": fs,
+        fill: theme.color.textMuted,
+      },
+      children: [{ text }],
+    });
+  });
+  const height = (rows + notes.length) * rh;
   return {
     tag: "svg",
-    attrs: { width, height: rows * rh, viewBox: `0 0 ${width} ${rows * rh}` },
+    attrs: { width, height, viewBox: `0 0 ${width} ${height}` },
     children: frames,
   };
 }

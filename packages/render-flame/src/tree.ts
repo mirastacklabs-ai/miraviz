@@ -65,8 +65,60 @@ export function buildFlameTree(d: ProfileData | ProfileDiffData): FlameTree {
   return { root: root.node, unit: d.unit, diff, totals, maxDepth };
 }
 
-/** Pre-order DFS rows: [nameIdx, depth, total, self] (diff adds baselineTotal, baselineSelf). */
+/** Caps (contracts §5.7, D-71): rows and frames drawn, for the SVG and the widget data alike. */
+export const FLAME_MAX_DEPTH = 128;
+export const FLAME_MAX_FRAMES = 10000;
+
+export interface FlameSelection {
+  /** Kept frames, breadth-first (by depth, then x order). Parent index is -1 for the root. */
+  order: Array<{ n: FlameNode; depth: number; parent: number }>;
+  kept: Set<FlameNode>;
+  /** Frames dropped by the depth/frame caps (subtrees included). */
+  omitted: number;
+  /** Diff only: frames absent from the target (total 0) that are not drawn. */
+  baselineOnly: number;
+}
+
+function subtreeSize(n: FlameNode): number {
+  let c = 0;
+  const todo: FlameNode[] = [n];
+  for (let e = todo.pop(); e !== undefined; e = todo.pop()) {
+    c++;
+    for (const k of e.children) todo.push(k);
+  }
+  return c;
+}
+
+/** Breadth-first frame selection shared by the SVG and the widget data: truncation is uniform across the tree. */
+export function selectFrames(t: FlameTree): FlameSelection {
+  const order: FlameSelection["order"] = [];
+  const kept = new Set<FlameNode>();
+  let omitted = 0;
+  let baselineOnly = 0;
+  const queue: Array<{ n: FlameNode; depth: number; parent: number }> = [
+    { n: t.root, depth: 0, parent: -1 },
+  ];
+  for (let qi = 0; qi < queue.length; qi++) {
+    const e = queue[qi] as (typeof queue)[number];
+    if (t.diff && e.depth > 0 && e.n.total === 0) {
+      baselineOnly += subtreeSize(e.n);
+      continue;
+    }
+    if (e.depth >= FLAME_MAX_DEPTH || order.length >= FLAME_MAX_FRAMES) {
+      omitted += subtreeSize(e.n);
+      continue;
+    }
+    const idx = order.length;
+    order.push(e);
+    kept.add(e.n);
+    for (const c of e.n.children) queue.push({ n: c, depth: e.depth + 1, parent: idx });
+  }
+  return { order, kept, omitted, baselineOnly };
+}
+
+/** Pre-order DFS rows of the kept frames: [nameIdx, depth, total, self] (diff adds baselineTotal, baselineSelf). */
 export function flameWidgetData(t: FlameTree): FlameWidgetData {
+  const sel = selectFrames(t);
   const nameSet = new Set<string>();
   const order: Array<{ n: FlameNode; depth: number }> = [];
   const stack: Array<{ n: FlameNode; depth: number }> = [{ n: t.root, depth: 0 }];
@@ -74,7 +126,8 @@ export function flameWidgetData(t: FlameTree): FlameWidgetData {
     order.push(e);
     nameSet.add(e.n.name);
     for (let i = e.n.children.length - 1; i >= 0; i--) {
-      stack.push({ n: e.n.children[i] as FlameNode, depth: e.depth + 1 });
+      const c = e.n.children[i] as FlameNode;
+      if (sel.kept.has(c)) stack.push({ n: c, depth: e.depth + 1 });
     }
   }
   const names = [...nameSet].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
@@ -85,5 +138,7 @@ export function flameWidgetData(t: FlameTree): FlameWidgetData {
     return row;
   });
   const widget: FlameWidgetData = { unit: t.unit, diff: t.diff, totals: t.totals, names, nodes };
+  if (sel.omitted > 0) widget.omitted = sel.omitted;
+  if (sel.baselineOnly > 0) widget.baselineOnly = sel.baselineOnly;
   return widget;
 }
