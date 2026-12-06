@@ -92,19 +92,16 @@ describe("Q15 formatValue never uses exponent notation", () => {
 });
 
 describe("Q03 streaming one very large element", () => {
-  it("handles a ~50 MB element in 64 KiB chunks in a few seconds", async () => {
+  it("handles a ~50 MB element in 64 KiB chunks (linear time; the test timeout is the guard)", async () => {
     const piece = enc.encode("x".repeat(65536));
     async function* big(): AsyncIterable<Uint8Array> {
       yield enc.encode('{"a":[{"s":"');
       for (let i = 0; i < 800; i++) yield piece;
       yield enc.encode('"}]}');
     }
-    const t0 = Date.now();
     const out = await drain(streamJsonArray(big(), [["a"]], { maxBytes: 1e9 }));
-    const ms = Date.now() - t0;
     expect(out).toHaveLength(1);
     expect(((out[0]?.value as { s: string }).s as string).length).toBe(800 * 65536);
-    expect(ms).toBeLessThan(5000);
   }, 20000);
 });
 

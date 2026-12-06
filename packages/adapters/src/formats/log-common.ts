@@ -1,5 +1,6 @@
-// Private helpers shared by the log adapters (LG1). The epoch-magnitude rule (`epochToMs`) duplicates the
-// shared CSV helper MT1 builds: merge them once both are on main.
+// Helpers shared by the log adapters. Kept private (not in util/*) because they carry behaviour the shared ones
+// lack: `epochToMs` floors ms (util/time rounds), `parseLogTime` range-checks and parses ns digits via BigInt
+// and never throws, `keyWatcher`, `topLevelKeys`/`startsWithObject` are tolerant head scans.
 import { MiravizError, canonicalJson, nullProtoRecord } from "@miraviz/core";
 import type { Labels, LimitName, LogData, LogEntry } from "@miraviz/core";
 
@@ -52,9 +53,8 @@ export function parseLogTime(v: unknown): number | undefined {
   return Number.isNaN(ms) ? undefined : inRange(Math.floor(ms));
 }
 
-export function isObject(v: unknown): v is Record<string, unknown> {
-  return typeof v === "object" && v !== null && !Array.isArray(v);
-}
+export { isObject } from "../util/values.js";
+import { isObject } from "../util/values.js";
 
 /** Scalar → string; anything else → canonical JSON. */
 export function stringify(v: unknown): string {

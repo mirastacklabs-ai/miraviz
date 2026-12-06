@@ -30,6 +30,11 @@ describe("serializeSvg", () => {
     );
   });
 
+  it("replaces a caller-supplied root xmlns with the SVG namespace", () => {
+    const out = serializeSvg({ tag: "svg", attrs: { xmlns: "javascript:x", width: 1 } });
+    expect(out).toBe('<svg width="1" xmlns="http://www.w3.org/2000/svg"/>');
+  });
+
   it("does not add xmlns to nested svg or non-root elements", () => {
     const out = serializeSvg({ tag: "g", children: [{ tag: "svg" }] });
     expect(out).toBe("<g><svg/></g>");
@@ -63,6 +68,17 @@ describe("serializeSvg", () => {
   it("allows a style without url(", () => {
     expect(serializeSvg({ tag: "rect", attrs: { style: "fill:red" } })).toBe(
       '<rect style="fill:red"/>',
+    );
+  });
+
+  it("throws on a style containing any url(, even url(#id)", () => {
+    for (const style of ["fill:url(#a)", "background:URL(#a)"]) {
+      expect(() => serializeSvg({ tag: "rect", attrs: { style } })).toThrowError(
+        /invalid SVG node/,
+      );
+    }
+    expect(serializeSvg({ tag: "rect", attrs: { fill: "url(#a)" } })).toBe(
+      '<rect fill="url(#a)"/>',
     );
   });
 
@@ -117,19 +133,102 @@ describe("composeSvg", () => {
   });
 
   it("computes the grid: header 72, gap, cell width, rows as tall as the tallest cell", () => {
+    // Hand-computed for themes.dark (gap 16, panelPadding 12, title 15, small 11), width 1200, 2 columns,
+    // panel bodies 100 / 150 / 100 px tall. These literals are NOT derived with compose.ts's formulas.
+    //   title block = 12 + 15 + 4 + 11 + 8 = 50          cell width = (1200 - 3*16) / 2 = 576
+    //   cells: 50+100+12 = 162, 50+150+12 = 212, 162   -> row 0 = 212, row 1 = 162
+    //   row 0 y = 72 + 16 = 88; row 1 y = 88 + 212 + 16 = 316; height = 316 + 162 + 16 = 494
+    expect(themes.dark.space).toEqual({ gap: 16, panelPadding: 12 });
     const node = composeSvg(input(3));
     const attrs = (node as SvgElement).attrs ?? {};
-    const t = themes.dark;
-    const gap = t.space.gap;
-    const titleBlock = t.space.panelPadding + t.font.sizeTitle + 4 + t.font.sizeSmall + 8;
-    const rowH = (h: number): number => titleBlock + h + t.space.panelPadding;
     expect(attrs["width"]).toBe(1200);
-    expect(attrs["height"]).toBe(72 + gap + rowH(150) + gap + rowH(100) + gap);
+    expect(attrs["height"]).toBe(494);
     const svg = serializeSvg(node);
-    const cell = (1200 - 3 * gap) / 2;
-    expect(svg).toContain(`translate(${gap},${72 + gap})`);
-    expect(svg).toContain(`translate(${gap + cell + gap},${72 + gap})`);
-    expect(svg).toContain(`translate(${gap},${72 + gap + rowH(150) + gap})`);
+    expect(svg).toContain('viewBox="0 0 1200 494"');
+    // header band: the first row starts 72 px + one gap down
+    expect(svg).toContain('<g transform="translate(16,88)">');
+    expect(svg).toContain('<g transform="translate(608,88)">');
+    expect(svg).toContain('<g transform="translate(16,316)">');
+    // the cell frames: 576 wide, as tall as their row
+    expect(
+      svg.match(/<rect fill="#[0-9a-f]{6}" height="212" rx="6"[^>]* width="576"/g),
+    ).toHaveLength(2);
+    expect(
+      svg.match(/<rect fill="#[0-9a-f]{6}" height="162" rx="6"[^>]* width="576"/g),
+    ).toHaveLength(1);
+    // the body sits below the title block, inside the padding
+    expect(svg.match(/<g transform="translate\(12,50\)">/g)).toHaveLength(3);
+  });
+
+  it("lays out three and four columns", () => {
+    // 3 columns: cell = (1200 - 4*16)/3 = 378.67 -> second cell x = 16 + 378.67 + 16 = 410.67
+    const three = serializeSvg(composeSvg(input(3, 3)));
+    expect(three).toContain('<g transform="translate(16,88)">');
+    expect(three).toContain('<g transform="translate(410.67,88)">');
+    expect(three).toContain('<g transform="translate(805.33,88)">');
+    expect((composeSvg(input(3, 3)) as SvgElement).attrs?.["height"]).toBe(72 + 16 + 212 + 16);
+    // 1 column: panels stack: 88, 88 + 162 + 16, ...
+    const one = serializeSvg(composeSvg(input(2, 1)));
+    expect(one).toContain('<g transform="translate(16,88)">');
+    expect(one).toContain('<g transform="translate(16,266)">'); // 88 + 162 + 16
+  });
+
+  it("composes a document with zero panels: header band plus one gap, and it serializes", () => {
+    const node = composeSvg(input(0));
+    expect((node as SvgElement).attrs?.["height"]).toBe(88); // 72 + 16
+    const svg = serializeSvg(node);
+    expect(svg).toContain('height="88"');
+    expect(svg).toContain("Title");
+    expect(svg).not.toContain("translate(");
+  });
+
+  it("keeps duplicate ids in one body equal (first-occurrence rule) and rewrites their references", () => {
+    const dup: SvgNode = {
+      tag: "g",
+      children: [
+        { tag: "rect", attrs: { id: "a", fill: "url(#b)" } },
+        { tag: "rect", attrs: { id: "b" } },
+        { tag: "rect", attrs: { id: "a", "clip-path": "url(#a)" } },
+      ],
+    };
+    const svg = serializeSvg(
+      composeSvg({ ...input(1), panels: [{ title: "t", rationale: "r", body: dup, height: 10 }] }),
+    );
+    expect(svg).toContain('<rect fill="url(#p0-e1)" id="p0-e0"/>');
+    expect(svg).toContain('<rect id="p0-e1"/>');
+    expect(svg).toContain('<rect clip-path="url(#p0-e0)" id="p0-e0"/>');
+    expect(svg).not.toContain("p0-e2");
+  });
+
+  it("rewrites a url(#X) that comes before the element that defines X", () => {
+    const body: SvgNode = {
+      tag: "g",
+      children: [
+        { tag: "rect", attrs: { fill: "url(#late)" } },
+        { tag: "linearGradient", attrs: { id: "late" } },
+      ],
+    };
+    const svg = serializeSvg(
+      composeSvg({ ...input(1), panels: [{ title: "t", rationale: "r", body, height: 10 }] }),
+    );
+    expect(svg).toContain('<rect fill="url(#p0-e0)"/>');
+    expect(svg).toContain('<linearGradient id="p0-e0"/>');
+  });
+
+  it("namespaces a numeric id and its references", () => {
+    const body: SvgNode = {
+      tag: "g",
+      children: [
+        { tag: "clipPath", attrs: { id: 7 } },
+        { tag: "rect", attrs: { "clip-path": "url(#7)" } },
+      ],
+    };
+    const svg = serializeSvg(
+      composeSvg({ ...input(1), panels: [{ title: "t", rationale: "r", body, height: 10 }] }),
+    );
+    expect(svg).toContain('<clipPath id="p0-e0"/>');
+    expect(svg).toContain('<rect clip-path="url(#p0-e0)"/>');
+    expect(svg).not.toContain('id="7"');
   });
 
   it("rewrites panel-body ids to p<panelIndex>-e<n> and url(#…) references, leaving SvgRaw alone", () => {
@@ -162,9 +261,17 @@ describe("composeSvg", () => {
     expectGolden("svg-compose.svg", serializeSvg(composeSvg(input(3))));
   });
 
-  it("cuts over-long text with an ellipsis", () => {
-    const i = input(1, 4);
-    i.panels[0]!.title = "x".repeat(500);
-    expect(serializeSvg(composeSvg(i))).toContain("…");
+  it("cuts over-long text with an ellipsis at a pinned length", () => {
+    // 4 columns: cell = (1200 - 5*16)/4 = 280, text width = 280 - 24 = 256; title font 15 px at 0.6 em per
+    // glyph = 9 px -> floor(256/9) = 28 glyphs fit; a longer title keeps 27 glyphs plus the ellipsis.
+    const cut = (len: number): string => {
+      const i = input(1, 4);
+      i.panels[0]!.title = "x".repeat(len);
+      return serializeSvg(composeSvg(i));
+    };
+    expect(cut(500)).toContain(`>${"x".repeat(27)}…</text>`);
+    expect(cut(29)).toContain(`>${"x".repeat(27)}…</text>`);
+    expect(cut(28)).toContain(`>${"x".repeat(28)}</text>`);
+    expect(cut(500)).not.toContain("x".repeat(28));
   });
 });

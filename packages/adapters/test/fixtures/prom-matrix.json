@@ -1,0 +1,26 @@
+{
+  "status": "success",
+  "data": {
+    "resultType": "matrix",
+    "result": [
+      {
+        "metric": { "__name__": "http_requests_total", "job": "api", "code": "200" },
+        "values": [
+          [1700000000, "10"],
+          [1700000015, "12"],
+          [1700000030, "15"],
+          [1700000045, "NaN"]
+        ]
+      },
+      {
+        "metric": { "__name__": "http_requests_total", "job": "api", "code": "500" },
+        "values": [
+          [1700000000, "0"],
+          [1700000015, "1"],
+          [1700000030, "+Inf"],
+          [1700000045, "-Inf"]
+        ]
+      }
+    ]
+  }
+}

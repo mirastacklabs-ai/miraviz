@@ -61,23 +61,27 @@ export function seriesName(
 
 /** Applies `seriesName` to a set of series. */
 export function seriesNames(series: MetricSeries[], color?: string): string[] {
-  const values = new Map<string, Set<string | undefined>>();
-  for (const s of series) {
-    for (const k of Object.keys(s.labels)) {
-      if (!values.has(k)) values.set(k, new Set());
+  // D-17: a label missing on a series counts as a distinct value ("absent"). If the single label that differs (or
+  // the color label) is absent on any series, every series is named by labelKey so names never collide or go empty.
+  const keys = new Set<string>();
+  for (const s of series) for (const k of Object.keys(s.labels)) keys.add(k);
+  const differing: string[] = [];
+  let absentOnSome = false;
+  for (const k of [...keys].sort()) {
+    const vals = new Set(series.map((s) => (Object.hasOwn(s.labels, k) ? `v${s.labels[k]}` : "a")));
+    if (vals.size > 1) {
+      differing.push(k);
+      if (vals.has("a")) absentOnSome = true;
     }
   }
-  for (const s of series) {
-    for (const [k, set] of values) set.add(s.labels[k]);
-  }
-  const varying = [...values.entries()]
-    .filter(([, set]) => set.size > 1)
-    .map(([k]) => k)
-    .sort();
+  const colorAbsent = color !== undefined && series.some((s) => !Object.hasOwn(s.labels, color));
   const names = new Set(series.map((s) => s.labels["__name__"]));
   const only = names.size === 1 ? [...names][0] : undefined;
-  const ctx: { color?: string; varying: string[]; metricName?: string } = { varying };
-  if (color !== undefined) ctx.color = color;
+  const forceKey = colorAbsent || (differing.length === 1 && absentOnSome);
+  const ctx: { color?: string; varying: string[]; metricName?: string } = {
+    varying: forceKey ? [] : differing,
+  };
+  if (color !== undefined && !colorAbsent) ctx.color = color;
   if (only !== undefined) ctx.metricName = only;
   return series.map((s) => seriesName(s.labels, ctx));
 }

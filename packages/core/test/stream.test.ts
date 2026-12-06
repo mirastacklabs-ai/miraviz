@@ -196,3 +196,128 @@ describe("readJsonLines", () => {
     await expect(run).rejects.toThrow(/line 2/);
   });
 });
+
+describe("streamJsonArray member limit and encoding edges", () => {
+  const MIB = 1024 * 1024;
+  // a string member of exactly `bytes` UTF-8 bytes of JSON text (the two quotes count)
+  const member = (bytes: number): string => `"${"x".repeat(bytes - 2)}"`;
+
+  it("accepts a non-array member of exactly 1 MiB and rejects one byte more", async () => {
+    const ok = enc.encode(`{"blob":${member(MIB)},"a":[1]}`);
+    const out = await collect(
+      streamJsonArray(chunks(split(ok, 65536)), [["a"]], { maxBytes: 1e8 }),
+    );
+    expect(out.map((e) => e.path)).toEqual([["blob"], ["a", 0]]);
+    const over = enc.encode(`{"blob":${member(MIB + 1)},"a":[1]}`);
+    await expect(
+      collect(streamJsonArray(chunks(split(over, 65536)), [["a"]], { maxBytes: 1e8 })),
+    ).rejects.toMatchObject({ diagnostics: [{ code: "E_PARSE" }] });
+  });
+
+  it("strips a BOM that is split across chunks of one byte", async () => {
+    const doc = new Uint8Array([0xef, 0xbb, 0xbf, ...enc.encode('{"a":[1,2]}')]);
+    const out = await collect(streamJsonArray(chunks(split(doc, 1)), [["a"]], { maxBytes: 99 }));
+    expect(out).toEqual([
+      { path: ["a", 0], value: 1 },
+      { path: ["a", 1], value: 2 },
+    ]);
+  });
+
+  it("throws E_PARSE for a multibyte sequence truncated at end of input", async () => {
+    await expect(
+      collect(streamJsonArray(chunks([Uint8Array.from([0x22, 0xc3])]), [[]], { maxBytes: 99 })),
+    ).rejects.toMatchObject({ diagnostics: [{ code: "E_PARSE" }] });
+  });
+
+  it("emits a null or object value found at an array path as one member", async () => {
+    expect(
+      await collect(streamJsonArray(chunks([enc.encode('{"a":null}')]), [["a"]], { maxBytes: 99 })),
+    ).toEqual([{ path: ["a"], value: null }]);
+    expect(
+      await collect(
+        streamJsonArray(chunks([enc.encode('{"a":{"x":[1]}}')]), [["a"]], { maxBytes: 99 }),
+      ),
+    ).toEqual([{ path: ["a"], value: { x: [1] } }]);
+  });
+
+  it("closes the source (calls return) when the consumer stops early", async () => {
+    const src = spySource(split(enc.encode("[1,2,3,4,5,6,7,8]"), 2));
+    for await (const e of streamJsonArray(src.iterable, [[]], { maxBytes: 99 })) {
+      expect(e.path).toEqual([0]);
+      break;
+    }
+    expect(src.returned()).toBe(1);
+  });
+
+  it("closes the source once when the input is malformed", async () => {
+    const src = spySource(split(enc.encode("[1,,"), 1));
+    await expect(collect(streamJsonArray(src.iterable, [[]], { maxBytes: 99 }))).rejects.toThrow();
+    expect(src.returned()).toBe(1);
+  });
+});
+
+describe("readJsonLines edges", () => {
+  it("strips a BOM at the start, also when it arrives one byte at a time", async () => {
+    const doc = new Uint8Array([0xef, 0xbb, 0xbf, ...enc.encode('{"a":1}\n{"a":2}\n')]);
+    for (const size of [1, 2, 100]) {
+      const out = await collect(
+        readJsonLines(chunks(split(doc, size)), { maxBytes: 99, maxLineBytes: 99 }),
+      );
+      expect(out, `chunk size ${size}`).toEqual([{ a: 1 }, { a: 2 }]);
+    }
+  });
+
+  it("throws E_PARSE for a multibyte sequence truncated at end of input", async () => {
+    await expect(
+      collect(
+        readJsonLines(chunks([Uint8Array.from([0x22, 0xc3])]), { maxBytes: 99, maxLineBytes: 99 }),
+      ),
+    ).rejects.toMatchObject({ diagnostics: [{ code: "E_PARSE" }] });
+  });
+
+  it("accepts input of exactly maxBytes and rejects one byte more", async () => {
+    const doc = enc.encode('{"a":1}\n[2]\n');
+    const ok = await collect(
+      readJsonLines(chunks(split(doc, 3)), { maxBytes: doc.length, maxLineBytes: 99 }),
+    );
+    expect(ok).toEqual([{ a: 1 }, [2]]);
+    await expect(
+      collect(readJsonLines(chunks(split(doc, 3)), { maxBytes: doc.length - 1, maxLineBytes: 99 })),
+    ).rejects.toMatchObject({ diagnostics: [{ code: "E_FILE_TOO_LARGE" }] });
+  });
+
+  it("closes the source (calls return) when the consumer stops early", async () => {
+    const src = spySource(split(enc.encode("1\n2\n3\n4\n5\n6\n"), 2));
+    for await (const v of readJsonLines(src.iterable, { maxBytes: 99, maxLineBytes: 99 })) {
+      expect(v).toBe(1);
+      break;
+    }
+    expect(src.returned()).toBe(1);
+  });
+});
+
+/** An async iterable over `parts` that counts calls to `return()`. */
+function spySource(parts: Uint8Array[]): {
+  iterable: AsyncIterable<Uint8Array>;
+  returned(): number;
+} {
+  let returned = 0;
+  return {
+    returned: () => returned,
+    iterable: {
+      [Symbol.asyncIterator]() {
+        let i = 0;
+        return {
+          next: async () =>
+            i < parts.length
+              ? { done: false as const, value: parts[i++] as Uint8Array }
+              : { done: true as const, value: undefined },
+          return: async () => {
+            returned++;
+            return { done: true as const, value: undefined };
+          },
+        };
+      },
+    },
+  };
+}

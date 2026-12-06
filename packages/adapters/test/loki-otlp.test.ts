@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { MiravizError } from "@miraviz/core";
 import { lokiStreams } from "../src/formats/loki-streams.js";
 import { otlpLogs } from "../src/formats/otlp-logs.js";
-import { chunked, fixture, head, logs, opts, view } from "./util.js";
+import { chunked, fixture, headBytes as head, logs, opts, view } from "./util.js";
 
 const code = async (p: Promise<unknown>): Promise<string | undefined> =>
   p.then(

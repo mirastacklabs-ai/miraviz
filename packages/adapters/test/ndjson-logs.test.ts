@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { MiravizError } from "@miraviz/core";
 import { ndjsonLogs } from "../src/formats/ndjson-logs.js";
-import { chunked, fixture, head, logs, ms, opts, view } from "./util.js";
+import { chunked, fixture, headBytes as head, logs, ms, opts, view } from "./util.js";
 
 const line = (o: unknown): string => JSON.stringify(o);
 

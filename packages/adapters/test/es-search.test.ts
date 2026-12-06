@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { MiravizError } from "@miraviz/core";
 import { esSearch } from "../src/formats/es-search.js";
-import { chunked, fixture, head, logs, ms, opts, view } from "./util.js";
+import { chunked, fixture, headBytes as head, logs, ms, opts, view } from "./util.js";
 
 const expected = [
   [ms("2024-05-01T10:00:02.250Z"), "error", "payment failed"],

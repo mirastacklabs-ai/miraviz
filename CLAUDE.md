@@ -10,11 +10,14 @@ interactive HTML / SVG / PNG. Built entirely by Claude agents, orchestrated from
   whose dependencies are not ✅.
 - Read the relevant plan sections (and the task row) before planning or coding any task. Repeat them in every
   subagent brief: briefs are the agent's only context.
-- **Deviation = stop.** If the plan is wrong, ambiguous, or impossible, stop and ask the user (AskUserQuestion).
-  Never decide silently. Once the user decides, record the change in `DECISIONS.md` (decision, options,
-  reason) and update `plan.md` / `execution.md` in the same PR.
+- **Gaps: the orchestrator decides.** When the plan/contracts are silent or ambiguous on a detail (edge cases,
+  error mapping, naming, parsing quirks), the orchestrator picks the safest contract-consistent default, records it in
+  `DECISIONS.md` marked "(orchestrator)" (decision, options, reason), amends `contracts.md` in the same PR, and lists
+  it in the `execution.md` handoff for later user review. Never silently: always recorded.
+- **Ask the user only** for changes to plan scope or goals, weakening security posture, plan §14 items, and
+  publishing / force-push. Batch such questions; never block lanes on them.
 - `docs/contracts.md` holds the frozen interfaces (task A2). Implement exactly those names and shapes; changing them
-  follows the deviation rule. `DECISIONS.md` decisions are binding too.
+  follows the gap rule above (recorded in DECISIONS.md). `DECISIONS.md` decisions are binding too.
 - Open decisions in plan §14 are the user's. Never assume an answer.
 
 ## Non-negotiables from the plan
@@ -42,7 +45,7 @@ interactive HTML / SVG / PNG. Built entirely by Claude agents, orchestrated from
 3. `qa-reviewer` reviews read-only (P0–P3). Fix every P0/P1 before merge.
 4. Open a PR titled `<ID>: <task>`, CI green, squash-merge, delete the branch and worktree.
 5. At most 4 implementer lanes at once. Docker integration tasks (P11, MT7, PR5, TR5, LG5, C1) run one at a time.
-- Interfaces frozen by A2 change only via the deviation rule above.
+- Interfaces frozen by A2 change only via the gap rule above.
 - Publishing (npm, marketplace, docs site) and any force-push need explicit user approval each time.
 
 ## Build & test: containers only
