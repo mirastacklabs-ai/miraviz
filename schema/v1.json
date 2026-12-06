@@ -1,0 +1,1023 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://miraviz.dev/schema/v1.json",
+  "title": "Spec",
+  "description": "miraviz spec v1 (docs/contracts.md section 3).",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "maxLength": 256
+    },
+    "version": {
+      "const": "1"
+    },
+    "title": {
+      "type": "string",
+      "pattern": "^[^\\u0000-\\u001F\\u007F]*$",
+      "minLength": 1,
+      "maxLength": 120
+    },
+    "ask": {
+      "type": "string",
+      "pattern": "^[^\\u0000-\\u001F\\u007F]*$",
+      "minLength": 1,
+      "maxLength": 500
+    },
+    "time": {
+      "$ref": "#/$defs/TimeRange"
+    },
+    "data": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/Id"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/DataEntry"
+      },
+      "minProperties": 1,
+      "maxProperties": 16
+    },
+    "layout": {
+      "$ref": "#/$defs/Layout"
+    },
+    "theme": {
+      "enum": ["light", "dark"],
+      "default": "light"
+    },
+    "panels": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Panel"
+      },
+      "minItems": 1,
+      "maxItems": 12
+    }
+  },
+  "required": ["version", "title", "ask", "data", "panels"],
+  "additionalProperties": false,
+  "$defs": {
+    "Id": {
+      "title": "Id",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+      "minLength": 1,
+      "maxLength": 48
+    },
+    "SourceName": {
+      "title": "SourceName",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+      "minLength": 1,
+      "maxLength": 48
+    },
+    "LabelName": {
+      "title": "LabelName",
+      "type": "string",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_.:-]{0,127}$"
+    },
+    "PlainText": {
+      "title": "PlainText",
+      "type": "string",
+      "pattern": "^[^\\u0000-\\u001F\\u007F]*$"
+    },
+    "Duration": {
+      "title": "Duration",
+      "type": "string",
+      "pattern": "^[1-9][0-9]{0,8}(ms|s|m|h|d|w)$"
+    },
+    "IsoTime": {
+      "title": "IsoTime",
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2}(\\.\\d{1,9})?)?(Z|[+-]\\d{2}:\\d{2})$"
+    },
+    "TimeExpr": {
+      "title": "TimeExpr",
+      "type": "string",
+      "pattern": "^(?:now(?:-[1-9][0-9]{0,8}(?:ms|s|m|h|d|w))?|\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2}(\\.\\d{1,9})?)?(Z|[+-]\\d{2}:\\d{2}))$"
+    },
+    "Unit": {
+      "title": "Unit",
+      "type": "string",
+      "pattern": "^[^\\u0000-\\u001F\\u007F]*$",
+      "minLength": 1,
+      "maxLength": 32
+    },
+    "TimeRange": {
+      "title": "TimeRange",
+      "type": "object",
+      "properties": {
+        "from": {
+          "$ref": "#/$defs/TimeExpr"
+        },
+        "to": {
+          "$ref": "#/$defs/TimeExpr"
+        },
+        "step": {
+          "$ref": "#/$defs/Duration"
+        }
+      },
+      "required": ["from", "to"],
+      "additionalProperties": false
+    },
+    "DataEntry": {
+      "title": "DataEntry",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/FileEntry"
+        },
+        {
+          "$ref": "#/$defs/SourceEntry"
+        }
+      ]
+    },
+    "FileEntry": {
+      "title": "FileEntry",
+      "type": "object",
+      "properties": {
+        "file": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "metricType": {
+          "enum": ["counter", "gauge", "histogram", "summary", "unknown"]
+        }
+      },
+      "required": ["file"],
+      "additionalProperties": false
+    },
+    "SourceEntry": {
+      "title": "SourceEntry",
+      "type": "object",
+      "properties": {
+        "source": {
+          "$ref": "#/$defs/SourceName"
+        },
+        "query": {
+          "type": "object",
+          "maxProperties": 8
+        },
+        "metricType": {
+          "enum": ["counter", "gauge", "histogram", "summary", "unknown"]
+        }
+      },
+      "required": ["source", "query"],
+      "additionalProperties": false
+    },
+    "query/prometheus": {
+      "title": "PrometheusQuery",
+      "type": "object",
+      "properties": {
+        "expr": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        }
+      },
+      "required": ["expr"],
+      "additionalProperties": false
+    },
+    "query/loki": {
+      "title": "LokiQuery",
+      "type": "object",
+      "properties": {
+        "expr": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000
+        }
+      },
+      "required": ["expr"],
+      "additionalProperties": false
+    },
+    "query/victorialogs": {
+      "title": "VictoriaLogsQuery",
+      "type": "object",
+      "properties": {
+        "expr": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000
+        }
+      },
+      "required": ["expr"],
+      "additionalProperties": false
+    },
+    "query/elasticsearch": {
+      "title": "ElasticsearchQuery",
+      "type": "object",
+      "properties": {
+        "index": {
+          "type": "string",
+          "pattern": "^(?:_all|(?!_)[A-Za-z0-9.*,:+-]{1,256})$"
+        },
+        "query": {
+          "type": "object"
+        },
+        "timeField": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "fields": {
+          "title": "ElasticsearchFields",
+          "type": "object",
+          "properties": {
+            "message": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "level": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "labels": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "uniqueItems": true,
+              "maxItems": 20
+            }
+          },
+          "required": ["message"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["index", "query", "timeField", "fields"],
+      "additionalProperties": false
+    },
+    "query/jaeger": {
+      "title": "JaegerQuery",
+      "oneOf": [
+        {
+          "title": "JaegerTraceIdQuery",
+          "type": "object",
+          "properties": {
+            "traceId": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{16,32}$"
+            }
+          },
+          "required": ["traceId"],
+          "additionalProperties": false
+        },
+        {
+          "title": "JaegerSearchQuery",
+          "type": "object",
+          "properties": {
+            "service": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            },
+            "operation": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            },
+            "tags": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string",
+                "minLength": 0,
+                "maxLength": 256
+              },
+              "maxProperties": 20
+            },
+            "minDuration": {
+              "$ref": "#/$defs/Duration"
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          "required": ["service", "limit"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "query/tempo": {
+      "title": "TempoQuery",
+      "oneOf": [
+        {
+          "title": "TempoTraceIdQuery",
+          "type": "object",
+          "properties": {
+            "traceId": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{16,32}$"
+            }
+          },
+          "required": ["traceId"],
+          "additionalProperties": false
+        },
+        {
+          "title": "TempoSearchQuery",
+          "type": "object",
+          "properties": {
+            "traceql": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          "required": ["traceql", "limit"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "query/zipkin": {
+      "title": "ZipkinQuery",
+      "oneOf": [
+        {
+          "title": "ZipkinTraceIdQuery",
+          "type": "object",
+          "properties": {
+            "traceId": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{16,32}$"
+            }
+          },
+          "required": ["traceId"],
+          "additionalProperties": false
+        },
+        {
+          "title": "ZipkinSearchQuery",
+          "type": "object",
+          "properties": {
+            "serviceName": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            },
+            "spanName": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          "required": ["serviceName", "limit"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "query/pyroscope": {
+      "title": "PyroscopeQuery",
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        }
+      },
+      "required": ["query"],
+      "additionalProperties": false
+    },
+    "query/pprof-http": {
+      "title": "PprofHttpQuery",
+      "type": "object",
+      "properties": {
+        "profile": {
+          "enum": ["cpu", "heap", "allocs", "goroutine", "mutex", "block"]
+        },
+        "seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 60
+        }
+      },
+      "required": ["profile"],
+      "additionalProperties": false
+    },
+    "QueryObject": {
+      "title": "QueryObject",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/query~1prometheus"
+        },
+        {
+          "$ref": "#/$defs/query~1loki"
+        },
+        {
+          "$ref": "#/$defs/query~1victorialogs"
+        },
+        {
+          "$ref": "#/$defs/query~1elasticsearch"
+        },
+        {
+          "$ref": "#/$defs/query~1jaeger"
+        },
+        {
+          "$ref": "#/$defs/query~1tempo"
+        },
+        {
+          "$ref": "#/$defs/query~1zipkin"
+        },
+        {
+          "$ref": "#/$defs/query~1pyroscope"
+        },
+        {
+          "$ref": "#/$defs/query~1pprof-http"
+        }
+      ]
+    },
+    "Layout": {
+      "title": "Layout",
+      "type": "object",
+      "properties": {
+        "columns": {
+          "enum": [1, 2, 3, 4],
+          "default": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "Intent": {
+      "title": "Intent",
+      "enum": [
+        "trend",
+        "distribution",
+        "ranking",
+        "comparison",
+        "composition",
+        "correlation",
+        "single-value",
+        "log-volume",
+        "log-table",
+        "trace-waterfall",
+        "trace-list",
+        "flame",
+        "flame-diff"
+      ]
+    },
+    "Chart": {
+      "title": "Chart",
+      "enum": [
+        "line",
+        "area",
+        "area-stacked",
+        "bar",
+        "bar-horizontal",
+        "bar-grouped",
+        "bar-stacked",
+        "line-dual-axis",
+        "scatter",
+        "histogram",
+        "heatmap",
+        "boxplot",
+        "stat",
+        "gauge",
+        "table",
+        "waterfall",
+        "flamegraph"
+      ]
+    },
+    "AxisEncoding": {
+      "title": "AxisEncoding",
+      "type": "object",
+      "properties": {
+        "unit": {
+          "$ref": "#/$defs/Unit"
+        },
+        "scale": {
+          "enum": ["linear", "log"],
+          "default": "linear"
+        }
+      },
+      "additionalProperties": false
+    },
+    "Encoding": {
+      "title": "Encoding",
+      "type": "object",
+      "properties": {
+        "x": {
+          "$ref": "#/$defs/AxisEncoding"
+        },
+        "y": {
+          "$ref": "#/$defs/AxisEncoding"
+        },
+        "y2": {
+          "$ref": "#/$defs/AxisEncoding"
+        },
+        "color": {
+          "$ref": "#/$defs/LabelName"
+        }
+      },
+      "additionalProperties": false
+    },
+    "Transform": {
+      "title": "Transform",
+      "type": "object",
+      "discriminator": {
+        "propertyName": "op"
+      },
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "rate"
+            }
+          },
+          "required": ["op"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "increase"
+            }
+          },
+          "required": ["op"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "enum": ["sum", "avg", "min", "max"]
+            },
+            "by": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/LabelName"
+              },
+              "uniqueItems": true,
+              "maxItems": 16
+            }
+          },
+          "required": ["op", "by"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "histogram_quantile"
+            },
+            "q": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "by": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/LabelName"
+              },
+              "uniqueItems": true,
+              "maxItems": 16
+            }
+          },
+          "required": ["op", "q"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "percentile"
+            },
+            "q": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "by": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/LabelName"
+              },
+              "uniqueItems": true,
+              "maxItems": 16
+            },
+            "step": {
+              "$ref": "#/$defs/Duration"
+            }
+          },
+          "required": ["op", "q"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "enum": ["topk", "bottomk"]
+            },
+            "k": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            "by": {
+              "enum": ["max", "avg", "last"]
+            }
+          },
+          "required": ["op", "k", "by"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "filter"
+            },
+            "label": {
+              "$ref": "#/$defs/LabelName"
+            },
+            "operator": {
+              "enum": ["=", "!=", "=~", "!~"]
+            },
+            "value": {
+              "type": "string",
+              "maxLength": 256
+            }
+          },
+          "required": ["op", "label", "operator", "value"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "window"
+            },
+            "start": {
+              "$ref": "#/$defs/IsoTime"
+            },
+            "end": {
+              "$ref": "#/$defs/IsoTime"
+            }
+          },
+          "required": ["op", "start", "end"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "resample"
+            },
+            "step": {
+              "$ref": "#/$defs/Duration"
+            }
+          },
+          "required": ["op", "step"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "count_over_time"
+            },
+            "step": {
+              "$ref": "#/$defs/Duration"
+            },
+            "by": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/LabelName"
+              },
+              "uniqueItems": true,
+              "maxItems": 16
+            }
+          },
+          "required": ["op"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "group_by_level"
+            },
+            "step": {
+              "$ref": "#/$defs/Duration"
+            }
+          },
+          "required": ["op"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "bucketize"
+            },
+            "buckets": {
+              "type": "integer",
+              "minimum": 2,
+              "maximum": 100,
+              "default": 20
+            },
+            "scale": {
+              "enum": ["linear", "log"],
+              "default": "linear"
+            }
+          },
+          "required": ["op"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "enum": ["self_time", "total_time"]
+            }
+          },
+          "required": ["op"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "diff"
+            },
+            "baseline": {
+              "$ref": "#/$defs/Id"
+            }
+          },
+          "required": ["op", "baseline"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "Panel": {
+      "title": "Panel",
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "title": {
+          "type": "string",
+          "pattern": "^[^\\u0000-\\u001F\\u007F]*$",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "intent": {
+          "$ref": "#/$defs/Intent"
+        },
+        "data": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Id"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Id"
+              },
+              "uniqueItems": true,
+              "minItems": 1,
+              "maxItems": 4
+            }
+          ]
+        },
+        "transform": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Transform"
+          },
+          "maxItems": 8
+        },
+        "chart": {
+          "$ref": "#/$defs/Chart"
+        },
+        "encoding": {
+          "$ref": "#/$defs/Encoding"
+        },
+        "rationale": {
+          "type": "string",
+          "pattern": "^[^\\u0000-\\u001F\\u007F]*$",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "required": ["id", "title", "intent", "data", "chart", "rationale"],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "type": "object",
+          "properties": {
+            "chart": {},
+            "data": {}
+          },
+          "if": {
+            "type": "object",
+            "properties": {
+              "chart": {
+                "const": "line-dual-axis"
+              }
+            },
+            "required": ["chart"]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "data": {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 2
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "properties": {
+            "chart": {},
+            "intent": {},
+            "data": {}
+          },
+          "if": {
+            "type": "object",
+            "properties": {
+              "chart": {
+                "const": "scatter"
+              },
+              "intent": {
+                "const": "correlation"
+              }
+            },
+            "required": ["chart", "intent"]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "data": {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 2
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "properties": {
+            "intent": {},
+            "data": {}
+          },
+          "if": {
+            "type": "object",
+            "properties": {
+              "intent": {
+                "enum": [
+                  "flame",
+                  "flame-diff",
+                  "trace-waterfall",
+                  "trace-list",
+                  "log-table",
+                  "single-value"
+                ]
+              }
+            },
+            "required": ["intent"]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "data": {
+                "if": {
+                  "type": "array"
+                },
+                "then": {
+                  "type": "array",
+                  "maxItems": 1
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "properties": {
+            "transform": {},
+            "data": {}
+          },
+          "if": {
+            "type": "object",
+            "properties": {
+              "transform": {
+                "type": "array",
+                "contains": {
+                  "type": "object",
+                  "properties": {
+                    "op": {
+                      "const": "diff"
+                    }
+                  },
+                  "required": ["op"]
+                }
+              }
+            },
+            "required": ["transform"]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "data": {
+                "if": {
+                  "type": "array"
+                },
+                "then": {
+                  "type": "array",
+                  "maxItems": 1
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "properties": {
+            "encoding": {},
+            "chart": {}
+          },
+          "if": {
+            "type": "object",
+            "properties": {
+              "encoding": {
+                "type": "object",
+                "properties": {
+                  "y2": {}
+                },
+                "required": ["y2"]
+              }
+            },
+            "required": ["encoding"]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "chart": {
+                "const": "line-dual-axis"
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "properties": {
+            "encoding": {},
+            "chart": {}
+          },
+          "if": {
+            "type": "object",
+            "properties": {
+              "encoding": {
+                "type": "object",
+                "properties": {
+                  "x": {}
+                },
+                "required": ["x"]
+              }
+            },
+            "required": ["encoding"]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "chart": {
+                "const": "scatter"
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}
