@@ -31,7 +31,7 @@ export const RULES: readonly Rule[] = [
 
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
-/** Errors before warnings; then pointer (segment-wise); then code; then message and suggestion (ties). */
+/** Errors before warnings; then pointer (segment-wise); then code; then message, suggestion and file (ties). */
 export function sortDiagnostics(d: Diagnostic[]): Diagnostic[] {
   const sev = (x: Diagnostic): number => (x.severity === "error" ? 0 : 1);
   return [...d].sort(
@@ -40,7 +40,8 @@ export function sortDiagnostics(d: Diagnostic[]): Diagnostic[] {
       comparePointers(a.pointer, b.pointer) ||
       cmp(a.code, b.code) ||
       cmp(a.message, b.message) ||
-      cmp(a.suggestion ?? "", b.suggestion ?? ""),
+      cmp(a.suggestion ?? "", b.suggestion ?? "") ||
+      cmp(a.file ?? "", b.file ?? ""),
   );
 }
 

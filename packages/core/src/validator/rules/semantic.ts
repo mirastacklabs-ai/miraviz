@@ -57,6 +57,12 @@ function labelRefs(op: Transform): Array<{ label: string; sub: Array<string | nu
   }
 }
 
+/** Index of the op a transform error points at (`/<j>/op`); 0 when it cannot be read, so no label check runs. */
+function failingOp(pointer: string): number {
+  const n = Number(pointer.split("/")[1]);
+  return Number.isInteger(n) && n >= 0 ? n : 0;
+}
+
 export const unknownLabel: Rule = {
   id: "unknown-label",
   codes: ["E_UNKNOWN_LABEL"],
@@ -81,7 +87,9 @@ export const unknownLabel: Rule = {
       for (const input of stateOf(ctx, i)?.inputs ?? []) {
         const o = input.outcome;
         if (o === null) continue;
+        const failedAt = o.ok ? Infinity : failingOp(o.error.pointer);
         (p.transform ?? []).forEach((op, j) => {
+          if (j >= failedAt) return;
           const step = o.steps[j];
           if (step === undefined) return;
           for (const ref of labelRefs(op)) {
@@ -149,7 +157,7 @@ export const signalChart: Rule = {
       if (p.intent === "log-volume") {
         const ids = panelDataIds(p.data);
         const bad = ids.some((id) => {
-          const e = ctx.entries[id];
+          const e = Object.hasOwn(ctx.entries, id) ? ctx.entries[id] : undefined;
           if (e?.status !== "loaded") return false;
           if (e.kind === "log") return false;
           const type = connectorTypeOf(ctx, id);

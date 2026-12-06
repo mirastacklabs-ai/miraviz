@@ -6,7 +6,7 @@ export const panelDataIds = (data: string | string[]): string[] =>
 
 /** Connector type of a source entry: from the sources config, else from the loaded snapshot's provenance. */
 export function connectorTypeOf(ctx: RuleContext, id: string): ConnectorType | undefined {
-  const entry = ctx.spec.data[id];
+  const entry = Object.hasOwn(ctx.spec.data, id) ? ctx.spec.data[id] : undefined;
   if (entry === undefined || !("source" in entry)) return undefined;
   if (ctx.sources !== null) {
     const def = Object.hasOwn(ctx.sources.sources, entry.source)
@@ -14,7 +14,7 @@ export function connectorTypeOf(ctx: RuleContext, id: string): ConnectorType | u
       : undefined;
     return def?.type;
   }
-  const state = ctx.entries[id];
+  const state = Object.hasOwn(ctx.entries, id) ? ctx.entries[id] : undefined;
   if (state?.status === "loaded" && state.provenance.type === "source") {
     return state.provenance.connector;
   }

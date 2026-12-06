@@ -4,7 +4,7 @@ import { isMiravizError } from "../../errors.js";
 import { parseDuration, parseTimeExpr } from "../../time.js";
 import { checkQueryShape } from "../../spec/query-shape.js";
 import { connectorTypeOf } from "../context.js";
-import { makeDiagnostic, ptr, suggestFrom } from "../diag.js";
+import { didYouMeanOr, makeDiagnostic, ptr, suggestFrom } from "../diag.js";
 import { INTENT_CHARTS } from "../tables.js";
 
 export const duplicateId: Rule = {
@@ -70,6 +70,8 @@ export const dataRef: Rule = {
 };
 
 const REL = /^now(?:-(.+))?$/;
+const TIME_HINT = "use now, now-<duration> or an ISO time with a zone";
+const STEP_HINT = "use a duration such as 30s, 1m or 5m";
 
 type Parsed = { abs: number } | { rel: number };
 
@@ -93,7 +95,7 @@ export const time: Rule = {
     const out: Diagnostic[] = [];
     const t = ctx.spec.time;
     if (t === undefined) {
-      for (const id of Object.keys(ctx.spec.data).sort()) {
+      for (const id of Object.keys(ctx.spec.data)) {
         const type = connectorTypeOf(ctx, id);
         if (type !== undefined && type !== "pprof-http") {
           out.push(
@@ -112,9 +114,11 @@ export const time: Rule = {
       const from = parseExpr(t.from);
       const to = parseExpr(t.to);
       if (typeof from === "string") {
-        out.push(makeDiagnostic(ctx, "E_TIME", "/time/from", `from: ${from}`));
+        out.push(makeDiagnostic(ctx, "E_TIME", "/time/from", `from: ${from}`, TIME_HINT));
       }
-      if (typeof to === "string") out.push(makeDiagnostic(ctx, "E_TIME", "/time/to", `to: ${to}`));
+      if (typeof to === "string") {
+        out.push(makeDiagnostic(ctx, "E_TIME", "/time/to", `to: ${to}`, TIME_HINT));
+      }
       if (typeof from !== "string" && typeof to !== "string") {
         // Relative offsets compare reversed: `now-2h` < `now-1h`. A mixed pair is resolved by fetch/live.
         const empty =
@@ -140,7 +144,15 @@ export const time: Rule = {
           parseDuration(t.step);
         } catch (e) {
           const m = isMiravizError(e) ? e.diagnostics[0]?.message : undefined;
-          out.push(makeDiagnostic(ctx, "E_TIME", "/time/step", `step: ${m ?? "invalid duration"}`));
+          out.push(
+            makeDiagnostic(
+              ctx,
+              "E_TIME",
+              "/time/step",
+              `step: ${m ?? "invalid duration"}`,
+              STEP_HINT,
+            ),
+          );
         }
       }
     }
@@ -150,8 +162,12 @@ export const time: Rule = {
         const base = ptr("panels", i, "transform", j);
         const s = parseExpr(op.start);
         const e = parseExpr(op.end);
-        if (typeof s === "string") out.push(makeDiagnostic(ctx, "E_TIME", `${base}/start`, s));
-        if (typeof e === "string") out.push(makeDiagnostic(ctx, "E_TIME", `${base}/end`, e));
+        if (typeof s === "string") {
+          out.push(makeDiagnostic(ctx, "E_TIME", `${base}/start`, s, TIME_HINT));
+        }
+        if (typeof e === "string") {
+          out.push(makeDiagnostic(ctx, "E_TIME", `${base}/end`, e, TIME_HINT));
+        }
         if (typeof s !== "string" && typeof e !== "string" && "abs" in s && "abs" in e) {
           if (s.abs >= e.abs) {
             out.push(
@@ -188,7 +204,7 @@ export const sourceUnknown: Rule = {
           "E_SOURCE_UNKNOWN",
           ptr("data", id, "source"),
           `source "${e.source}" is not in miraviz.sources.json`,
-          names.length > 0 ? suggestFrom(e.source, names, "defined") : "run miraviz sources list",
+          didYouMeanOr(e.source, names, "run miraviz sources list"),
         ),
       );
     }
@@ -201,12 +217,14 @@ const SHAPES: Readonly<Record<string, string>> = {
   loki: '{"expr": string, "limit"?: number}',
   victorialogs: '{"expr": string, "limit"?: number}',
   elasticsearch:
-    '{"index": string, "query": object, "timeField": string, "fields": {"message": string}}',
-  jaeger: '{"traceId": string} or {"service": string, "limit": number}',
+    '{"index": string, "query": object, "timeField": string, "fields": {"message": string, "level"?: string, "labels"?: string[]}}',
+  jaeger:
+    '{"traceId": string} or {"service": string, "operation"?: string, "tags"?: object, "minDuration"?: string, "limit": number}',
   tempo: '{"traceId": string} or {"traceql": string, "limit": number}',
-  zipkin: '{"traceId": string} or {"serviceName": string, "limit": number}',
+  zipkin: '{"traceId": string} or {"serviceName": string, "spanName"?: string, "limit": number}',
   pyroscope: '{"query": string}',
-  "pprof-http": '{"profile": "cpu"|"heap"|"allocs"|"goroutine"|"mutex"|"block"}',
+  "pprof-http":
+    '{"profile": "cpu"|"heap"|"allocs"|"goroutine"|"mutex"|"block", "seconds"?: number (cpu only)}',
 };
 
 export const queryShape: Rule = {
@@ -228,7 +246,7 @@ export const queryShape: Rule = {
             "E_QUERY_SHAPE",
             `${ptr("data", id, "query")}${issue.pointer}`,
             `query for ${type}: ${issue.message}`,
-            `expected ${SHAPES[type] ?? type}`,
+            `expected ${Object.hasOwn(SHAPES, type) ? SHAPES[type] : type}`,
           ),
         );
       }
@@ -237,26 +255,25 @@ export const queryShape: Rule = {
   },
 };
 
-/** Lexical check: `file` is relative to the spec's directory, which is under cwd. The loader repeats the
- *  check after `realpath` (symlinks). */
+/** Lexical check (D-51): `file` is relative to the spec's directory, which is under cwd. Both are normalized
+ *  (`.` skipped, `..` resolved); a spec directory or a file that climbs above cwd, or an absolute path, escapes.
+ *  The loader repeats the check after `realpath` (symlinks). */
 function escapesCwd(specFile: string, file: string): boolean {
-  if (
-    file.includes("\0") ||
-    file.startsWith("/") ||
-    file.startsWith("\\") ||
-    /^[A-Za-z]:/.test(file)
-  ) {
-    return true;
-  }
-  const parts = specFile.replaceAll("\\", "/").split("/").slice(0, -1);
-  for (const seg of file.replaceAll("\\", "/").split("/")) {
-    if (seg === "" || seg === ".") continue;
-    if (seg === "..") {
-      if (parts.length === 0) return true;
-      parts.pop();
-    } else parts.push(seg);
-  }
-  return false;
+  const abs = (p: string): boolean =>
+    p.startsWith("/") || p.startsWith("\\") || /^[A-Za-z]:/.test(p);
+  if (file.includes("\0") || specFile.includes("\0") || abs(file) || abs(specFile)) return true;
+  const parts: string[] = [];
+  const walk = (path: string): boolean => {
+    for (const seg of path.replaceAll("\\", "/").split("/")) {
+      if (seg === "" || seg === ".") continue;
+      if (seg === "..") {
+        if (parts.length === 0) return true;
+        parts.pop();
+      } else parts.push(seg);
+    }
+    return false;
+  };
+  return walk(specFile.replaceAll("\\", "/").split("/").slice(0, -1).join("/")) || walk(file);
 }
 
 export const path: Rule = {

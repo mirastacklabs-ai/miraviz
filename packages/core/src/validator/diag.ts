@@ -4,6 +4,7 @@ import { ERROR_CODES } from "../registry.js";
 import { didYouMean, didYouMeanText } from "../spec/did-you-mean.js";
 
 const MAX = 300;
+const MAX_LISTED = 10;
 
 /** Builds a diagnostic: severity from the registry, `message`/`suggestion` sanitized and cut to 300 chars. */
 export function makeDiagnostic(
@@ -28,6 +29,16 @@ export function makeDiagnostic(
 export const ptr = (...tokens: Array<string | number>): string =>
   tokens.map((t) => `/${String(t).replaceAll("~", "~0").replaceAll("/", "~1")}`).join("");
 
+/** `did you mean "x"?` when a close candidate exists, else `fallback`. */
+export function didYouMeanOr(
+  input: string,
+  candidates: readonly string[],
+  fallback: string,
+): string {
+  const matches = didYouMean(input, candidates);
+  return matches.length > 0 ? didYouMeanText(matches) : fallback;
+}
+
 /** `did you mean "x"?` when a close candidate exists, else `<fallback>: a, b, c`. */
 export function suggestFrom(
   input: string,
@@ -37,5 +48,8 @@ export function suggestFrom(
   const matches = didYouMean(input, candidates);
   if (matches.length > 0) return didYouMeanText(matches);
   if (candidates.length === 0) return undefined;
-  return `${fallbackPrefix}: ${[...candidates].sort().join(", ")}`;
+  const sorted = [...candidates].sort();
+  const shown = sorted.slice(0, MAX_LISTED).join(", ");
+  const more = sorted.length > MAX_LISTED ? ` (+${sorted.length - MAX_LISTED} more)` : "";
+  return `${fallbackPrefix}: ${shown}${more}`;
 }

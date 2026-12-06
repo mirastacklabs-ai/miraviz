@@ -1,6 +1,7 @@
 // contracts §5.6 phase 4 (data): load diagnostics, E_NO_SNAPSHOT, W_STALE_SNAPSHOT, W_TRUNCATED.
 import type { Diagnostic, RuleContext, Truncation } from "../contracts/index.js";
 import { canonicalJson } from "../format.js";
+import { sanitizeText } from "../helpers/text.js";
 import { makeDiagnostic, ptr } from "./diag.js";
 
 /**
@@ -14,10 +15,16 @@ export function checkEntryStates(
   const out: Diagnostic[] = [];
   for (const id of Object.keys(ctx.spec.data).sort()) {
     const entry = ctx.spec.data[id];
-    const state = ctx.entries[id];
+    const state = Object.hasOwn(ctx.entries, id) ? ctx.entries[id] : undefined;
     if (entry === undefined || state === undefined) continue;
     if (state.status === "failed") {
-      out.push(...state.diagnostics);
+      for (const d of state.diagnostics) {
+        out.push({
+          ...d,
+          message: sanitizeText(d.message, 300),
+          ...(d.suggestion !== undefined ? { suggestion: sanitizeText(d.suggestion, 300) } : {}),
+        });
+      }
     } else if (state.status === "not-fetched") {
       if ("source" in entry) {
         out.push(
@@ -47,7 +54,7 @@ export function checkEntryStates(
         }
       }
       if (state.summary.truncated) {
-        const hit = truncations[id]?.hits[0];
+        const hit = Object.hasOwn(truncations, id) ? truncations[id]?.hits[0] : undefined;
         out.push(
           makeDiagnostic(
             ctx,
