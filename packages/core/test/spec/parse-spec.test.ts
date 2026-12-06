@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { parseSpec } from "../../src/spec/index.js";
 import { find, mutated, parse, validSpec } from "./helpers.js";
@@ -828,5 +829,45 @@ describe("parseSpec: untrusted text", () => {
   it("caps long messages at 300 chars", () => {
     const d = mutated((s) => (s["x".repeat(2000)] = 1));
     expect(d[0]!.message.length).toBeLessThanOrEqual(300);
+  });
+});
+
+describe("parseSpec: review fixes", () => {
+  it("ignores one leading UTF-8 BOM", () => {
+    const text = JSON.stringify(validSpec());
+    expect(parseSpec("﻿" + text, "s.json").diagnostics).toEqual([]);
+    expect(parseSpec("﻿﻿" + text, "s.json").diagnostics[0]?.code).toBe("E_SPEC_PARSE");
+  });
+
+  it("never splits a surrogate pair when cutting a message to 300 chars", () => {
+    const s = validSpec();
+    s.title = "ok";
+    s.panels[0].id = "a".repeat(298) + "\u{1F600}x"; // unknown-id style message may embed the value
+    s["x".repeat(297) + "\u{1F600}\u{1F600}"] = 1; // unknown field name near the cut
+    const diags = parse(s);
+    expect(diags.length).toBeGreaterThan(0);
+    for (const d of diags) {
+      expect(d.message.length).toBeLessThanOrEqual(300);
+      expect(d.message).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
+      expect(d.message).not.toMatch(/(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/);
+    }
+  });
+
+  it("applies filter regex rules through compileFilterRegex", () => {
+    const s = validSpec();
+    s.panels[0].transform = [{ op: "filter", label: "a", operator: "=~", value: "(a+)+" }];
+    expect(parse(s)[0]).toMatchObject({ code: "E_SCHEMA", pointer: "/panels/0/transform/0/value" });
+    s.panels[0].transform = [{ op: "filter", label: "a", operator: "=~", value: "a".repeat(256) }];
+    expect(parse(s)).toEqual([]);
+    s.panels[0].transform = [{ op: "filter", label: "a", operator: "!~", value: "a".repeat(257) }];
+    expect(parse(s)[0]).toMatchObject({ code: "E_SCHEMA" });
+  });
+
+  it("fills the documented defaults", () => {
+    const schema = JSON.parse(
+      readFileSync(new URL("../../../../schema/v1.json", import.meta.url), "utf8"),
+    );
+    expect(schema.$defs.Layout.default).toEqual({ columns: 1 });
+    expect(schema.$defs["query/pprof-http"].properties.seconds.default).toBe(10);
   });
 });

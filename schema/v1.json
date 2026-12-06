@@ -412,7 +412,8 @@
         "seconds": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 60
+          "maximum": 60,
+          "default": 10
         }
       },
       "required": ["profile"],
@@ -420,6 +421,7 @@
     },
     "QueryObject": {
       "title": "QueryObject",
+      "description": "TS generation only; never validate against it",
       "oneOf": [
         {
           "$ref": "#/$defs/query~1prometheus"
@@ -453,6 +455,9 @@
     "Layout": {
       "title": "Layout",
       "type": "object",
+      "default": {
+        "columns": 1
+      },
       "properties": {
         "columns": {
           "enum": [1, 2, 3, 4],

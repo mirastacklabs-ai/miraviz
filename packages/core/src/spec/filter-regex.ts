@@ -1,15 +1,42 @@
 // Safety checks for `filter` regex values (contracts §3.7): compile error, backreference, lookaround and nested
 // quantifier are rejected, which bounds the work done on untrusted data.
 
+import { setFlagsFromString } from "node:v8";
+
+const MAX_LENGTH = 256;
+let engineEnabled = false;
+
+/**
+ * Compiles a `filter` regex value as `^(?:value)$` with V8's linear-time engine (flag `l`, D-18). The flag is
+ * enabled once per process. Throws a `SyntaxError` when the pattern is invalid or the linear engine refuses it.
+ */
+export function compileFilterRegex(value: string): RegExp {
+  if (!engineEnabled) {
+    setFlagsFromString("--enable-experimental-regexp-engine");
+    engineEnabled = true;
+  }
+  // eslint-disable-next-line no-invalid-regexp -- `l` is the V8 linear-time engine flag, enabled just above
+  return new RegExp(`^(?:${value})$`, "l");
+}
+
 const QUANT_BRACES = /^\{\d+(?:,\d*)?\}/;
 
 /** A problem description, or undefined when the pattern is acceptable. */
 export function filterRegexProblem(value: string): string | undefined {
+  if (value.length > MAX_LENGTH) return `must be at most ${MAX_LENGTH} characters`;
+  return scanProblem(value) ?? compileProblem(value);
+}
+
+function compileProblem(value: string): string | undefined {
   try {
-    new RegExp(`^(?:${value})$`);
+    compileFilterRegex(value);
   } catch {
     return "must be a valid regular expression";
   }
+  return undefined;
+}
+
+function scanProblem(value: string): string | undefined {
   // Each frame records whether the group so far contains a quantifier.
   const stack: boolean[] = [false];
   let i = 0;

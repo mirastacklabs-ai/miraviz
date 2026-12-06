@@ -180,6 +180,8 @@ export type TempoQuery = TempoTraceIdQuery | TempoSearchQuery;
  */
 export type ZipkinQuery = ZipkinTraceIdQuery | ZipkinSearchQuery;
 /**
+ * TS generation only; never validate against it
+ *
  * This interface was referenced by `Spec`'s JSON-Schema
  * via the `definition` "QueryObject".
  */

@@ -316,3 +316,47 @@ describe("checkQueryShape", () => {
     else throw new Error("expected a pprof query");
   });
 });
+
+describe("checkQueryShape: review fixes", () => {
+  const minimal: Array<[ConnectorType, unknown]> = [
+    ["prometheus", { expr: "up" }],
+    ["loki", { expr: "x" }],
+    ["victorialogs", { expr: "x" }],
+    ["elasticsearch", es()],
+    ["jaeger", { traceId: TRACE_ID }],
+    ["tempo", { traceId: TRACE_ID }],
+    ["zipkin", { traceId: "0123456789abcdef" }],
+    ["pyroscope", { query: "x{}" }],
+    ["pprof-http", { profile: "cpu" }],
+  ];
+  it.each(minimal)(
+    "resolves the query/%s definition (accepts valid, rejects unknown field)",
+    (t, q) => {
+      expect(checkQueryShape(t, q)).toEqual([]);
+      const bad = checkQueryShape(t, { ...(q as object), zzz: 1 });
+      expect(bad.some((i) => i.pointer === "/zzz")).toBe(true);
+    },
+  );
+
+  it("allows seconds only with profile cpu", () => {
+    expect(checkQueryShape("pprof-http", { profile: "cpu", seconds: 10 })).toEqual([]);
+    for (const profile of ["heap", "allocs", "goroutine", "mutex", "block"]) {
+      const issues = checkQueryShape("pprof-http", { profile, seconds: 10 });
+      expect(issues).toHaveLength(1);
+      expect(issues[0]).toMatchObject({ pointer: "/seconds" });
+      expect(issues[0]!.message).toMatch(/cpu/);
+    }
+  });
+
+  it("enforces the elasticsearch size and depth limits at the boundary", () => {
+    const pad = (n: number) => ({ a: "x".repeat(n) });
+    const overhead = JSON.stringify(pad(0)).length;
+    expect(checkQueryShape("elasticsearch", es({ query: pad(16384 - overhead) }))).toEqual([]);
+    expect(checkQueryShape("elasticsearch", es({ query: pad(16384 - overhead + 1) }))).toHaveLength(
+      1,
+    );
+    const nest = (d: number): unknown => (d === 0 ? {} : { a: nest(d - 1) });
+    expect(checkQueryShape("elasticsearch", es({ query: nest(31) }))).toEqual([]);
+    expect(checkQueryShape("elasticsearch", es({ query: nest(33) }))).toHaveLength(1);
+  });
+});

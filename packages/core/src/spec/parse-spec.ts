@@ -28,7 +28,7 @@ function diagnostic(
   };
 }
 
-/** Errors first, then pointer (segment-wise), then code, then text (contracts §5.6). */
+/** All diagnostics here are errors; order by pointer (segment-wise), then code, then text (contracts §5.6). */
 function sorted(list: Diagnostic[]): Diagnostic[] {
   return list.sort(
     (a, b) =>
@@ -44,6 +44,8 @@ function sorted(list: Diagnostic[]): Diagnostic[] {
  * (`E_UNKNOWN_FIELD`, `E_SCHEMA`). Returns `spec` only when there are no diagnostics.
  */
 export function parseSpec(text: string, file: string): { spec?: Spec; diagnostics: Diagnostic[] } {
+  // RFC 8259 permits ignoring a leading byte-order mark.
+  if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
   const bytes = new TextEncoder().encode(text).length;
   if (bytes > SPEC_MAX_BYTES) {
     return {

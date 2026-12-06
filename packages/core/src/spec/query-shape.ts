@@ -51,6 +51,12 @@ export function checkQueryShape(type: ConnectorType, query: unknown): QueryShape
       });
     }
   }
+  if (type === "pprof-http" && issues.length === 0) {
+    const q = query as { profile: string; seconds?: number };
+    if (q.profile !== "cpu" && q.seconds !== undefined) {
+      issues.push({ pointer: "/seconds", message: 'only allowed with profile "cpu"' });
+    }
+  }
   return issues.sort(
     (a, b) =>
       comparePointers(a.pointer, b.pointer) ||
