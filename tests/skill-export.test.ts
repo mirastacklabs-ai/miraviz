@@ -52,7 +52,12 @@ describe("export SKILL.md", () => {
 
   it("documents the render flags exactly as the CLI usage declares them", () => {
     const cli = flagsIn(RENDER_USAGE);
-    const doc = flagsIn(SKILL);
+    // Only the render lines (argument-hint, workflow, examples); `serve --live` is a different command.
+    const doc = flagsIn(
+      SKILL.split("\n")
+        .filter((l) => /render|argument-hint/i.test(l))
+        .join("\n"),
+    );
     expect([...doc].sort()).toEqual([...cli].sort());
     expect(RENDER_USAGE).toContain("--out <dir>");
   });
