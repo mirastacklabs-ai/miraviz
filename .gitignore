@@ -1,0 +1,7 @@
+node_modules
+dist
+plugin/bin/miraviz.mjs
+.env.local
+.miraviz/
+coverage
+.claude/worktrees/

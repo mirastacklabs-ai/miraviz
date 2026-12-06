@@ -1,0 +1,9 @@
+node_modules
+dist
+coverage
+pnpm-lock.yaml
+plugin/bin/miraviz.mjs
+LICENSE
+docs
+DECISIONS.md
+CLAUDE.md
