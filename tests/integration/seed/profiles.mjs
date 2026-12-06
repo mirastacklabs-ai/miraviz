@@ -1,5 +1,4 @@
 // Pushes 30 identical-shape pprof profiles (one per minute, last 30 min) to Pyroscope via /ingest.
-import { gzipSync } from 'node:zlib';
 import { ANCHOR_S, PROFILE_APP, PROFILE_COUNT, PROFILE_STACKS, http } from './common.mjs';
 
 const PYRO = process.env.PYROSCOPE_URL || 'http://pyroscope:4040';
@@ -55,16 +54,14 @@ function buildPprof(timeNanos) {
   parts.push(msg(11, Buffer.concat([int(1, sid('cpu')), int(2, sid('nanoseconds'))])), int(12, PERIOD_NS));
   // string_table last: strings are complete now
   for (const s of strings) parts.push(msg(6, Buffer.from(s)));
-  return gzipSync(Buffer.concat(parts));
+  return Buffer.concat(parts);
 }
 
 for (let k = 0; k < PROFILE_COUNT; k++) {
   const until = ANCHOR_S - (PROFILE_COUNT - 1 - k) * 60; // unix s
   const from = until - 10;
-  const form = new FormData();
-  form.append('profile', new Blob([buildPprof(BigInt(from) * 1_000_000_000n)]), 'profile.pb.gz');
   const q = new URLSearchParams({ name: `${PROFILE_APP}{env=it}`, from: String(from), until: String(until), format: 'pprof' });
-  const res = await fetch(`${PYRO}/ingest?${q}`, { method: 'POST', body: form });
+  const res = await fetch(`${PYRO}/ingest?${q}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: buildPprof(BigInt(from) * 1_000_000_000n) });
   if (!res.ok) throw new Error(`FAIL pyroscope ingest ${res.status}: ${(await res.text()).slice(0, 300)}`);
 }
 console.log(`profiles: ${PROFILE_COUNT} pprof profiles pushed to pyroscope as ${PROFILE_APP}{env=it}`);

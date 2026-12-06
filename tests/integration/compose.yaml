@@ -117,7 +117,7 @@ services:
   # ------------------------------------------------------------ profile: traces
   # one-shot: copies a static busybox into a volume so scratch images (VictoriaTraces, Tempo) can have a healthcheck
   hc-tools:
-    profiles: [traces]
+    profiles: [traces, profiles]
     image: busybox:1.37.0-musl
     command: ["cp", "/bin/busybox", "/hc/busybox"]
     volumes: [hc-tools:/hc]
@@ -191,7 +191,10 @@ services:
       GOMEMLIMIT: 400MiB
     healthcheck:
       <<: *hc
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4040/ready"]
+      test: ["CMD", "/hc/busybox", "wget", "-qO-", "http://127.0.0.1:4040/ready"]
+    volumes: [hc-tools:/hc:ro]
+    depends_on:
+      hc-tools: { condition: service_completed_successfully }
 
   pprof-app:
     profiles: [profiles]
