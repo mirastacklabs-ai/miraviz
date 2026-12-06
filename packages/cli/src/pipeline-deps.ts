@@ -3,7 +3,8 @@
 import { MiravizError, type PipelineDeps } from "@miraviz/core";
 import { parseFile } from "@miraviz/adapters";
 import { createConnectorRuntime, loadEnv } from "@miraviz/connectors";
-import { renderPage, renderTableSvg, logTableData } from "@miraviz/html";
+import { logTableData, renderPage, renderTableSvg } from "@miraviz/html";
+import { buildFlameTree, flameWidgetData, renderFlameSvg } from "@miraviz/render-flame";
 import { buildOption, renderOptionSvg } from "@miraviz/render-echarts";
 import { rasterize } from "@miraviz/raster";
 import { themes } from "@miraviz/themes";
@@ -39,7 +40,7 @@ export function createDeps(cwd: string, deps: Deps): PipelineDeps {
     transform: { apply: applyTransforms, shapeOf, downsample },
     profile: { summarize },
     echarts: { buildOption, renderSvg: renderOptionSvg },
-    flame: notImplemented(),
+    flame: { build: buildFlameTree, widgetData: flameWidgetData, svg: renderFlameSvg },
     trace: notImplemented(),
     html: { renderPage, tableSvg: renderTableSvg, logTable: logTableData },
     raster: { rasterize },
