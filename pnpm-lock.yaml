@@ -138,7 +138,11 @@ importers:
 
   packages/themes: {}
 
-  packages/transform: {}
+  packages/transform:
+    dependencies:
+      '@miraviz/core':
+        specifier: workspace:*
+        version: link:../core
 
 packages:
 
