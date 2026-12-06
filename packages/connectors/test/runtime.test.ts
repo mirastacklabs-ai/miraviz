@@ -77,16 +77,16 @@ const caught = (p: Promise<unknown>): Promise<FetchError> =>
   );
 
 describe("registry", () => {
-  it("starts empty (MT6/PR4/TR4/LG4 add their own)", () => {
-    expect(Object.keys(CONNECTORS)).toEqual([]);
+  it("holds only the implemented connectors (PR4/TR4/LG4 add theirs)", () => {
+    expect(Object.keys(CONNECTORS)).toEqual(["prometheus"]);
     expect(Object.isFrozen(CONNECTORS)).toBe(true);
   });
   it("a type with no connector -> F_QUERY, not a crash", async () => {
     const e = await caught(
-      createConnectorRuntime({ config, env }).fetch("prom", q, null, { signal: sig() }),
+      createConnectorRuntime({ config, env }).fetch("loki", q, null, { signal: sig() }),
     );
     expect(e.code).toBe("F_QUERY");
-    expect(e.message).toContain("no connector for type prometheus");
+    expect(e.message).toContain("no connector for type loki");
   });
 });
 
