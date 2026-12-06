@@ -106,38 +106,70 @@ Bold ETA = milestone complete. Milestone acceptance criteria are in [plan.md §1
 | M7 | Charts, layouts, gallery | Tue 15 Dec | ⬜ |
 | M8 | Docs, eval, release | Wed 16 Dec | ⬜ |
 
-## Session handoff (2026-12-06, orchestrator session 1 → 2)
+## Session handoff (2026-12-06, orchestrator session 2 → 3)
 
-**Done:** A1, A2 (#2, contracts frozen), A3 (#1), A5 (#3), A6, D7, D8, P11 (#4: all 5 profiles incl. logs-compat pass;
-`it.sh endpoints`, `evalTime()`, Tempo search window 24h). Decisions D-01..D-16 in `DECISIONS.md`.
+**Merged this session:** A4 (#5), P7 (#6), A5b (#7), MT1 (#10), P6 (#12), LG1 (#8), PR1 (#9). Earlier: A1–A3, A5, A6,
+D7, D8, P11. Decisions D-01..D-30 in `DECISIONS.md` (D-23..D-30 are orchestrator decisions for later user review).
 
-**Open PRs at handoff.** All agents finished and pushed; nothing is running. Each PR has green CI and awaits review + merge.
+**Rule change (user, 2026-12-06, this project only):** the orchestrator decides contract gaps itself and logs each in
+DECISIONS.md as "(orchestrator)". Ask the user only about scope, weaker security, plan §14, publishing, force-push.
+**No force-push and no rebase of pushed branches**; agents update with `git merge origin/main` and push normally.
 
-| Task | Branch | State at handoff | Next step for the orchestrator |
+**In flight at handoff.** The user asked to let running agents finish and launch nothing new. These four were still
+running when session 2 ended. Each was told to push, confirm CI and report. If session 3 finds a branch without a PR
+(or a PR without green CI), its agent died: dispatch a fresh agent to finish from that branch.
+
+| Task | Branch / worktree | State | Next step |
 |---|---|---|---|
-| **A4** | `task/A4-schema` (PR #5, CI green) | Done by the agent: 556 tests; generated types match A5's hand-written ones exactly; 256 KiB cap + filter-regex checks added. It added a one-line import-graph exception so core can import `schema/v1.json` (accepted; alternatively copy the schema into core at build time) | qa-reviewer → fix P0/P1 → merge. A4 unblocks P1, MT4, MT2, P2, P6, SK1. |
-| **P7** | `task/P7-connectors` (PR #6, CI green) | Done by the agent: 85 new tests; API = `createConnectorRuntime`, `createSharedHttp().client(source)`, fixture harness in `packages/connectors/test/harness/`; register connectors in `src/registry.ts`. Its 8 interpretation choices are in the PR report, incl. (7) pprof-http needs a per-request timeout the contract lacks (PR4 must resolve) and (2) a size-refusal regex MT6/LG4 must confirm | qa-reviewer (security: scrubbing, redirects, gzip bomb, path injection) → fix P0/P1 → merge. Unblocks P8 (with P6), MT6, PR4, TR4, LG4. |
-| **A5b** | `task/A5b-core-tests` (PR #7, CI green) | Done by the agent: 437 tests; fixed 4 source bugs the tests exposed (`formatValue` carries at 59.96 s and 1024 B, `seriesNames` partial-label rule, `protoWrite` ≥ 2^64 now throws); golden update refused only on hosted CI (dev.sh sets `CI=true`). Open contract mismatch: §5.9 says `style` containing `url(` throws, code allows local `url(#id)` | Check the 4 source fixes against contracts → merge **after A4**, then rebase: A5b moved the import-graph rules to `tests/support/graph.ts`, so re-add A4's `schema/v1.json` exception there. Decide the §5.9 `style url(` mismatch (contract wins unless amended). |
+| **P8** (critical path) | `task/P8-snapshot-fetch` | implementing: @miraviz/snapshot (§7), `miraviz-snapshot` adapter at registry slot 1 + parseFile branch, pipeline `fetch` + CLI `fetch`, gitignore warning | PR → qa-reviewer (security: secrets in snapshots, write-target realpath) → fix → merge. Unblocks P9 (with P1). |
+| **MT2** | `task/MT2-transforms` | implementing the full §3.7 transform set + applyTransforms/shapeOf/LTTB; `filter` must use `compileFilterRegex` (D-18) | PR → review → fix → merge |
+| **MT3** | `task/MT3-metric-profile` | implementing metric ShapeSummary (≤ 4 KB) + `profile` command; log/trace/profile branches stubbed for LG2/TR2/PR2 | PR → review → fix → merge |
+| **TR1** (#11) | `task/TR1-trace-adapters` | reviewed + fixed (D-21, D-22); merging main after PR1 to resolve registry.ts / index.ts / framework.test.ts / DECISIONS conflicts | when CI is green: squash-merge |
 
-**Merge order:** A4 (#5) → P7 (#6) → A5b (#7, rebase after A4). All three have green CI; each still needs its review step.
+**Open PRs waiting for a fix lane (reviews done, no P0/P1):**
+- **P1 (#13, HTML shell)** — fix before merge. Most important (P2):
+  - Q01: CI never verifies the committed generated files. `pnpm test` rebuilds them first, so add
+    `git diff --exit-code -- packages/render-echarts/src/bundle/echarts-bundle.generated.ts packages/html/src/generated/`
+    in ci.yml after the tests (or stop regenerating in test).
+  - Q02: the build-time `</script`/`<!--` check and the DOM-safety test must loop over every widget script
+    (table/flame/waterfall), `ECHARTS_BUNDLE_JS` and both bootstraps.
 
-**On resume:**
-1. Check `gh pr list`, `git worktree list`, `docker ps` (only the `miraviz-it` project is ours) and `pgrep -fl "docker pull|it.sh"` for stray waiters.
-2. A branch without a PR means its agent died: dispatch a fresh agent to finish from that branch.
-3. Then launch the next tasks, at most 4 lanes, critical path first:
-   - P6 → P8 → P9 → P10 (needs A4 and P7);
-   - after A4: P1, MT4, P2, SK1;
-   - needing only A5: MT1, PR1, TR1, LG1;
-   - after P7: MT6, PR4, TR4, LG4.
-4. Re-baseline ETAs after M1 merges: tasks so far took 10–30 agent-minutes against hour-level estimates.
+  P3s:
+  - Validate `config.columns` ∈ 1..4 before writing it into `style`.
+  - Throw E_INTERNAL when `input.mode` ≠ `config.mode`, or when a live page carries non-empty data.
+  - live.ts: validate the payload's id/shape; add a per-panel request counter so stale responses are dropped.
+  - Clear stale notices in `showState`; wrap all of `renderPanel` in try; show an error when a JSON block fails to parse.
+  - Amend contracts §5.8 for D-28 and D-29.
+- **MT4 (#14, render-echarts)** — merge after P1 (lockfile `packages/render-echarts` entry conflicts). Fix first:
+  - P2s:
+    - Isolated points (null on both sides) are invisible: show symbols for them.
+    - x-axis label precision should come from the data span (s < 5 min, min < 2 d, else day).
+    - Stat tiles need fit logic for many series and long names, with a many-series golden.
+    - Add an SVG test for an all-null stat.
+    - D-30: a missing non-level colour label is named `(none)`.
+  - P3s:
+    - Reuse core's naming-label logic (D-17 consistent colours).
+    - Handle `<style>` explicitly in the class rewrite, with a test.
+    - Use `echarts/core` with explicit `use([...])` in ssr.ts.
+    - Same-unit fixtures; real name assertions.
+    - Hostile unit and hostile bar-chart cases.
+    - Align stacked bars by timestamp.
 
-**Orchestration lessons:**
-- Tracker status edits: split the row on `" | "` and set cells 9–10. Never edit by character offset (it merged rows once).
-- Colima shares only `$HOME`, so worktrees and bind mounts must sit under the repo (`.claude/worktrees/`), never the scratchpad.
-- Other projects' containers share the Docker host. Never stop or prune them.
-- Agents have reported CI "pass" from stale runs. Confirm the latest run with `gh pr checks <n> --watch --fail-fast`.
-- qa-reviewer has a turn limit. Keep review briefs scoped; if it stops, ask it to deliver the report.
-- Session scratchpad files (review notes, helpers) don't survive the session. Put review findings into the agent message itself.
+**Next tasks to launch (≤ 4 lanes, critical path first):**
+1. P1 fix → merge, then MT4 fix → merge.
+2. P8 review → fix → merge → **P9** (opus; live server; needs P8 + P1) → P10.
+3. Unblocked now: P2 (validator; reuse A4 helpers), SK1, MT6 (prometheus connector), LG4, TR4, PR4, LG2, PR2, TR2 (after TR1), P3 (after P1 + MT4).
+4. Re-baseline ETAs: tasks run 10–30 agent-min vs hour estimates; M0 code is done, verify M0 acceptance (plan §13) and mark the milestone.
+
+**Orchestration lessons (session 2):**
+- Merge order for PRs touching one registry/list file: merge one, then `git merge origin/main` on the next (the
+  `framework.test.ts` order list and "unregistered format" test need updating each time; use `miraviz-snapshot`
+  until P8 lands, then a fake id).
+- `gh pr update-branch <n>` merges main into a PR branch without force (use when a green PR is just behind main).
+- Verify CI on the PR head SHA (`gh run list --branch <b> --limit 1 --json headSha,conclusion`) before merging.
+- qa-reviewer briefs: keep them scoped (the A4 reviewer ran out of budget; a second narrow review finished the job).
+- Tracker edits: the scratchpad helper is gone with the session; edit status cells by splitting rows on " | " (cells 9–10).
+- Containers named `golang:*` and random-named `node:22-bookworm` ones often belong to other projects or lanes; never stop them.
 
 ## Handoff notes (cross-task)
 
@@ -172,3 +204,4 @@ Things a task must pick up from earlier work. Repeat the relevant lines in each 
 | 2026-12-06 | Contracts review: D-11..D-15 decided; A5 +3h (shared helpers, pipeline skeleton); new task X1; A4 added as a dependency of MT2, MT4, P1, PR3, TR3. Finish date unchanged: tasks so far run well under estimate. |
 | 2026-12-06 | A5b merged (#7). Session 2: MT1, PR1, LG1, TR1 adapters in review; A4 (#5), P7 (#6) merged. |
 | 2026-12-06 | User relaxed the project's deviation rule: the orchestrator decides contract gaps, logs them in DECISIONS.md as "(orchestrator)" and lists them in the handoff; the user is asked only about scope, security posture, plan §14, publishing and force-push. |
+| 2026-12-06 | Session 2 ends: A4, P7, A5b, MT1, P6, LG1, PR1 merged; P1 (#13), MT4 (#14) reviewed awaiting fixes; TR1 (#11) being integrated; P8, MT2, MT3 in progress. |
