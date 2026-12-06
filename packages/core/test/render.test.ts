@@ -585,6 +585,35 @@ describe("render", () => {
     });
   });
 
+  it("log-table notice comes from logTableNotice, with the fetch-limit suffix (D-76, Q03/Q04)", async () => {
+    const table = { columns: [], rows: [[1], [2]], totalRows: 5, truncated: true };
+    const { deps } = makeDeps({
+      html: {
+        renderPage: (input) => `<!DOCTYPE html>${canonicalJson(input)}`,
+        tableSvg: () => {
+          throw new Error("unused");
+        },
+        logTable: () => table as any,
+      },
+    });
+    (deps.adapters as any).parseFile = async () => ({
+      dataset: {
+        kind: "log",
+        entries: [],
+        truncation: { truncated: true, hits: [{ limit: "maxLogLines", max: 5 }] },
+      },
+      provenance: { type: "file", file: "m.json", format: "loki-streams" },
+    });
+    const spec = writeSpec(1, {
+      panels: [
+        { id: "t", title: "T", intent: "log-table", data: "m", chart: "table", rationale: "r" },
+      ],
+    });
+    await createPipeline(deps).render(spec, { formats: ["html"] });
+    const d = JSON.parse(read("demo.html").slice(15)).data.panels.t;
+    expect(d.notices).toContain("showing 2 of 5 lines (fetch hit a limit)");
+  });
+
   it("merges truncation into notices and warnings", async () => {
     const { deps } = makeDeps();
     (deps.adapters as any).parseFile = async () => ({
