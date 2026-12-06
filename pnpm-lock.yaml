@@ -74,6 +74,9 @@ importers:
       '@miraviz/themes':
         specifier: workspace:*
         version: link:../themes
+      '@miraviz/transform':
+        specifier: workspace:*
+        version: link:../transform
 
   packages/connectors:
     dependencies:

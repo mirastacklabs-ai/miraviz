@@ -13,7 +13,8 @@
     "@miraviz/profile": "workspace:*",
     "@miraviz/render-echarts": "workspace:*",
     "@miraviz/snapshot": "workspace:*",
-    "@miraviz/themes": "workspace:*"
+    "@miraviz/themes": "workspace:*",
+    "@miraviz/transform": "workspace:*"
   },
   "scripts": {
     "build": "tsup"

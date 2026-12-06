@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { themes } from "@miraviz/themes";
-import type { Diagnostic, PipelineDeps, ValidateResult } from "@miraviz/core";
+import type { Diagnostic, ValidateResult } from "@miraviz/core";
 import { expectGolden } from "../../../tests/support/golden.js";
 import { run } from "../src/index.js";
 
@@ -85,17 +85,6 @@ function setup(
   writeFileSync(join(cwd, "m.json"), matrix(opts.job ?? "api"));
 }
 
-/** Real html + render-echarts stages; the transform stage (MT2) is an identity stand-in until it is wired. */
-const stages: Partial<PipelineDeps> = {
-  transform: {
-    apply: (input) => ({ ok: true, output: input, steps: [] }),
-    shapeOf: () => {
-      throw new Error("unused");
-    },
-    downsample: (d) => d,
-  },
-};
-
 interface Result {
   code: number;
   out: string;
@@ -109,7 +98,6 @@ async function cli(args: string[], extra: { connectors?: () => never } = {}): Pr
     { out: (s) => (out += s), err: (s) => (err += s) },
     {
       cwd,
-      stages,
       env: {},
       runtime: {
         connectors: new Proxy(
