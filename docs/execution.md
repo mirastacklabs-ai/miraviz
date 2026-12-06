@@ -45,7 +45,7 @@ Status legend: ⬜ todo · 🟡 in progress · 🔍 in review · ✅ done · ⛔
 | MT4 | M1 | render-echarts: line, area, bar, stat | sonnet | 4.5 | A4, A5 | T+8 → 12.5h | Tue 08 Dec | 🔍 | [#14](https://github.com/mirastacklabs-ai/miraviz/pull/14) |
 | P1 | M1 | HTML shell: template, inliner, CSP, ECharts custom build, synced zoom | sonnet | 6 | A4, A5 | T+8 → 14h | Tue 08 Dec | 🔍 | [#13](https://github.com/mirastacklabs-ai/miraviz/pull/13) |
 | MT1 | M1 | Metric adapters: Prom matrix, VM export, CSV, OTLP + type inference | sonnet | 4.5 | A5 | T+14 → 18.5h | Wed 09 Dec | ✅ | [#10](https://github.com/mirastacklabs-ai/miraviz/pull/10) |
-| MT2 | M1 | Transforms: rate, agg by, histogram_quantile, topk, filter, resample, LTTB | sonnet | 4.5 | A4, A5 | T+29 → 33.5h | Fri 11 Dec | 🟡 | |
+| MT2 | M1 | Transforms: rate, agg by, histogram_quantile, topk, filter, resample, LTTB | sonnet | 4.5 | A4, A5 | T+29 → 33.5h | Fri 11 Dec | 🔍 | [#15](https://github.com/mirastacklabs-ai/miraviz/pull/15) |
 | MT3 | M1 | Metric profile summary + `profile` command (≤ 4 KB) | sonnet | 3 | MT1 | T+30.5 → 33.5h | Fri 11 Dec | 🟡 | |
 | SK1 | M1 | visualize SKILL.md + spec reference + representation rules | sonnet | 3 | A4 | T+39.5 → 42.5h | **Mon 14 Dec** | ⬜ | |
 | P3 | M2 | `render` command + SVG SSR + multi-panel composition | sonnet | 4.5 | P1, MT4 | T+24.5 → 29h | Thu 10 Dec | ⬜ | |
@@ -115,14 +115,14 @@ D7, D8, P11. Decisions D-01..D-30 in `DECISIONS.md` (D-23..D-30 are orchestrator
 DECISIONS.md as "(orchestrator)". Ask the user only about scope, weaker security, plan §14, publishing, force-push.
 **No force-push and no rebase of pushed branches**; agents update with `git merge origin/main` and push normally.
 
-**In flight at handoff.** The user asked to let running agents finish and launch nothing new. These three were still
+**In flight at handoff.** The user asked to let running agents finish and launch nothing new. These were still
 running when session 2 ended. Each was told to push, confirm CI and report. If session 3 finds a branch without a PR
 (or a PR without green CI), its agent died: dispatch a fresh agent to finish from that branch.
 
 | Task | Branch / worktree | State | Next step |
 |---|---|---|---|
 | **P8** (critical path) | `task/P8-snapshot-fetch` | implementing: @miraviz/snapshot (§7), `miraviz-snapshot` adapter at registry slot 1 + parseFile branch, pipeline `fetch` + CLI `fetch`, gitignore warning | PR → qa-reviewer (security: secrets in snapshots, write-target realpath) → fix → merge. Unblocks P9 (with P1). |
-| **MT2** | `task/MT2-transforms` | implementing the full §3.7 transform set + applyTransforms/shapeOf/LTTB; `filter` must use `compileFilterRegex` (D-18) | PR → review → fix → merge |
+| **MT2** (#15) | `task/MT2-transforms` (remote only) | done: all 19 §3.7 ops + applyTransforms/shapeOf/LTTB, 76 tests, CI green; interpretation choices in the PR body | qa-reviewer (check its choices: rate Δt≤0 skipped, histogram_quantile Prometheus semantics, count_over_time zero-fill, bucketize bounds, diff ordering, downsample null segments) → fix → merge; log any accepted choice as an orchestrator decision |
 | **MT3** | `task/MT3-metric-profile` | implementing metric ShapeSummary (≤ 4 KB) + `profile` command; log/trace/profile branches stubbed for LG2/TR2/PR2 | PR → review → fix → merge |
 
 **Open PRs waiting for a fix lane (reviews done, no P0/P1):**
