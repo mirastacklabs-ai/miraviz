@@ -118,6 +118,7 @@ export declare function normalizeLevel(raw: string | undefined): NormalizedLevel
 export declare function labelKey(labels: Labels): string;                                // canonical `{k="v",…}` (§11), keys sorted, values JSON-escaped
 export declare function seriesName(labels: Labels, ctx: { color?: string; varying: string[]; metricName?: string }): string;   // §3.6 naming rule
 export declare function seriesNames(series: MetricSeries[], color?: string): string[];   // applies seriesName to a set
+export declare function namingLabel(series: MetricSeries[], color?: string): string | undefined;   // label that names the series: color, else the single differing label (D-17); renderers colour by it
 export declare function niceCeil(n: number): number;                                    // smallest of {1,2,2.5,5}×10^k ≥ n; 0 → 1
 export declare function sanitizeText(s: string, max: number): string;                    // §11 "Untrusted text"
 export declare function escapeHtml(s: string): string;                                  // & < > " ' (browser-safe)
@@ -605,20 +606,20 @@ export type Transform =
 
 | Op | In → out | Semantics (deterministic) |
 |---|---|---|
-| `rate` | metric → metric | Per series, for consecutive points: `(v_i − v_{i−1}) / Δt_s`. On a reset (`v_i < v_{i−1}`) use `v_i / Δt_s`. Null on either side → null. The first point is dropped. `type` → `gauge`; `unit` u → `u/s` (absent stays absent) |
+| `rate` | metric → metric | Per series (pairs with Δt ≤ 0 are skipped, D-43), for consecutive points: `(v_i − v_{i−1}) / Δt_s`. On a reset (`v_i < v_{i−1}`) use `v_i / Δt_s`. Null on either side → null. The first point is dropped. `type` → `gauge`; `unit` u → `u/s` (absent stays absent) |
 | `increase` | metric → metric | As `rate` without dividing by Δt. `type` → `gauge`; unit kept |
 | `sum`/`avg`/`min`/`max` | metric → metric | Groups by the `by` labels. Aggregates values at equal `tsMs` over the union of timestamps; nulls skipped; all-null → null. Output labels = `by` labels only. `type` kept, except `histogram` without `le` in `by` → `unknown` |
-| `histogram_quantile` | metric(histogram) → metric | Groups by `by` (default: all labels except `le`, `__name__`). Per timestamp: sorts buckets by numeric `le` (`+Inf` last) and interpolates linearly inside the bucket (Prometheus semantics: quantile in the `+Inf` bucket → upper bound of the highest finite bucket; no buckets → null). `type` → `gauge`; unit kept |
+| `histogram_quantile` | metric(histogram) → metric | Groups by `by` (default: all labels except `le`, `__name__`). Per timestamp: sorts buckets by numeric `le` (`+Inf` last) and interpolates linearly inside the bucket (Prometheus semantics, incl. q = 0: quantile in the `+Inf` bucket → upper bound of the highest finite bucket; no buckets → null). `le` `+Inf`/`Inf` is case-insensitive; a series with any other non-numeric `le` is ignored. A null in any usable bucket at a timestamp → null there (D-40) `type` → `gauge`; unit kept |
 | `percentile` | metric → metric | Groups series by `by` (default `[]`). With `step`: one point per epoch-aligned bucket (ts = bucket start) = q-quantile of all non-null raw values in it. Without `step`: one point at the last ts. Quantile = linear interpolation between closest ranks (type 7). `type` → `gauge` |
-| `topk`/`bottomk` | metric → metric | Score per series = max / avg / last non-null. Keeps k highest (lowest). Ties broken by the canonical label string |
+| `topk`/`bottomk` | metric → metric | Score per series = max / avg / last non-null. Series without a non-null point are excluded. Keeps k highest (lowest), ordered by score (desc / asc), ties by the canonical label string (D-41) |
 | `filter` | metric → metric, log → log | Metric: series labels. Log: entry labels plus pseudo-label `level` (normalized). `=~`/`!~` are compiled by `compileFilterRegex` (core) as `new RegExp('^(?:' + value + ')$', 'l')`, V8's linear-time engine (D-18), so no pattern can backtrack exponentially (≤ 256 chars). A pattern the linear engine refuses also → `E_SCHEMA`. A compile error, a backreference (`\1`…, `\k<…>`), a lookaround, or a nested quantifier (a quantified group containing a quantifier, e.g. `(a+)+`) → `E_SCHEMA`. Matched text is the label value cut to 1024 chars, which bounds the work on untrusted data. A missing label is treated as `""` |
 | `window` | metric, log, trace → same | Keeps points / entries / spans with `start ≤ t < end` (spans by `startNs`) |
 | `resample` | metric → metric | Epoch-aligned buckets of `step`; ts = bucket start; value = average of non-null values; empty bucket → no point |
-| `count_over_time` | log → metric | Counts entries per epoch-aligned bucket (`step` default `autoStep(range, 100)`); one series per distinct `by` values (default one series `{}`); `level` in `by` uses the normalized level. `type` `gauge`, `unit` `count` |
+| `count_over_time` | log → metric | Counts entries per epoch-aligned bucket (`step` default `autoStep(range, 100)`); one series per distinct `by` values (default one series `{}`); `level` in `by` uses the normalized level. `type` `gauge`, `unit` `count`. Empty buckets between the first and last entry bucket are zero-filled only when buckets ≤ 11 000 and groups × buckets ≤ 5 500 000; otherwise emits sparse (unfilled) buckets; no truncation flag (D-39) |
 | `group_by_level` | log → metric | Same as `count_over_time` with `by: ["level"]` |
-| `bucketize` | metric → metric(histogram) | Bounds from the global min/max of non-null values (log scale needs min > 0, else linear). Per timestamp, counts values ≤ each upper bound (cumulative, Prometheus convention). One series per bucket `{ le: "<bound>" }` plus `{ le: "+Inf" }`. Bounds formatted with §11 rules. `type` `histogram`, `unit` `count` |
+| `bucketize` | metric → metric(histogram) | Bounds from the global min/max of non-null values (log scale needs min > 0, else linear). Per timestamp, counts values ≤ each upper bound (cumulative, Prometheus convention). One series per bucket `{ le: "<bound>" }` plus `{ le: "+Inf" }`. Bounds formatted with §11 rules; bounds whose text is equal are deduplicated keeping the last (min = max → one bound plus `+Inf`). `type` `histogram`, `unit` `count` |
 | `self_time` / `total_time` | profile → metric | One series per frame name `{ frame: "<name>" }` with one point `[0, value]`: self = sum of sample values where the frame is the leaf; total = sum of sample values whose stack contains the frame (counted once per stack). `type` `gauge`; unit `nanoseconds` / `bytes` / `count` from `cpu-ns` / `bytes` / `count` |
-| `diff` | profile → profile-diff | Merges identical stacks of this entry (`value`) and of `baseline` (`baseline`); a missing side is 0. `totals` = sums. Renderers colour by `value/totals.value − baseline/totals.baseline` (normalized share; a share whose total is 0 counts as 0). A baseline that is not `profile` kind, or has a different `unit` → `E_TRANSFORM_KIND`. A baseline that is not loaded → its own entry's load diagnostic (e.g. `E_NO_SNAPSHOT`) and the panel is skipped |
+| `diff` | profile → profile-diff | Merges identical stacks of this entry (`value`) and of `baseline` (`baseline`); a missing side is 0; output order: stacks present in this entry first, then baseline-only; `stack` arrays are copied (D-44). `totals` = sums. Renderers colour by `value/totals.value − baseline/totals.baseline` (normalized share; a share whose total is 0 counts as 0). A baseline that is not `profile` kind, or has a different `unit` → `E_TRANSFORM_KIND`. A baseline that is not loaded → its own entry's load diagnostic (e.g. `E_NO_SNAPSHOT`) and the panel is skipped |
 
 Level normalization (case-insensitive) is used by `filter`, `count_over_time`, `group_by_level`, summaries and
 tables. OTLP `severityNumber` is mapped by the adapter first: 1–4 trace, 5–8 debug, 9–12 info, 13–16 warn, 17–20 error,
@@ -639,7 +640,7 @@ entries, else the data extent (min..max timestamp). In live mode it is the resol
 
 LTTB downsampling (not in the spec) runs in the pipeline after transforms, for every metric series with more than
 `LTTB_MAX_POINTS` (2000) points on a time-axis chart (`line`, `area`, `area-stacked`, `bar`, `bar-stacked`, `line-dual-axis`). It keeps the first
-and last points; null points split the series into segments, each downsampled with its share of the budget.
+and last points. Each run of consecutive null points collapses to one null (the gap stays); nulls split the series into segments, each downsampled with its share of the remaining budget. The output never exceeds `LTTB_MAX_POINTS` (hard cap, also with nulls).
 
 ### 3.8 `layout`
 
@@ -1103,7 +1104,7 @@ export declare function messageTemplate(message: string): string;
 Definitions:
 - `spanOrders` = `log10(maxAbs / minAbsNonZero)` over non-null values, rounded to 1 decimal; 0 if no non-zero value.
 - `gapsPct` = 100 × Σmissing / Σexpected. Per series, expected = `floor((globalEnd − globalStart)/step) + 1` and
-  missing = expected − non-null points. Rounded to 1 decimal; 0 when there is no step.
+  missing = max(0, expected − non-null points) (D-42). Rounded to 1 decimal; 0 when there is no step.
 - `selfPct`: 1 decimal. `highCardinality` threshold: cardinality > 50.
 - Build-time string caps (cut with "…"): `source.file` ≤ 200, `source.source` ≤ 48, `metric.name` ≤ 200, label and
   service names ≤ 64.
