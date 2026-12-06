@@ -888,6 +888,8 @@ export interface HttpRequest {
   body?: string | Uint8Array;            // JSON bodies are canonical JSON (§11)
   headers?: Record<string, string>;      // request-specific only: Accept, Content-Type
   maxBytes?: number;                     // per-request body ceiling (F_LIMIT past it); effective cap = min(this, maxResponseBytes) (D-77)
+  extraTimeoutMs?: number;               // added to timeoutMs for this request only (pprof-http cpu: seconds × 1000) (PR4)
+  trailingSlash?: boolean;               // final "/" on the URL path (GET /debug/pprof/ probe) (PR4)
 }
 export interface HttpResponse { status: number; headers: Record<string, string>; body: Uint8Array }
 /** Shared client (one per process; queues per source):
@@ -1000,6 +1002,20 @@ export declare function createConnectorRuntime(opts: { config: SourcesConfig; en
 | `zipkin` | `GET /api/v2/trace/<traceId>`, or `GET /api/v2/traces` (`serviceName`, `spanName`, `limit`) | `endTs`, `lookback` (ms), search only | `zipkin-v2` | `GET /api/v2/services`; ok only on a JSON array |
 | `pyroscope` | `POST /querier.v1.QuerierService/SelectMergeProfile`, Connect unary with `Content-Type: application/proto`. The body is a protobuf `SelectMergeProfileRequest` written with `protoWrite` (§1.4): 1 `profile_typeID` (string), 2 `label_selector` (string), 3 `start` (int64 ms), 4 `end` (int64 ms); PR4 verifies these field numbers against the Pyroscope proto. The query is split at its first `{` (type before, selector from `{`) | `start`,`end` (ms) | `pprof`: the response is an uncompressed `google.v1.Profile`, format given, not detected | `POST /querier.v1.QuerierService/ProfileTypes` (proto, empty body) |
 | `pprof-http` | `GET /debug/pprof/<profile>` (+ `seconds` for cpu); `url` is the base without `/debug/pprof` | none; timeout = `timeoutMs + seconds×1000` | `pprof` | `GET /debug/pprof/` |
+
+Profile connector notes (PR4):
+- **pprof-http:** `profile` ∈ cpu|heap|allocs|goroutine|mutex|block (cpu → `/debug/pprof/profile`, others by name); `seconds`
+  (integer 1–60, default 10) only for cpu, else `F_QUERY` before any request; it is sent as `seconds` and adds
+  `seconds × 1000` to that request's timeout (`HttpRequest.extraTimeoutMs`). No range, no time params. The probe sends
+  `GET /debug/pprof/` (`HttpRequest.trailingSlash`) and is ok only on a 2xx body of ≤ 64 KiB that names `/debug/pprof/`,
+  `goroutine` and `heap`.
+- **pyroscope:** query split at its first `{`; no `{` sends selector `{}`; empty type, empty query, > 4096 chars or a
+  selector not ending in `}` → `F_QUERY` before any request. `start`/`end` are rounded to integer ms. The probe is ok
+  only on a 2xx `application/proto` body ≤ 64 KiB that is a well-formed `ProfileTypesResponse` (repeated field 1).
+- **Both:** the body is parsed as `pprof` (gzip or raw). The compressed/raw size is capped by `maxResponseBytes` in the
+  HTTP client and the decompressed size by the same value in the adapter (zip bomb → `F_LIMIT`); a non-pprof 200 is
+  `F_QUERY` ("unexpected response from <source>: …"). The pprof adapter applies no `FetchLimits` caps (no
+  truncation); profile caps are applied by the summary/render stages (D-79).
 
 Trace connector notes (TR4):
 - **Jaeger API choice (D-16).** `GET /api/v3/services` answering 2xx JSON with a `services` array selects v3; a 404 or 405
