@@ -42,7 +42,11 @@ importers:
 
   packages/connectors: {}
 
-  packages/core: {}
+  packages/core:
+    dependencies:
+      '@miraviz/themes':
+        specifier: workspace:*
+        version: link:../themes
 
   packages/html: {}
 
