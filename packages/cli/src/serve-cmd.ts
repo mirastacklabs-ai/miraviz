@@ -1,6 +1,7 @@
 // contracts §9: `miraviz serve --live <spec> [--port <n>] [--no-open] [--json]`. `serve <file.html>` is task X1.
 import { spawn } from "node:child_process";
 import { lstat, realpath } from "node:fs/promises";
+import { win32 } from "node:path";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { MiravizError, canonicalJson, createPipeline, sanitizeText } from "@miraviz/core";
@@ -66,9 +67,13 @@ type SpawnFn = (
 /** The OS opener as an argv array (never a shell string). `target` is an absolute path or a URL. */
 export function openerArgv(platform: string, target: string): [string, string[]] {
   return platform === "darwin"
-    ? ["open", [target]]
+    ? ["/usr/bin/open", [target]]
     : platform === "win32"
-      ? ["rundll32", ["url.dll,FileProtocolHandler", target]]
+      ? [
+          // Absolute, so a `rundll32.exe` planted in the working directory is never run (D-103).
+          win32.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "rundll32.exe"),
+          ["url.dll,FileProtocolHandler", target],
+        ]
       : ["xdg-open", [target]];
 }
 

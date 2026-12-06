@@ -7,6 +7,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -196,6 +197,30 @@ describe("miraviz init failures", () => {
     expect(r.code).toBe(2);
     expect(JSON.parse(r.out).diagnostics[0].code).toBe("E_FILE_EXISTS");
     expect(readFileSync(join(cwd, "s.miraviz.json"), "utf8")).toBe("keep");
+  });
+  it.each(["constructor", "toString", "__proto__"])(
+    "--from %s is E_FILE_NOT_FOUND, not internal",
+    async (n) => {
+      put(
+        "miraviz.sources.json",
+        JSON.stringify({ sources: { prom: { type: "prometheus", url: "http://p.test" } } }),
+      );
+      const r = await exec(["init", "s.miraviz.json", "--from", n, "--json"]);
+      expect(r.code).toBe(2);
+      expect(JSON.parse(r.out).diagnostics[0].code).toBe("E_FILE_NOT_FOUND");
+    },
+  );
+  it("an existing or dangling symlink at the spec path is E_FILE_EXISTS", async () => {
+    put("real.json", "keep");
+    symlinkSync(join(cwd, "real.json"), join(cwd, "a.miraviz.json"));
+    symlinkSync(join(cwd, "nowhere"), join(cwd, "b.miraviz.json"));
+    for (const n of ["a", "b"]) {
+      const r = await exec(["init", `${n}.miraviz.json`, "--json"]);
+      expect(r.code).toBe(2);
+      expect(JSON.parse(r.out).diagnostics[0].code).toBe("E_FILE_EXISTS");
+    }
+    expect(readFileSync(join(cwd, "real.json"), "utf8")).toBe("keep");
+    expect(existsSync(join(cwd, "nowhere"))).toBe(false);
   });
   it("unknown --from is E_FILE_NOT_FOUND and writes nothing", async () => {
     const r = await exec(["init", "s.miraviz.json", "--from", "nope", "--json"]);

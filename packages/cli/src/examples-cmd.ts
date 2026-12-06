@@ -2,7 +2,7 @@
 // `plugin/examples/<name>/` next to the CLI bundle (exempt from the cwd read rule). Never touches the network.
 import { existsSync } from "node:fs";
 import { lstat, mkdir, open, readFile, readdir, rm } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { MiravizError, canonicalJson, sanitizeText, type Spec } from "@miraviz/core";
 import { OUT_CAP, bytes, failFrom, usage, type Deps, type Io } from "./sources-cmd.js";
@@ -19,10 +19,10 @@ const MAX_DEPTH = 3;
 /** The bundle sits in `plugin/bin`, the examples in `plugin/examples`; from source they are in `<repo>/examples`. */
 export function defaultExamplesDir(): string {
   const here = dirname(fileURLToPath(import.meta.url));
-  for (const c of [resolve(here, "../examples"), resolve(here, "../../../examples")]) {
-    if (existsSync(c)) return c;
-  }
-  return resolve(here, "../examples");
+  // From source (packages/cli/src) the examples are at the repo root; a bundle never looks outside its plugin.
+  const fromSource = basename(here) === "src" && basename(dirname(dirname(here))) === "packages";
+  const src = resolve(here, "../../../examples");
+  return fromSource && existsSync(src) ? src : resolve(here, "../examples");
 }
 
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -168,6 +168,9 @@ async function show(io: Io, json: boolean, dir: string, name: string): Promise<n
       (f, t) =>
         `${head.title}\n${head.description}\n\n${JSON.stringify(spec, null, 2)}\n\nfiles:\n${f.map((x) => `  ${x}\n`).join("")}${t ? "truncated: true\n" : ""}`,
     );
+    if (bytes(text) > OUT_CAP) {
+      throw new MiravizError("E_OUTPUT_TOO_LARGE", `example "${name}" exceeds the output cap`);
+    }
     io.out(text);
   }
   return 0;
@@ -189,7 +192,17 @@ async function copy(
       suggestion: "choose another name or delete it first",
     });
   }
-  await mkdir(dest);
+  try {
+    await mkdir(dest);
+  } catch (e) {
+    if ((e as { code?: unknown }).code === "EEXIST") {
+      throw new MiravizError("E_FILE_EXISTS", `"${name}" already exists`, {
+        file: name,
+        suggestion: "choose another name or delete it first",
+      });
+    }
+    throw new MiravizError("E_PATH", `cannot write "${name}/"`, { file: name });
+  }
   try {
     for (const f of files) {
       const src = join(dir, name, f);

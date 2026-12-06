@@ -1987,7 +1987,7 @@ General:
 | `examples list` (X1) | `--json` | `{ ok: true, examples: Array<{ name, title, kind, intent, chart }> }` (sorted by name) | 0 |
 | `examples show <name>` (X1) | `--json` | `{ ok: true, name, title, description, spec: Spec, files: string[] }` | 0; 2 (`E_USAGE` if `name` does not match `Id`; `E_FILE_NOT_FOUND` if unknown) |
 | `examples copy <name>` (X1) | `--json` | `{ ok: true, dir, files: string[] }`: copies the spec and data into `<cwd>/<name>/` | 0; 2 (`E_USAGE`, `E_FILE_EXISTS`) |
-| `serve <file.html>` (X1) | `--json` | `{ ok: true, file }`: opens the file in the default browser; no server, no network. Spawned with an argv array and **no shell**, always with the absolute path (so it never starts with `-`): macOS `open <abs>`, Linux `xdg-open <abs>`, Windows `rundll32 url.dll,FileProtocolHandler <file:// URL>` | 0; 2 |
+| `serve <file.html>` (X1) | `--json` | `{ ok: true, file }`: opens the file in the default browser; no server, no network. Spawned with an argv array and **no shell**, always with the absolute path (so it never starts with `-`): macOS `/usr/bin/open <abs>`, Linux `xdg-open <abs>`, Windows `%SystemRoot%\System32\rundll32.exe url.dll,FileProtocolHandler <file:// URL>` (absolute opener paths, D-103) | 0; 2 |
 | `serve --live <spec>` | `--port <n>` (1024–65535, default random), `--no-open`, `--json` | one line `{ ok: true, url, port }` (url = `http://127.0.0.1:<port>/?token=<token>`), then runs until SIGINT/SIGTERM | 0 on signal; 1 spec errors (parse/schema/reference); 2 config/port in use (`E_USAGE`) |
 
 Notes:

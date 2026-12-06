@@ -93,6 +93,25 @@ describe("serve <file.html>", () => {
       rmSync(outside, { recursive: true, force: true });
     }
   });
+  it("x.html symlinked to a non-.html file is E_USAGE", async () => {
+    put("real.txt", "x");
+    symlinkSync(join(cwd, "real.txt"), join(cwd, "x.html"));
+    const r = await exec(["serve", "x.html", "--json"]);
+    expect(errCode(r.out)).toBe("E_USAGE");
+    expect(r.opened).toEqual([]);
+  });
+  it("a symlinked directory inside cwd that leaves cwd is E_PATH", async () => {
+    const outside = mkdtempSync(join(tmpdir(), "miraviz-x1-out-"));
+    try {
+      writeFileSync(join(outside, "o.html"), "x");
+      symlinkSync(outside, join(cwd, "dir"));
+      const r = await exec(["serve", "dir/o.html", "--json"]);
+      expect(errCode(r.out)).toBe("E_PATH");
+      expect(r.opened).toEqual([]);
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
+  });
   it("a NUL byte is E_PATH", async () => {
     const r = await exec(["serve", "a\0.html", "--json"]);
     expect(errCode(r.out)).toBe("E_PATH");
@@ -106,10 +125,10 @@ describe("serve <file.html>", () => {
 
 describe("opener", () => {
   it("builds an argv array per platform", () => {
-    expect(openerArgv("darwin", "/a/b.html")).toEqual(["open", ["/a/b.html"]]);
+    expect(openerArgv("darwin", "/a/b.html")).toEqual(["/usr/bin/open", ["/a/b.html"]]);
     expect(openerArgv("linux", "/a/b.html")).toEqual(["xdg-open", ["/a/b.html"]]);
     expect(openerArgv("win32", "file:///C:/b.html")).toEqual([
-      "rundll32",
+      expect.stringMatching(/System32.rundll32\.exe$/),
       ["url.dll,FileProtocolHandler", "file:///C:/b.html"],
     ]);
   });
@@ -120,7 +139,7 @@ describe("opener", () => {
       return { on: () => undefined, unref: () => undefined };
     });
     expect(calls).toEqual([
-      ["open", ["/a/b c.html"], { stdio: "ignore", detached: true, shell: false }],
+      ["/usr/bin/open", ["/a/b c.html"], { stdio: "ignore", detached: true, shell: false }],
     ]);
   });
   it("a spawn that throws is ignored", () => {

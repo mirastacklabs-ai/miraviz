@@ -1,7 +1,7 @@
 // Owning task: X1 (init command: starter spec). contracts §5.10 "init". Offline: reads at most the `--from` data file
 // (or the sources config for a source name) and writes one new spec file.
 import { constants } from "node:fs";
-import { mkdir, open } from "node:fs/promises";
+import { lstat, mkdir, open } from "node:fs/promises";
 import { basename, dirname, relative, resolve, sep } from "node:path";
 import { FILE_LIMITS, MAX_FILE_BYTES } from "../constants.js";
 import type {
@@ -113,6 +113,13 @@ export async function init(
   }
   const abs = resolve(cwd, specPath);
   const rel = relPosix(cwd, abs);
+  const exists = (): MiravizError =>
+    new MiravizError("E_FILE_EXISTS", `"${rel}" already exists`, {
+      file: rel,
+      suggestion: "choose another name or delete it first",
+    });
+  // lstat: any entry at the path, including a dangling symlink, counts as existing.
+  if ((await lstat(abs).catch(() => null)) !== null) throw exists();
   await checkWriteTarget(cwd, abs);
   const specDir = dirname(abs);
 
@@ -140,7 +147,8 @@ export async function init(
       doc = spec(idFromFile(from), { file }, starterFor(summary), false);
       result = { file: rel, from: { file: fromRel } };
     } else {
-      const def = deps.loadSources()?.sources[from];
+      const sources = deps.loadSources()?.sources;
+      const def = sources !== undefined && Object.hasOwn(sources, from) ? sources[from] : undefined;
       if (def === undefined) {
         throw new MiravizError("E_FILE_NOT_FOUND", `file or source "${from}" not found`, {
           file: from,
@@ -167,10 +175,7 @@ export async function init(
   } catch (e) {
     const code = (e as { code?: unknown }).code;
     if (code === "EEXIST") {
-      throw new MiravizError("E_FILE_EXISTS", `"${rel}" already exists`, {
-        file: rel,
-        suggestion: "choose another name or delete it first",
-      });
+      throw exists();
     }
     throw new MiravizError("E_PATH", `cannot write "${rel}"`, { file: rel });
   }

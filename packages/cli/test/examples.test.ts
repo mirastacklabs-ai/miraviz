@@ -115,6 +115,10 @@ describe("examples show", () => {
     );
     const r = await exec(["examples", "show", "big", "--json"], dir);
     expect(errCode(r.out)).toBe("E_OUTPUT_TOO_LARGE");
+    const h = await exec(["examples", "show", "big"], dir);
+    expect(h.code).toBe(2);
+    expect(h.out).toBe("");
+    expect(h.err).toContain("E_OUTPUT_TOO_LARGE");
   });
   it("a broken bundled example is E_INTERNAL", async () => {
     const dir = join(cwd, "ex");
