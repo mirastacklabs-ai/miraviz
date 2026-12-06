@@ -6,6 +6,9 @@ import { run } from "../src/index.js";
 import { humanText } from "../src/profile-cmd.js";
 import type { ShapeSummary } from "@miraviz/core";
 
+const hasCtl = (s: string): boolean =>
+  [...s].some((c) => (c.charCodeAt(0) < 32 && c !== "\n") || c.charCodeAt(0) === 127);
+
 let cwd: string;
 beforeEach(() => {
   cwd = mkdtempSync(join(tmpdir(), "miraviz-mt3-"));
@@ -226,6 +229,22 @@ describe("profile errors (failure envelope under --json, stderr lines otherwise)
     const r = await exec(["profile", "u.txt", "--json"]);
     expect(r.code).toBe(2);
     expect(failure(r.out).code).toBe("E_FORMAT_UNKNOWN");
+  });
+
+  it("a timestamp beyond Date's range is E_PARSE (exit 2), not E_INTERNAL", async () => {
+    put("t.json", {
+      status: "success",
+      data: { resultType: "matrix", result: [{ metric: {}, values: [[1e14, "1"]] }] },
+    });
+    const r = await exec(["profile", "t.json", "--json"]);
+    expect(r.code).toBe(2);
+    expect(failure(r.out).code).toBe("E_PARSE");
+  });
+
+  it("an unknown flag with control characters is sanitized in the echo", async () => {
+    const r = await exec(["profile", "--\x1b[31mred\x07", "--json"]);
+    expect(r.code).toBe(2);
+    expect(hasCtl(r.out)).toBe(false);
   });
 
   it("E_PARSE", async () => {

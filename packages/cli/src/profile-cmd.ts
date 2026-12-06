@@ -1,6 +1,6 @@
 // contracts §9: `miraviz profile <data-file|snapshot>`. Never touches the network.
 import { parseFile } from "@miraviz/adapters";
-import { canonicalJson, profileFile, type ShapeSummary } from "@miraviz/core";
+import { canonicalJson, profileFile, sanitizeText, type ShapeSummary } from "@miraviz/core";
 import { summarize } from "@miraviz/profile";
 import { bytes, failFrom, usage, type Deps, type Io } from "./sources-cmd.js";
 
@@ -85,7 +85,8 @@ export async function profileCommand(
       return 0;
     }
     const flag = args.find((a) => a.startsWith("-"));
-    if (flag !== undefined) return usage(io, json, `unknown flag '${flag}'`, "profile");
+    if (flag !== undefined)
+      return usage(io, json, `unknown flag '${sanitizeText(flag, 100)}'`, "profile");
     if (args.length !== 1) {
       return usage(io, json, "profile needs exactly one data file or snapshot", "profile");
     }
