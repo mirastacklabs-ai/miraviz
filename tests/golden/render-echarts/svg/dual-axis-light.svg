@@ -1,0 +1,93 @@
+<svg width="600" height="320" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" baseProfile="full" viewBox="0 0 600 320">
+<rect width="600" height="320" x="0" y="0" fill="#ffffff"></rect>
+<path d="M32 293.5L553.2 293.5" fill="none" pointer-events="visible" stroke="#e6eaef" class="p0-cls-0"></path>
+<path d="M32 229.5L553.2 229.5" fill="none" pointer-events="visible" stroke="#e6eaef" class="p0-cls-0"></path>
+<path d="M32 164.5L553.2 164.5" fill="none" pointer-events="visible" stroke="#e6eaef" class="p0-cls-0"></path>
+<path d="M32 100.5L553.2 100.5" fill="none" pointer-events="visible" stroke="#e6eaef" class="p0-cls-0"></path>
+<path d="M32 36.5L553.2 36.5" fill="none" pointer-events="visible" stroke="#e6eaef" class="p0-cls-0"></path>
+<path d="M32 293.5L553.2 293.5" fill="none" pointer-events="visible" stroke="#8c959f" stroke-linecap="round" class="p0-cls-0"></path>
+<path d="M32.5 293L32.5 298" fill="none" pointer-events="visible" stroke="#8c959f" class="p0-cls-0"></path>
+<path d="M90.5 293L90.5 298" fill="none" pointer-events="visible" stroke="#8c959f" class="p0-cls-0"></path>
+<path d="M148.5 293L148.5 298" fill="none" pointer-events="visible" stroke="#8c959f" class="p0-cls-0"></path>
+<path d="M205.5 293L205.5 298" fill="none" pointer-events="visible" stroke="#8c959f" class="p0-cls-0"></path>
+<path d="M263.5 293L263.5 298" fill="none" pointer-events="visible" stroke="#8c959f" class="p0-cls-0"></path>
+<path d="M321.5 293L321.5 298" fill="none" pointer-events="visible" stroke="#8c959f" class="p0-cls-0"></path>
+<path d="M379.5 293L379.5 298" fill="none" pointer-events="visible" stroke="#8c959f" class="p0-cls-0"></path>
+<path d="M437.5 293L437.5 298" fill="none" pointer-events="visible" stroke="#8c959f" class="p0-cls-0"></path>
+<path d="M495.5 293L495.5 298" fill="none" pointer-events="visible" stroke="#8c959f" class="p0-cls-0"></path>
+<text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" transform="translate(23.95 293)" fill="#59636e">0%</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" transform="translate(23.95 228.75)" fill="#59636e">2%</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" transform="translate(23.95 164.5)" fill="#59636e">4%</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" transform="translate(23.95 100.25)" fill="#59636e">6%</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" transform="translate(23.95 36)" fill="#59636e">8%</text>
+<text dominant-baseline="central" text-anchor="start" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" xml:space="preserve" transform="translate(561.23 293)" fill="#59636e">0 B</text>
+<text dominant-baseline="central" text-anchor="start" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" xml:space="preserve" transform="translate(561.23 250.1667)" fill="#59636e">10 B</text>
+<text dominant-baseline="central" text-anchor="start" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" xml:space="preserve" transform="translate(561.23 207.3333)" fill="#59636e">20 B</text>
+<text dominant-baseline="central" text-anchor="start" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" xml:space="preserve" transform="translate(561.23 164.5)" fill="#59636e">30 B</text>
+<text dominant-baseline="central" text-anchor="start" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" xml:space="preserve" transform="translate(561.23 121.6667)" fill="#59636e">40 B</text>
+<text dominant-baseline="central" text-anchor="start" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" xml:space="preserve" transform="translate(561.23 78.8333)" fill="#59636e">50 B</text>
+<text dominant-baseline="central" text-anchor="start" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" xml:space="preserve" transform="translate(561.23 36)" fill="#59636e">60 B</text>
+<text dominant-baseline="central" text-anchor="middle" style="font: normal normal 11px Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" xml:space="preserve" y="5.5" transform="translate(89.87 301)" fill="#59636e">2026-01-01 00:00:20</text>
+<text dominant-baseline="central" text-anchor="middle" style="font: normal normal 11px Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" xml:space="preserve" y="5.5" transform="translate(147.79 301)" fill="#59636e">2026-01-01 00:00:40</text>
+<text dominant-baseline="central" text-anchor="middle" style="font: normal normal 11px Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" xml:space="preserve" y="5.5" transform="translate(263.63 301)" fill="#59636e">2026-01-01 00:01:20</text>
+<text dominant-baseline="central" text-anchor="middle" style="font: normal normal 11px Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" xml:space="preserve" y="5.5" transform="translate(321.55 301)" fill="#59636e">2026-01-01 00:01:40</text>
+<text dominant-baseline="central" text-anchor="middle" style="font: normal normal 11px Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" xml:space="preserve" y="5.5" transform="translate(437.39 301)" fill="#59636e">2026-01-01 00:02:20</text>
+<text dominant-baseline="central" text-anchor="middle" style="font: normal normal 11px Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" xml:space="preserve" y="5.5" transform="translate(495.31 301)" fill="#59636e">2026-01-01 00:02:40</text>
+<text dominant-baseline="central" text-anchor="middle" style="font: normal normal 11px Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" xml:space="preserve" y="5.5" transform="translate(31.95 301)" fill="#59636e">2026-01-01 00:00:00</text>
+<text dominant-baseline="central" text-anchor="middle" style="font: normal normal 11px Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" xml:space="preserve" y="5.5" transform="translate(205.71 301)" fill="#59636e">2026-01-01 00:01:00</text>
+<text dominant-baseline="central" text-anchor="middle" style="font: normal normal 11px Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" xml:space="preserve" y="5.5" transform="translate(379.47 301)" fill="#59636e">2026-01-01 00:02:00</text>
+<g clip-path="url(#p0-0)">
+<path d="M32 260.9L205.7 228.8L379.5 196.6L553.2 164.5" fill="none" pointer-events="visible" stroke="#2563eb" stroke-width="1.5" stroke-linejoin="bevel" class="p0-cls-1"></path>
+</g>
+<g clip-path="url(#p0-1)">
+<path d="M32 132.4L205.7 100.3L379.5 68.1L553.2 36" fill="none" pointer-events="visible" stroke="#d97706" stroke-width="1.5" stroke-linejoin="bevel" class="p0-cls-1"></path>
+</g>
+<g clip-path="url(#p0-2)">
+<path d="M32 250.2L205.7 207.3L379.5 164.5L553.2 121.7" fill="none" pointer-events="visible" stroke="#059669" stroke-width="1.5" stroke-linejoin="bevel" class="p0-cls-1"></path>
+</g>
+<g clip-path="url(#p0-3)">
+<path d="M32 36L205.7 78.8L379.5 121.7L553.2 164.5" fill="none" pointer-events="visible" stroke="#dc2626" stroke-width="1.5" stroke-linejoin="bevel" class="p0-cls-1"></path>
+</g>
+<path d="M-5 -6.9l178.8 0l0 25l-178.8 0Z" transform="translate(13 10.9)" fill="rgb(0,0,0)" fill-opacity="0" stroke="#ccc" stroke-width="0" class="p0-cls-0"></path>
+<path d="M0 7L25 7" transform="translate(14 9.5)" fill="#000" stroke="#2563eb" stroke-width="2" stroke-linecap="butt" stroke-miterlimit="10" class="p0-cls-0"></path>
+<path d="M18.1 7A5.6 5.6 0 1 1 18.1 6.4A5.6 5.6 0 0 1 18.1 7" transform="translate(14 9.5)" fill="#2563eb" class="p0-cls-0"></path>
+<text dominant-baseline="central" text-anchor="start" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" x="30" y="7" transform="translate(14 9.5)" fill="#59636e">{host=&quot;a&quot;}</text>
+<path d="M-1 1.4l79.4 0l0 11.2l-79.4 0Z" transform="translate(14 9.5)" fill="none" pointer-events="visible" ecmeta_series_index="0" ecmeta_data_index="0" ecmeta_ssr_type="legend" class="p0-cls-2"></path>
+<path d="M0 7L25 7" transform="translate(103.4 9.5)" fill="#000" stroke="#d97706" stroke-width="2" stroke-linecap="butt" stroke-miterlimit="10" class="p0-cls-0"></path>
+<path d="M18.1 7A5.6 5.6 0 1 1 18.1 6.4A5.6 5.6 0 0 1 18.1 7" transform="translate(103.4 9.5)" fill="#d97706" class="p0-cls-0"></path>
+<text dominant-baseline="central" text-anchor="start" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" x="30" y="7" transform="translate(103.4 9.5)" fill="#59636e">{host=&quot;b&quot;}</text>
+<path d="M-1 1.4l79.4 0l0 11.2l-79.4 0Z" transform="translate(103.4 9.5)" fill="none" pointer-events="visible" ecmeta_series_index="1" ecmeta_data_index="1" ecmeta_ssr_type="legend" class="p0-cls-2"></path>
+<defs >
+<clipPath id="p0-0">
+<path d="M31 35.3l524 0l0 258.5l-524 0Z" fill="#000" class="p0-cls-3"></path>
+</clipPath>
+<clipPath id="p0-1">
+<path d="M31 35.3l524 0l0 258.5l-524 0Z" fill="#000" class="p0-cls-3"></path>
+</clipPath>
+<clipPath id="p0-2">
+<path d="M31 35.3l524 0l0 258.5l-524 0Z" fill="#000" class="p0-cls-3"></path>
+</clipPath>
+<clipPath id="p0-3">
+<path d="M31 35.3l524 0l0 258.5l-524 0Z" fill="#000" class="p0-cls-3"></path>
+</clipPath>
+</defs>
+<style ><![CDATA[
+.p0-cls-0:hover {
+pointer-events:none;
+}
+.p0-cls-3:hover {
+cursor:pointer;
+fill:rgba(0,0,0,1);
+}
+.p0-cls-1:hover {
+cursor:pointer;
+}
+.p0-cls-2:hover {
+cursor:pointer;
+fill:rgba(0,0,0,0);
+}
+
+]]>
+
+</style>
+</svg>

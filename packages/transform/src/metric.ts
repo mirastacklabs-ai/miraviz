@@ -4,6 +4,7 @@ import {
   nullProtoRecord,
   parseDuration,
   parseTimeExpr,
+  roundSig,
   type Labels,
   type MetricData,
   type MetricPoint,
@@ -294,7 +295,8 @@ export function bucketize(d: MetricData, p: P<"bucketize">): MetricData {
   const bounds: number[] = [];
   for (let i = 1; i <= n; i++) {
     const b = i === n ? max : log ? min * Math.pow(max / min, i / n) : min + ((max - min) * i) / n;
-    bounds.push(Math.min(b, max));
+    // Round like the label text (12 significant digits), so a value equal to the printed bound is counted.
+    bounds.push(i === n ? max : Math.min(roundSig(b, 12), max));
   }
   // Dedup on the rounded text, keeping the last duplicate (its bound is the largest, so counts stay cumulative).
   const texts: Array<{ text: string; bound: number }> = [];
