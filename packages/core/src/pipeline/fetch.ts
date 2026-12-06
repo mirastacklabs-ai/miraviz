@@ -274,7 +274,7 @@ export async function fetch(
     },
     "reference",
   );
-  if (issues.length > 0) throw new MiravizError(issues);
+  if (issues.some((d) => d.severity === "error")) throw new MiravizError(issues);
 
   // 2. selection and overrides (nothing is fetched if any of it is wrong).
   const planned = plan(spec, sources, opts, specFile);
