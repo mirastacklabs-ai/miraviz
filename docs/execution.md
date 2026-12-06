@@ -52,9 +52,10 @@ Status legend: ⬜ todo · 🟡 in progress · 🔍 in review · ✅ done · ⛔
 | P4 | M2 | PNG via resvg-wasm + bundled fonts | sonnet | 3 | P3 | T+36.5 → 39.5h | Sun 06 Dec | ✅ | [#29](https://github.com/mirastacklabs-ai/miraviz/pull/29) |
 | P5 | M2 | Determinism hardening + golden tests | sonnet | 3 | P3 | T+38 → 41h | Sun 06 Dec | ✅ | [#36](https://github.com/mirastacklabs-ai/miraviz/pull/36) |
 | P2 | M2 | Validator framework + generic rules + did-you-mean | sonnet | 4.5 | A4 | T+39.5 → 44h | Sun 06 Dec | ✅ | [#19](https://github.com/mirastacklabs-ai/miraviz/pull/19) |
-| SK3 | M2 | export SKILL.md | haiku | 0.75 | SK1 | T+42.5 → 43.25h | Sun 06 Dec | 🔍 | [#39](https://github.com/mirastacklabs-ai/miraviz/pull/39) |
+| SK3 | M2 | export SKILL.md | haiku | 0.75 | SK1 | T+42.5 → 43.25h | Sun 06 Dec | ✅ | [#39](https://github.com/mirastacklabs-ai/miraviz/pull/39) |
 | X1 | M2 | CLI `init`, `examples`, `serve <file.html>` + example bundling (contracts Q26) | sonnet | 4.5 | MT3, P3 | T+44 → 48.5h | Sun 06 Dec | ✅ | [#37](https://github.com/mirastacklabs-ai/miraviz/pull/37) |
 | MT5 | M2 | Metric semantic rules (counter, histogram, series, units, warnings) + fixtures | sonnet | 3 | P2, MT3 | T+44 → 47h | Sun 06 Dec | ✅ | [#25](https://github.com/mirastacklabs-ai/miraviz/pull/25) |
+| M2a | M2 | Enforce a failing-fixture test per error code (M2 acceptance gap found in verification) | sonnet | 1.5 | P2, P5 | — | Sun 06 Dec | 🟡 | branch only (wip) |
 | P11 | M3 | Docker compose: all backends, seeded synthetic data | sonnet | 4.5 | A3 | T+3 → 7.5h | Mon 07 Dec | ✅ | [#4](https://github.com/mirastacklabs-ai/miraviz/pull/4) |
 | P6 | M3 | Sources config + schema, env/.env.local, `sources list/test` | sonnet | 3 | A4 | T+8 → 11h | Tue 08 Dec | ✅ | [#12](https://github.com/mirastacklabs-ai/miraviz/pull/12) |
 | P7 | M3 | Connector framework: HTTP, auth, limits, timeouts, F_* + recorded fixtures | sonnet | 4.5 | A5 | T+8 → 12.5h | Tue 08 Dec | ✅ | [#6](https://github.com/mirastacklabs-ai/miraviz/pull/6) |
@@ -96,7 +97,7 @@ Bold ETA = milestone complete. Milestone acceptance criteria are in [plan.md §1
 
 | Milestone | Scope | Done by | Status |
 |---|---|---|---|
-| M0 | Scaffold, contracts, schema | Mon 07 Dec | ⬜ |
+| M0 | Scaffold, contracts, schema | Mon 07 Dec | ✅ (verified 06 Dec: `miraviz --version` from plugin bin, `claude plugin validate` passes) |
 | M1 | Metrics from files → HTML | Mon 14 Dec | ⬜ |
 | M2 | Validator, SVG, PNG | Mon 14 Dec | ⬜ |
 | M3 | Live foundation (Prometheus) | Mon 14 Dec | ⬜ |
@@ -186,4 +187,5 @@ Things a task must pick up from earlier work. Repeat the relevant lines in each 
 | 2026-12-06 | A5b merged (#7). Session 2: MT1, PR1, LG1, TR1 adapters in review; A4 (#5), P7 (#6) merged. |
 | 2026-12-06 | User relaxed the project's deviation rule: the orchestrator decides contract gaps, logs them in DECISIONS.md as "(orchestrator)" and lists them in the handoff; the user is asked only about scope, security posture, plan §14, publishing and force-push. |
 | 2026-12-06 | Session 2 ends: A4, P7, A5b, MT1, P6, LG1, PR1 merged; P1 (#13), MT4 (#14) reviewed awaiting fixes; TR1 (#11) merged; P8 (#17), MT2 (#15), MT3 (#16) done, awaiting review. |
+| 2026-12-06 | Session 4: M0 verified ✅. M2 verification found no enforced per-code failing-fixture test; added task M2a. M1 acceptance's "prompt →" step is verified by C2. |
 | 2026-12-06 | Session 3 paused (Mac offline) at ~10:50 IST: 21 merges this session; projected M8 ~6 h of work after resume (integration tasks serial). |
