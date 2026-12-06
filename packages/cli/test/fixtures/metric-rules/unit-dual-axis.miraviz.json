@@ -1,0 +1,23 @@
+{
+  "version": "1",
+  "title": "bytes and seconds on dual axes",
+  "ask": "fixture",
+  "data": {
+    "a": {
+      "file": "data/bytes.json"
+    },
+    "b": {
+      "file": "data/seconds.json"
+    }
+  },
+  "panels": [
+    {
+      "id": "p",
+      "title": "p",
+      "intent": "correlation",
+      "data": ["a", "b"],
+      "chart": "line-dual-axis",
+      "rationale": "fixture"
+    }
+  ]
+}

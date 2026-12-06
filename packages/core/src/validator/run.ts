@@ -10,11 +10,12 @@ import {
   sourceUnknown,
   time,
 } from "./rules/reference.js";
+import { METRIC_RULES } from "./rules/metric.js";
 import { signalChart, transformKind, unknownLabel } from "./rules/semantic.js";
 
 /**
- * Every rule, in registration order. Order never affects output (results are sorted). MT5 appends its seven
- * metric rules (counter-no-rate, hist-raw-buckets, too-many-series, unit-mix, log-scale, gaps, stacked-gauge) here.
+ * Every rule, in registration order. Order never affects output (results are sorted). The seven
+ * MT5 metric rules (`METRIC_RULES`) come last.
  */
 export const RULES: readonly Rule[] = [
   duplicateId,
@@ -27,6 +28,7 @@ export const RULES: readonly Rule[] = [
   transformKind,
   unknownLabel,
   signalChart,
+  ...METRIC_RULES,
 ];
 
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);

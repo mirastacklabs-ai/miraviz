@@ -1,0 +1,21 @@
+{
+  "status": "success",
+  "data": {
+    "resultType": "matrix",
+    "result": [
+      {
+        "metric": {
+          "__name__": "http_requests_total",
+          "job": "api"
+        },
+        "values": [
+          [1700000000, "10"],
+          [1700000015, "20"],
+          [1700000030, "30"],
+          [1700000045, "40"],
+          [1700000060, "50"]
+        ]
+      }
+    ]
+  }
+}
