@@ -1,0 +1,127 @@
+{
+ "animation": false,
+ "backgroundColor": "#ffffff",
+ "textStyle": {
+  "color": "#1f2328",
+  "fontFamily": "Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif"
+ },
+ "grid": {
+  "left": 8,
+  "right": 16,
+  "top": 36,
+  "bottom": 8,
+  "containLabel": true
+ },
+ "xAxis": {
+  "type": "value",
+  "axisLabel": {
+   "color": "#59636e",
+   "fontFamily": "Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif",
+   "fontSize": 11,
+   "formatter": "$mv:value:percent"
+  },
+  "splitLine": {
+   "lineStyle": {
+    "color": "#e6eaef"
+   }
+  },
+  "scale": true,
+  "axisLine": {
+   "lineStyle": {
+    "color": "#8c959f"
+   }
+  },
+  "axisTick": {
+   "lineStyle": {
+    "color": "#8c959f"
+   }
+  }
+ },
+ "yAxis": {
+  "type": "value",
+  "axisLabel": {
+   "color": "#59636e",
+   "fontFamily": "Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif",
+   "fontSize": 11,
+   "formatter": "$mv:value:bytes"
+  },
+  "splitLine": {
+   "lineStyle": {
+    "color": "#e6eaef"
+   }
+  },
+  "scale": true
+ },
+ "series": [
+  {
+   "id": "s0",
+   "name": "a",
+   "type": "scatter",
+   "symbolSize": 6,
+   "data": [
+    [
+     1,
+     10
+    ],
+    [
+     2,
+     20
+    ],
+    [
+     3,
+     30
+    ],
+    [
+     4,
+     40
+    ]
+   ],
+   "itemStyle": {
+    "color": "#2563eb",
+    "opacity": 0.8
+   }
+  },
+  {
+   "id": "s1",
+   "name": "b",
+   "type": "scatter",
+   "symbolSize": 6,
+   "data": [
+    [
+     5,
+     60
+    ],
+    [
+     6,
+     50
+    ],
+    [
+     7,
+     40
+    ],
+    [
+     8,
+     30
+    ]
+   ],
+   "itemStyle": {
+    "color": "#d97706",
+    "opacity": 0.8
+   }
+  }
+ ],
+ "legend": {
+  "type": "scroll",
+  "top": 4,
+  "left": 8,
+  "data": [
+   "a",
+   "b"
+  ],
+  "textStyle": {
+   "color": "#59636e",
+   "fontFamily": "Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif",
+   "fontSize": 11
+  }
+ }
+}

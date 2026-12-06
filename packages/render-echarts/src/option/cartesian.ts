@@ -8,7 +8,14 @@ import {
   type MetricPoint,
   type NormalizedLevel,
 } from "@miraviz/core";
-import { metricInputs, placeholder, timeAxisLabelLayout, unitOf, type Obj } from "./common.js";
+import {
+  metricInputs,
+  placeholder,
+  precisionForSpan,
+  timeAxisLabelLayout,
+  unitOf,
+  type Obj,
+} from "./common.js";
 
 /** Level order for the log-volume stack (contracts §3.6). */
 const LEVEL_ORDER: readonly NormalizedLevel[] = [
@@ -114,9 +121,7 @@ function timePrecision(planned: Planned[]): "s" | "min" | "day" {
       if (ts > hi) hi = ts;
     }
   }
-  const span = hi - lo;
-  if (!(span >= 5 * 60_000)) return "s";
-  return span < 2 * 86_400_000 ? "min" : "day";
+  return precisionForSpan(hi - lo);
 }
 
 /** Line/area point data: a point with no connected neighbour (null or missing on both sides) is invisible as a
