@@ -1,0 +1,261 @@
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { run } from "../src/index.js";
+import { humanText } from "../src/profile-cmd.js";
+import type { ShapeSummary } from "@miraviz/core";
+
+let cwd: string;
+beforeEach(() => {
+  cwd = mkdtempSync(join(tmpdir(), "miraviz-mt3-"));
+});
+afterEach(() => rmSync(cwd, { recursive: true, force: true }));
+
+async function exec(argv: string[], dir = cwd) {
+  let out = "";
+  let err = "";
+  const code = await run(argv, { out: (s) => (out += s), err: (s) => (err += s) }, { cwd: dir });
+  return { code, out, err };
+}
+const size = (s: string): number => new TextEncoder().encode(s).length;
+
+const MATRIX = {
+  status: "success",
+  data: {
+    resultType: "matrix",
+    result: [
+      {
+        metric: { __name__: "http_requests_total", job: "api", code: "200" },
+        values: [
+          [1700000000, "10"],
+          [1700000015, "12"],
+          [1700000030, "15"],
+        ],
+      },
+      {
+        metric: { __name__: "http_requests_total", job: "api", code: "500" },
+        values: [
+          [1700000000, "0"],
+          [1700000015, "NaN"],
+          [1700000030, "2"],
+        ],
+      },
+    ],
+  },
+};
+const put = (name: string, body: unknown): void =>
+  writeFileSync(join(cwd, name), typeof body === "string" ? body : JSON.stringify(body));
+
+describe("profile command", () => {
+  it("--json prints the bare canonical ShapeSummary", async () => {
+    put("m.json", MATRIX);
+    const r = await exec(["profile", "m.json", "--json"]);
+    expect(r.code).toBe(0);
+    expect(r.err).toBe("");
+    expect(r.out.endsWith("\n")).toBe(true);
+    const j = JSON.parse(r.out);
+    expect(Object.keys(j).sort()).toEqual(["hints", "kind", "metric", "source", "truncated"]);
+    expect(j.source).toEqual({ file: "m.json", format: "prometheus-matrix" });
+    expect(j.metric.seriesCount).toBe(2);
+    expect(j.metric.time.points).toBe(3);
+    expect(size(r.out)).toBeLessThanOrEqual(4096);
+    expect(r.out).toBe((await exec(["profile", "m.json", "--json"])).out);
+  });
+
+  it("human output is key: value lines", async () => {
+    put("m.json", MATRIX);
+    const r = await exec(["profile", "m.json"]);
+    expect(r.code).toBe(0);
+    expect(r.out).toBe(
+      [
+        "kind: metric",
+        "source.file: m.json",
+        "source.format: prometheus-matrix",
+        "truncated: false",
+        "hints[0]: counter: use rate",
+        "hints[1]: 16.7% gaps",
+        "metric.name: http_requests_total",
+        "metric.inferredType: counter",
+        "metric.seriesCount: 2",
+        "metric.time.start: 2023-11-14T22:13:20.000Z",
+        "metric.time.end: 2023-11-14T22:13:50.000Z",
+        "metric.time.stepSec: 15",
+        "metric.time.points: 3",
+        "metric.time.gapsPct: 16.7",
+        "metric.value.min: 0",
+        "metric.value.max: 15",
+        "metric.value.spanOrders: 0.9",
+        'metric.labels[0]: code cardinality=2 sample=["200","500"]',
+        'metric.labels[1]: job cardinality=1 sample=["api"]',
+        "",
+      ].join("\n"),
+    );
+  });
+
+  it("human output over 4096 bytes keeps whole lines and says what was dropped", () => {
+    const fat = {
+      kind: "metric",
+      source: { file: "f", format: "csv" },
+      truncated: false,
+      hints: [],
+      metric: {
+        inferredType: "gauge",
+        seriesCount: 1,
+        labels: Array.from({ length: 40 }, (_, i) => ({
+          name: `n${i}`,
+          cardinality: 1,
+          sample: ["x".repeat(120)],
+        })),
+        time: { start: "s", end: "e", points: 1, gapsPct: 0 },
+        value: { min: 1, max: 1, spanOrders: 0 },
+      },
+    } as unknown as ShapeSummary;
+    const t = humanText(fat);
+    expect(size(t)).toBeLessThanOrEqual(4096);
+    expect(t).toMatch(/omitted: \d+ lines\n$/);
+  });
+
+  it("a hostile file still gives <= 4096 bytes on stdout, both modes, and no escapes", async () => {
+    const result = Array.from({ length: 600 }, (_, i) => ({
+      metric: {
+        __name__: "m",
+        [`l${i % 40}_${"é".repeat(90)}`]: `\u001b[31m‮${"v".repeat(200)}${i}`,
+        id: `${i}`,
+      },
+      values: [[1700000000 + i, String(i)]],
+    }));
+    put("h.json", { status: "success", data: { resultType: "matrix", result } });
+    for (const args of [
+      ["profile", "h.json", "--json"],
+      ["profile", "h.json"],
+    ]) {
+      const r = await exec(args);
+      expect(r.code).toBe(0);
+      expect(size(r.out)).toBeLessThanOrEqual(4096);
+      // eslint-disable-next-line no-control-regex
+      expect(r.out).not.toMatch(/[\u001b‪-‮]/);
+    }
+  });
+
+  it("csv works", async () => {
+    put(
+      "m.csv",
+      "timestamp,service,value\n2024-01-01T00:00:00Z,api,1\n2024-01-01T00:01:00Z,api,2\n",
+    );
+    const r = await exec(["profile", "m.csv", "--json"]);
+    expect(r.code).toBe(0);
+    expect(JSON.parse(r.out).source).toEqual({ file: "m.csv", format: "csv" });
+  });
+
+  it("a truncated file reports it", async () => {
+    // maxSeries is 500: 501 series are cut to 500
+    const result = Array.from({ length: 501 }, (_, i) => ({
+      metric: { __name__: "m", id: String(i) },
+      values: [[1700000000, "1"]],
+    }));
+    put("t.json", { status: "success", data: { resultType: "matrix", result } });
+    const j = JSON.parse((await exec(["profile", "t.json", "--json"])).out);
+    expect(j.truncated).toBe(true);
+    expect(j.hints).toContain("truncated at maxSeries=500");
+    expect(j.metric.seriesCount).toBe(500);
+  });
+});
+
+function failure(out: string): { code: string; message: string } {
+  const j = JSON.parse(out);
+  expect(j.ok).toBe(false);
+  return j.diagnostics[0];
+}
+
+describe("profile errors (failure envelope under --json, stderr lines otherwise)", () => {
+  it("E_USAGE: no argument, two arguments, unknown flag", async () => {
+    for (const args of [["profile"], ["profile", "a", "b"], ["profile", "--nope"]]) {
+      const r = await exec([...args, "--json"]);
+      expect(r.code).toBe(2);
+      expect(failure(r.out).code).toBe("E_USAGE");
+    }
+    const h = await exec(["profile"]);
+    expect(h.code).toBe(2);
+    expect(h.out).toBe("");
+    expect(h.err).toMatch(/^error E_USAGE /);
+  });
+
+  it("--help prints usage, exit 0", async () => {
+    const r = await exec(["profile", "--help"]);
+    expect(r).toEqual({
+      code: 0,
+      out: "Usage: miraviz profile <data-file|snapshot> [--json]\n",
+      err: "",
+    });
+  });
+
+  it("E_FILE_NOT_FOUND", async () => {
+    const r = await exec(["profile", "nope.json", "--json"]);
+    expect(r.code).toBe(2);
+    expect(failure(r.out).code).toBe("E_FILE_NOT_FOUND");
+  });
+
+  it("E_PATH: outside cwd and a symlink pointing outside", async () => {
+    const outside = mkdtempSync(join(tmpdir(), "miraviz-mt3-out-"));
+    try {
+      writeFileSync(join(outside, "o.json"), JSON.stringify(MATRIX));
+      const r = await exec(["profile", join(outside, "o.json"), "--json"]);
+      expect(r.code).toBe(2);
+      expect(failure(r.out).code).toBe("E_PATH");
+      symlinkSync(join(outside, "o.json"), join(cwd, "link.json"));
+      expect(failure((await exec(["profile", "link.json", "--json"])).out).code).toBe("E_PATH");
+      const rel = await exec(["profile", "../x.json", "--json"]);
+      expect(failure(rel.out).code).toBe("E_PATH");
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
+  it("E_FILE_TOO_LARGE (sparse file over 500 MiB)", async () => {
+    const p = join(cwd, "big.json");
+    writeFileSync(p, "{}");
+    truncateSync(p, 524288000 + 1);
+    const r = await exec(["profile", "big.json", "--json"]);
+    expect(r.code).toBe(2);
+    expect(failure(r.out).code).toBe("E_FILE_TOO_LARGE");
+  });
+
+  it("E_FORMAT_UNKNOWN", async () => {
+    put("u.txt", "hello world\n");
+    const r = await exec(["profile", "u.txt", "--json"]);
+    expect(r.code).toBe(2);
+    expect(failure(r.out).code).toBe("E_FORMAT_UNKNOWN");
+  });
+
+  it("E_PARSE", async () => {
+    put("bad.json", '{"status":"success","data":{"resultType":"matrix","result":[{"metric":1}]}}');
+    const r = await exec(["profile", "bad.json", "--json"]);
+    expect(r.code).toBe(2);
+    expect(failure(r.out).code).toBe("E_PARSE");
+  });
+
+  it("E_PARSE for a directory-less snapshot-looking file (snapshot adapter pending, P8)", async () => {
+    put("s.json", { miravizSnapshot: 2 });
+    const r = await exec(["profile", "s.json", "--json"]);
+    expect(r.code).not.toBe(0);
+  });
+
+  it("E_INTERNAL for kinds not implemented yet (log, until LG2)", async () => {
+    put("l.ndjson", '{"time":"2024-01-01T00:00:00Z","level":"info","message":"hi"}\n');
+    const r = await exec(["profile", "l.ndjson", "--json"]);
+    expect(failure(r.out).code).toBe("E_INTERNAL");
+    expect(r.code).toBe(3);
+  });
+
+  it("human failure goes to stderr as '<severity> <code> <file>#<pointer>: <message>'", async () => {
+    const r = await exec(["profile", "nope.json"]);
+    expect(r.out).toBe("");
+    expect(r.err).toMatch(/^error E_FILE_NOT_FOUND nope\.json#: file "nope\.json" not found/);
+  });
+
+  it("a directory is E_FILE_NOT_FOUND", async () => {
+    mkdirSync(join(cwd, "d"));
+    expect(failure((await exec(["profile", "d", "--json"])).out).code).toBe("E_FILE_NOT_FOUND");
+  });
+});

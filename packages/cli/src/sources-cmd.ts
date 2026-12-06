@@ -32,7 +32,7 @@ const MAX_DIAGNOSTICS = 50;
 
 export const SOURCES_USAGE = "sources list | test <name> [--json]";
 
-const bytes = (s: string): number => new TextEncoder().encode(s).length;
+export const bytes = (s: string): number => new TextEncoder().encode(s).length;
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 /** Every untrusted field is sanitized (§11) before it reaches a terminal. */
@@ -42,22 +42,30 @@ function diagLine(d: Diagnostic): string {
   return `${d.severity} ${d.code} ${where}: ${sanitizeText(d.message, 300)}${hint}\n`;
 }
 
-function fail(io: Io, json: boolean, diagnostics: Diagnostic[]): number {
+export function fail(io: Io, json: boolean, diagnostics: Diagnostic[]): number {
   const list = diagnostics.slice(0, MAX_DIAGNOSTICS);
   if (json) io.out(`${canonicalJson({ ok: false, diagnostics: list })}\n`);
   else for (const d of list) io.err(diagLine(d));
   return exitCodeFor(diagnostics);
 }
 
-function usage(io: Io, json: boolean, detail: string): number {
+export function usage(io: Io, json: boolean, detail: string, command = "sources"): number {
   return fail(io, json, [
     {
       code: "E_USAGE",
       severity: "error",
       pointer: "",
       message: sanitizeText(detail, 300),
-      suggestion: "run miraviz sources --help",
+      suggestion: `run miraviz ${command} --help`,
     },
+  ]);
+}
+
+/** Maps anything thrown by a command to the failure envelope / stderr lines and an exit code. */
+export function failFrom(e: unknown, io: Io, json: boolean): number {
+  if (e instanceof MiravizError) return fail(io, json, e.diagnostics);
+  return fail(io, json, [
+    { code: "E_INTERNAL", severity: "error", pointer: "", message: "internal error" },
   ]);
 }
 
@@ -190,9 +198,6 @@ export async function sourcesCommand(
       sub === undefined ? "sources needs list or test" : `unknown sources command '${sub}'`,
     );
   } catch (e) {
-    if (e instanceof MiravizError) return fail(io, json, e.diagnostics);
-    return fail(io, json, [
-      { code: "E_INTERNAL", severity: "error", pointer: "", message: "internal error" },
-    ]);
+    return failFrom(e, io, json);
   }
 }

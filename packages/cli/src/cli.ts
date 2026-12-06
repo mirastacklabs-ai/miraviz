@@ -10,6 +10,7 @@ export const ExitCode = {
   BACKEND: 4,
 } as const;
 
+import { profileCommand } from "./profile-cmd.js";
 import { sourcesCommand, type Deps, type Io } from "./sources-cmd.js";
 
 export type { Io, Deps } from "./sources-cmd.js";
@@ -62,6 +63,7 @@ export async function run(argv: string[], io: Io, deps: Deps = {}): Promise<numb
     else io.err(`miraviz: ${message}\n`);
     return ExitCode.INPUT;
   }
+  if (first === "profile") return profileCommand(args.slice(1), json, io, deps);
   if (first === "sources") return sourcesCommand(args.slice(1), json, io, deps);
   const message = "not implemented yet";
   if (json) io.out(`${JSON.stringify({ error: { code: ExitCode.INTERNAL, message } })}\n`);
