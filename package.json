@@ -13,7 +13,8 @@
     "test": "pnpm build && vitest run",
     "lint": "eslint .",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "format": "prettier --write ."
+    "format": "prettier --write .",
+    "golden:update": "pnpm build && GOLDEN_UPDATE=1 vitest run"
   },
   "devDependencies": {
     "@changesets/cli": "^2.27.10",

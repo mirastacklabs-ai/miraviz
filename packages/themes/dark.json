@@ -1,0 +1,70 @@
+{
+  "name": "dark",
+  "color": {
+    "background": "#0d1117",
+    "surface": "#161b22",
+    "text": "#e6edf3",
+    "textMuted": "#9198a1",
+    "border": "#30363d",
+    "grid": "#21262d",
+    "axis": "#6e7681",
+    "tooltipBg": "#e6edf3",
+    "tooltipText": "#0d1117",
+    "accent": "#4493f8",
+    "error": "#f85149",
+    "warning": "#d29922",
+    "ok": "#3fb950",
+    "criticalPath": "#f0883e"
+  },
+  "palette": [
+    "#60a5fa",
+    "#fbbf24",
+    "#34d399",
+    "#f87171",
+    "#a78bfa",
+    "#22d3ee",
+    "#f472b6",
+    "#a3e635",
+    "#9ca3af",
+    "#facc15"
+  ],
+  "sequential": [
+    "#0b1e33",
+    "#0f2f52",
+    "#134271",
+    "#1a5a94",
+    "#2574b8",
+    "#3b8fd6",
+    "#62a9e6",
+    "#93c4f0",
+    "#c9e1f8"
+  ],
+  "diverging": { "negative": "#3fb950", "neutral": "#21262d", "positive": "#f85149" },
+  "flame": ["#b45353", "#b97a3e", "#b39a35", "#7da13a", "#44a06a", "#3a9aa8", "#6b78c4", "#a864b8"],
+  "levels": {
+    "trace": "#6e7681",
+    "debug": "#22d3ee",
+    "info": "#60a5fa",
+    "warn": "#fbbf24",
+    "error": "#f87171",
+    "fatal": "#ef4444",
+    "unknown": "#9198a1"
+  },
+  "font": {
+    "sans": "Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif",
+    "mono": "JetBrains Mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
+    "sizeBase": 13,
+    "sizeSmall": 11,
+    "sizeTitle": 15
+  },
+  "space": { "gap": 16, "panelPadding": 12 },
+  "size": {
+    "pageWidth": 1200,
+    "panelHeight": 320,
+    "statHeight": 140,
+    "tableRowHeight": 22,
+    "flameRowHeight": 18,
+    "waterfallRowHeight": 20
+  },
+  "radius": 6
+}
