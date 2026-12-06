@@ -28,16 +28,20 @@ const fileOpts = (cwd: string, over: Record<string, unknown> = {}) => ({
 });
 
 describe("registry and detectFormat", () => {
-  it("lists the adapters in detection order (3, 4, 5, 6, 8, 13, 14, 15)", () => {
+  it("lists the adapters in detection order (2, 3, 4, 5, 6, 8, 10, 11, 13, 14, 15, 16)", () => {
     expect(ADAPTERS.map((a) => a.format)).toEqual([
+      "pprof",
       "prometheus-matrix",
       "loki-streams",
       "otlp-metrics",
       "otlp-logs",
       "es-search",
+      "speedscope",
+      "cpuprofile",
       "vm-export",
       "ndjson-logs",
       "csv",
+      "collapsed",
     ]);
   });
 
@@ -74,7 +78,7 @@ describe("registry and detectFormat", () => {
 
 describe("parseStream", () => {
   it("E_FORMAT_UNKNOWN for a format with no registered adapter", async () => {
-    const e = await rejects(parseStream("pprof", stream("x"), opts()));
+    const e = await rejects(parseStream("miraviz-snapshot", stream("x"), opts()));
     expect(e.code).toBe("E_FORMAT_UNKNOWN");
   });
   it("is deterministic: same input gives identical output regardless of chunking", async () => {
