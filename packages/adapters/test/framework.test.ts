@@ -28,14 +28,17 @@ const fileOpts = (cwd: string, over: Record<string, unknown> = {}) => ({
 });
 
 describe("registry and detectFormat", () => {
-  it("lists the metric adapters in detection order (3, 5, 13, 15)", () => {
+  it("lists the adapters in detection order (3, 4, 5, 6, 8, 13, 14, 15)", () => {
     expect(ADAPTERS.map((a) => a.format)).toEqual([
       "prometheus-matrix",
+      "loki-streams",
       "otlp-metrics",
+      "otlp-logs",
+      "es-search",
       "vm-export",
+      "ndjson-logs",
       "csv",
     ]);
-    expect(ADAPTERS.every((a) => a.kind === "metric")).toBe(true);
   });
 
   it("detects each format; null for unknown", () => {
@@ -59,7 +62,9 @@ describe("registry and detectFormat", () => {
       detectFormat(head(`{"resourceMetrics":[],"metric":{},"values":[],"timestamps":[]}\n`)),
     ).toBe("otlp-metrics");
     // a Loki streams response is not a matrix
-    expect(detectFormat(head(`{"data":{"resultType":"streams","result":[]}}`))).toBeNull();
+    expect(detectFormat(head(`{"data":{"resultType":"streams","result":[]}}`))).toBe(
+      "loki-streams",
+    );
   });
 
   it("a detect that throws is treated as no match", () => {

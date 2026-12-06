@@ -40,3 +40,7 @@ export { ADAPTERS } from "./registry.js";
 export { detectFormat } from "./detect.js";
 export { parseFile, parseStream } from "./parse.js";
 export { inferMetricType, inferUnit } from "./infer.js";
+export { lokiStreams } from "./formats/loki-streams.js";
+export { otlpLogs } from "./formats/otlp-logs.js";
+export { esSearch } from "./formats/es-search.js";
+export { ndjsonLogs } from "./formats/ndjson-logs.js";
