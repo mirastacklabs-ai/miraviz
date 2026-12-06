@@ -121,6 +121,8 @@ const ESC_ANY = /\x1b[\s\S]?/gu;
 const CONTROLS = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/g;
 /* eslint-enable no-control-regex */
 const BIDI = /[\u202a-\u202e\u2066-\u2069]/g;
+/** Zero-width and directional marks (U+200B-U+200F, U+2060, U+061C) and Unicode tag characters (U+E0000-U+E007F). */
+const INVISIBLE = /[\u200b-\u200f\u2060\u061c\u{e0000}-\u{e007f}]/gu;
 
 /** §11 "Untrusted text": strip ESC sequences, controls and bidi overrides, collapse whitespace, cut to `max`. */
 export function sanitizeText(s: string, max: number): string {
@@ -130,6 +132,7 @@ export function sanitizeText(s: string, max: number): string {
     .replace(ESC_ANY, "")
     .replace(CONTROLS, "")
     .replace(BIDI, "")
+    .replace(INVISIBLE, "")
     .replace(/\s+/g, " ")
     .trim();
   if (clean.length <= max) return clean;

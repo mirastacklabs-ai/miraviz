@@ -238,13 +238,21 @@ describe("miraviz render", () => {
     expect((await cli(["render"])).code).toBe(2);
     expect((await cli(["render", "s.miraviz.json", "--bogus"])).code).toBe(2);
     expect((await cli(["render", "s.miraviz.json", "--out"])).code).toBe(2);
-    const png = await cli(["render", "s.miraviz.json", "--png", "--json"]);
-    expect(png.code).toBe(3);
-    expect(JSON.parse(png.out).diagnostics[0]).toMatchObject({
-      code: "E_INTERNAL",
-      message: "not implemented",
-    });
-    expect(existsSync(join(cwd, "s.png"))).toBe(false);
+  });
+
+  it("--png writes a real PNG and --json lists it", async () => {
+    setup({ panels: 2, columns: 2 });
+    const r = await cli(["render", "s.miraviz.json", "--svg", "--png", "--json"]);
+    expect(r.code).toBe(0);
+    const out = JSON.parse(r.out) as {
+      outputs: Array<{ format: string; file: string; bytes: number }>;
+    };
+    expect(out.outputs.map((o) => o.format)).toEqual(["svg", "png"]);
+    const png = readFileSync(join(cwd, "s.png"));
+    expect([...png.subarray(0, 8)]).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    expect(out.outputs[1]).toMatchObject({ file: "s.png", bytes: png.length });
+    const svgW = Number(/viewBox="0 0 (\d+) (\d+)"/.exec(read("s.svg"))?.[1]);
+    expect(png.readUInt32BE(16)).toBe(svgW * 2);
   });
 
   it("lays out columns: two columns put panel 1 beside panel 0", async () => {

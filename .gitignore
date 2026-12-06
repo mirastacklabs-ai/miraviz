@@ -12,3 +12,4 @@ coverage
 *.tsbuildinfo
 *.log
 tests/integration/.anchor*
+plugin/bin/assets

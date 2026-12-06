@@ -192,7 +192,19 @@ export async function render(
       files.push({
         format: "png",
         abs: t.abs,
-        bytes: await deps.raster.rasterize(svgText(), { scale: 2 }),
+        bytes: await deps.raster.rasterize(svgText(), { scale: 2 }).catch((e: unknown) => {
+          // @miraviz/raster marks its size refusal with a code (it may not import MiravizError, §1.2).
+          if ((e as { code?: unknown } | null)?.code === "E_OUTPUT_TOO_LARGE") {
+            throw new MiravizError(
+              "E_OUTPUT_TOO_LARGE",
+              "png output would be too large to render",
+              {
+                suggestion: "aggregate in the query, narrow the range or drop panels",
+              },
+            );
+          }
+          throw e;
+        }),
       });
     }
   }

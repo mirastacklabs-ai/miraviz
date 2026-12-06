@@ -1111,7 +1111,9 @@ Definitions:
 - `spanOrders` = `log10(maxAbs / minAbsNonZero)` over non-null values, rounded to 1 decimal; 0 if no non-zero value.
 - `gapsPct` = 100 × Σmissing / Σexpected. Per series, expected = `floor((globalEnd − globalStart)/step) + 1` and
   missing = max(0, expected − non-null points) (D-42). Rounded to 1 decimal; 0 when there is no step.
-- `selfPct`: 1 decimal. `highCardinality` threshold: cardinality > 50.
+- `selfPct`: 1 decimal; 0 when `total` ≤ 0. Profile (D-79): `sampleCount` counts every sample (empty stacks too), `total` is
+  the sum of values, `topSelf` merges frames after sanitizing and again after each frame cut, sorted self desc then name;
+  non-finite sums → `E_INTERNAL`. `highCardinality` threshold: cardinality > 50.
 - Build-time string caps (cut with "…"): `source.file` ≤ 200, `source.source` ≤ 48, `metric.name` ≤ 200, label and
   service names ≤ 64.
 - A metric dataset with no points (D-31): `time.start`/`time.end` take the snapshot range when there is one (else the
@@ -1636,6 +1638,12 @@ export declare function rasterize(svg: string, opts?: { scale?: number /* defaul
 ```
 Uses `@resvg/resvg-wasm` with bundled Inter (Regular, Bold) and JetBrains Mono (Regular). System fonts are off, so
 output is deterministic. CJK glyphs render as boxes (D-04).
+Pixel cap (D-81): the intrinsic size × `scale` must be ≤ 16 384 px per side and ≤ 64 Mpx, checked before rendering;
+otherwise `rasterize` rejects with an `Error` whose `code` is `"E_OUTPUT_TOO_LARGE"` and the render stage reports that
+diagnostic. Every other failure is an `Error` with a fixed message (`raster: cannot initialise resvg`,
+`raster: cannot render the SVG`, `raster: scale must be in (0, 8]`) that surfaces as `E_INTERNAL`. Only `data:image/`
+`<image>` elements are rendered; others are removed. No italic or mono-bold faces are bundled (nearest face is used,
+D-82). Assets (wasm, fonts, OFL texts) live in `plugin/bin/assets/` next to the bundle.
 
 ---
 
@@ -2047,7 +2055,7 @@ export declare function fnv1a32(s: string): number;
 - **Untrusted text (`sanitizeText(s, max)`):** used for every untrusted string that reaches a diagnostic, a summary,
   terminal output or a live error body. In order: (1) remove ANSI/ESC sequences (`ESC [ … final byte`, `ESC ] … BEL|ST`,
   and any other `ESC x`); (2) remove C0 controls except tab/newline, DEL, and C1 controls (U+0080–U+009F);
-  (3) remove bidi controls U+202A–U+202E and U+2066–U+2069; (4) collapse runs of whitespace (including tab/newline) to
+  (3) remove bidi controls U+202A–U+202E and U+2066–U+2069, zero-width/directional marks U+200B–U+200F, U+2060, U+061C and Unicode tag characters U+E0000–U+E007F (D-80); (4) collapse runs of whitespace (including tab/newline) to
   one space and trim; (5) cut to `max` UTF-16 units with "…". The page and SVG do not use it; they rely on escaping.
 - Live mode and `fetch` are not deterministic. Rendering a saved snapshot is.
 - Golden tests compare bytes and update only through `pnpm golden:update`.
