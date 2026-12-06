@@ -1,7 +1,7 @@
 // contracts §9: `miraviz validate <spec>`. Never touches the network.
 import {
   canonicalJson,
-  createPipeline,
+  validateAll,
   exitCodeFor,
   sanitizeText,
   type ValidateResult,
@@ -40,7 +40,8 @@ export async function validateCommand(
     }
     if (args.length !== 1) return usage(io, json, "validate needs exactly one spec", "validate");
     const cwd = deps.cwd ?? process.cwd();
-    const result = clean(await createPipeline(createDeps(cwd, deps)).validate(args[0] as string));
+    const full = await validateAll(createDeps(cwd, deps), args[0] as string);
+    const result = clean(full.result);
     if (json) {
       io.out(
         `${canonicalJson({
@@ -58,7 +59,7 @@ export async function validateCommand(
       );
       for (const d of result.diagnostics) io.err(diagLine(d));
     }
-    return exitCodeFor(result.diagnostics.filter((d) => d.severity === "error"));
+    return exitCodeFor(full.all.filter((d) => d.severity === "error"));
   } catch (e) {
     return failFrom(e, io, json);
   }
