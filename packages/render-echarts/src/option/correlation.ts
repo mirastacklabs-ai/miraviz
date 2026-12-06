@@ -11,7 +11,7 @@ import {
   type MetricData,
   type MetricPoint,
 } from "@miraviz/core";
-import { metricInputs, placeholder, type Obj } from "./common.js";
+import { metricInputs, placeholder, timeAxisLabelLayout, type Obj } from "./common.js";
 import { pairOf, textStyle, tooltipBox, valueAxis } from "./shared.js";
 
 /** D-30: a scatter series whose colour label is missing is grouped and named this. */
@@ -120,7 +120,7 @@ function lineData(points: MetricPoint[]): JsonValue[] {
   });
 }
 
-function timePrecision(inputs: MetricData[]): "s" | "min" | "day" {
+function extent(inputs: MetricData[]): { span: number; precision: "s" | "min" | "day" } {
   let lo = Infinity;
   let hi = -Infinity;
   for (const d of inputs) {
@@ -131,9 +131,8 @@ function timePrecision(inputs: MetricData[]): "s" | "min" | "day" {
       }
     }
   }
-  const span = hi - lo;
-  if (!(span >= 5 * 60_000)) return "s";
-  return span < 2 * 86_400_000 ? "min" : "day";
+  const span = hi > lo ? hi - lo : 0;
+  return { span, precision: !(span >= 5 * 60_000) ? "s" : span < 2 * 86_400_000 ? "min" : "day" };
 }
 
 /** `line-dual-axis`: data[0] on the left axis (`encoding.y`), data[1] on the right axis (`encoding.y2`). */
@@ -163,17 +162,26 @@ export function buildDualAxis(input: EChartsPanelInput): EChartsOptionJson {
     };
   });
   const showLegend = series.length > 1;
+  const { span, precision } = extent([left, right]);
+  const layout = timeAxisLabelLayout(precision, input.size.width, theme.font.sizeSmall, span);
   const option: Obj = {
     animation: false,
     useUTC: true,
     backgroundColor: theme.color.background,
     textStyle: { color: theme.color.text, fontFamily: theme.font.sans },
-    grid: { left: 8, right: 16, top: showLegend ? 36 : 16, bottom: 8, containLabel: true },
+    grid: {
+      left: layout.left,
+      right: layout.right,
+      top: showLegend ? 36 : 16,
+      bottom: 8,
+      containLabel: true,
+    },
     xAxis: {
       type: "time",
+      splitNumber: layout.splitNumber,
       axisLine: { lineStyle: { color: theme.color.axis } },
       axisTick: { lineStyle: { color: theme.color.axis } },
-      axisLabel: { ...text, formatter: placeholder("time", timePrecision([left, right])) },
+      axisLabel: { ...text, formatter: placeholder("time", precision), hideOverlap: true },
       splitLine: { show: false },
     },
     yAxis: [

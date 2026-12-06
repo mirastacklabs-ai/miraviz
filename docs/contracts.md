@@ -1442,6 +1442,8 @@ Page skeleton. Elements appear in this order, with no whitespace between tags an
 <script>{widget scripts: table, flame, waterfall — only those used}</script>
 <script>{bootstrap: snapshot or live}</script></body></html>
 ```
+
+**Responsive grid and axis layout (D-88):** at <= 900 px the grid uses `min(var(--mv-columns),2)` columns, at <= 560 px one. Time x-axes set `splitNumber` (>= 0.5, rounded to 6 decimals; 5 when width or span is invalid) and grid `left`/`right` margins from the panel width via `timeAxisLabelLayout`, plus `axisLabel.hideOverlap`.
 - Every text is HTML-escaped (§11). The JSON blocks are canonical JSON in which five characters are replaced by their
   JSON unicode escapes, each written as a backslash followed by `u` and four hex digits: less-than → `u003c`,
   greater-than → `u003e`, ampersand → `u0026`, LINE SEPARATOR (U+2028) → `u2028`, PARAGRAPH SEPARATOR (U+2029) →

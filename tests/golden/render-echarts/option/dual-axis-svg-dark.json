@@ -7,14 +7,15 @@
   "fontFamily": "Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif"
  },
  "grid": {
-  "left": 8,
-  "right": 16,
+  "left": 57,
+  "right": 63,
   "top": 36,
   "bottom": 8,
   "containLabel": true
  },
  "xAxis": {
   "type": "time",
+  "splitNumber": 2.727273,
   "axisLine": {
    "lineStyle": {
     "color": "#6e7681"
@@ -29,7 +30,8 @@
    "color": "#9198a1",
    "fontFamily": "Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif",
    "fontSize": 11,
-   "formatter": "$mv:time:s"
+   "formatter": "$mv:time:s",
+   "hideOverlap": true
   },
   "splitLine": {
    "show": false
