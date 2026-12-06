@@ -37,21 +37,25 @@ describe("golden harness", () => {
 
   it("rewrites (and creates, including subdirectories) only in update mode", () => {
     writeFileSync(join(dir, "a.txt"), "old");
-    expectGolden("a.txt", "new", { dir, update: true });
+    expectGolden("a.txt", "new", { dir, update: true, env: {} });
     expect(readFileSync(join(dir, "a.txt"), "utf8")).toBe("new");
-    expectGolden("sub/dir/b.bin", new Uint8Array([1, 2, 3]), { dir, update: true });
+    expectGolden("sub/dir/b.bin", new Uint8Array([1, 2, 3]), { dir, update: true, env: {} });
     expect([...readFileSync(join(dir, "sub/dir/b.bin"))]).toEqual([1, 2, 3]);
   });
 
   it("rejects names that escape the golden dir", () => {
-    expect(() => expectGolden("../x", "x", { dir, update: true })).toThrow(/escapes/);
-    expect(() => expectGolden("a/../../x", "x", { dir, update: true })).toThrow(/escapes/);
-    expect(() => expectGolden(join(dir, "..", "x"), "x", { dir, update: true })).toThrow(/escapes/);
+    expect(() => expectGolden("../x", "x", { dir, update: true, env: {} })).toThrow(/escapes/);
+    expect(() => expectGolden("a/../../x", "x", { dir, update: true, env: {} })).toThrow(/escapes/);
+    expect(() => expectGolden(join(dir, "..", "x"), "x", { dir, update: true, env: {} })).toThrow(
+      /escapes/,
+    );
   });
 
   it("rejects a sibling directory that shares the golden dir's name as a prefix", () => {
     const evil = `${basename(dir)}-evil`;
-    expect(() => expectGolden(`../${evil}/x`, "x", { dir, update: true })).toThrow(/escapes/);
+    expect(() => expectGolden(`../${evil}/x`, "x", { dir, update: true, env: {} })).toThrow(
+      /escapes/,
+    );
     expect(existsSync(join(dir, "..", evil))).toBe(false);
   });
 
