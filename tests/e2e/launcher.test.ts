@@ -50,10 +50,39 @@ describe("launcher e2e", () => {
     expect(launch(["bogus"]).code).toBe(2);
   });
 
-  it("stub command exits 3", () => {
+  it("serve of a missing file exits 2", () => {
     const r = launch(["serve", "spec.json"]);
-    expect(r.code).toBe(3);
-    expect(r.err).toContain("not implemented yet");
+    expect(r.code).toBe(2);
+    expect(r.err).toContain("E_FILE_NOT_FOUND");
+  });
+
+  it("the bundle ships the examples next to it and copies one that validates", () => {
+    expect(
+      existsSync(resolve(__dirname, "../../plugin/examples/error-rate/spec.miraviz.json")),
+    ).toBe(true);
+    const dir = mkdtempSync(join(tmpdir(), "miraviz-e2e-ex-"));
+    try {
+      const run = (args: string[]) => spawnSync(launcher, args, { encoding: "utf8", cwd: dir });
+      const list = run(["examples", "list", "--json"]);
+      expect(list.status, list.stderr).toBe(0);
+      expect(JSON.parse(list.stdout).examples.map((e: { name: string }) => e.name)).toContain(
+        "error-rate",
+      );
+      expect(run(["examples", "copy", "error-rate"]).status).toBe(0);
+      const v = run(["validate", "error-rate/spec.miraviz.json", "--json"]);
+      expect(v.status, v.stdout).toBe(0);
+      const init = run([
+        "init",
+        "s.miraviz.json",
+        "--from",
+        "error-rate/data/errors.json",
+        "--json",
+      ]);
+      expect(init.status, init.stdout + init.stderr).toBe(0);
+      expect(run(["validate", "s.miraviz.json"]).status).toBe(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("render --png from the built bundle finds its wasm and fonts", () => {

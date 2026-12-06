@@ -10,12 +10,14 @@ export const ExitCode = {
   BACKEND: 4,
 } as const;
 
+import { examplesCommand } from "./examples-cmd.js";
+import { initCommand } from "./init-cmd.js";
 import { fetchCommand } from "./fetch-cmd.js";
 import { profileCommand } from "./profile-cmd.js";
 import { serveCommand } from "./serve-cmd.js";
 import { renderCommand } from "./render-cmd.js";
 import { validateCommand } from "./validate-cmd.js";
-import { sanitizeText } from "@miraviz/core";
+import { canonicalJson, sanitizeText } from "@miraviz/core";
 import { fail, sourcesCommand, type Deps, type Io } from "./sources-cmd.js";
 
 export type { Io, Deps } from "./sources-cmd.js";
@@ -49,6 +51,11 @@ function helpText(): string {
   ].join("\n");
 }
 
+function helpJson(command?: string): string {
+  const usage = command === undefined ? Object.values(COMMANDS) : [COMMANDS[command]];
+  return `${canonicalJson({ ok: true, usage: usage.map((u) => `miraviz ${u}`) })}\n`;
+}
+
 export async function run(argv: string[], io: Io, deps: Deps = {}): Promise<number> {
   const json = argv.includes("--json");
   const args = argv.filter((a) => a !== "--json");
@@ -58,8 +65,14 @@ export async function run(argv: string[], io: Io, deps: Deps = {}): Promise<numb
     io.out(json ? `${JSON.stringify({ version: VERSION })}\n` : `${VERSION}\n`);
     return ExitCode.OK;
   }
+  const wantsHelp = args.some((a) => a === "--help" || a === "-h");
   if (first === undefined || first === "--help" || first === "-h" || first === "help") {
-    io.out(helpText());
+    io.out(json ? helpJson() : helpText());
+    return ExitCode.OK;
+  }
+  // With --json, stdout is exactly one JSON document (contracts §9): help is `{ ok: true, usage }`.
+  if (json && wantsHelp && Object.hasOwn(COMMANDS, first)) {
+    io.out(helpJson(first));
     return ExitCode.OK;
   }
   if (!Object.hasOwn(COMMANDS, first)) {
@@ -79,12 +92,9 @@ export async function run(argv: string[], io: Io, deps: Deps = {}): Promise<numb
   if (first === "serve") return serveCommand(args.slice(1), json, io, deps);
   if (first === "render") return renderCommand(args.slice(1), json, io, deps);
   if (first === "validate") return validateCommand(args.slice(1), json, io, deps);
+  if (first === "init") return initCommand(args.slice(1), json, io, deps);
+  if (first === "examples") return examplesCommand(args.slice(1), json, io, deps);
   return fail(io, json, [
-    {
-      code: "E_INTERNAL",
-      severity: "error",
-      pointer: "",
-      message: `miraviz ${sanitizeText(first, 100)}: not implemented yet`,
-    },
+    { code: "E_INTERNAL", severity: "error", pointer: "", message: "unreachable command" },
   ]);
 }

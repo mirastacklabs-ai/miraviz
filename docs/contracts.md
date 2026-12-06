@@ -1657,7 +1657,10 @@ Pipeline behaviour:
   Otherwise, if it names a configured source → a `SourceEntry` whose query has the shape's required keys set to
   `""` / `0`, which Claude must fill (the starter is intentionally invalid). Otherwise `E_FILE_NOT_FOUND`. Without
   `from`: a skeleton with one file entry `"data.json"` and one `trend`/`line` panel. Title, ask and rationale get
-  fixed placeholder sentences; `time` = `now-1h`..`now` when the source needs it.
+  fixed placeholder sentences; `time` = `now-1h`..`now` when the source needs it. Offline (D-95): a source only supplies
+  its connector type; per type: prometheus `trend`/`line`; loki, victorialogs, elasticsearch `log-volume`/`bar` +
+  `group_by_level`; jaeger, tempo, zipkin `trace-list`/`scatter`; pyroscope, pprof-http `flame`/`flamegraph`. `from` is
+  tried as a data file first, then as a source name. Parent directories of the spec are created.
 
 ### 5.11 Live server entry (`@miraviz/server`)
 
@@ -1983,7 +1986,10 @@ General:
 Notes:
 - Examples (X1) ship read-only in `plugin/examples/<name>/` (`spec.miraviz.json` + data + `README`), located relative
   to the CLI bundle. These bundled assets are exempt from the cwd read rule. The release build copies the repo-root
-  `examples/` into `plugin/examples/`; X1 owns that build step.
+  `examples/` into `plugin/examples/`; X1 owns that build step (tsup `onSuccess`, D-96). `examples list` derives `kind`
+  from the first panel's intent; `show.description` is the spec's `ask`; output is cut at 16 KiB (D-96).
+- `serve <file.html>` (D-97): the path must resolve under cwd (`E_PATH`), be a regular file (`E_FILE_NOT_FOUND`) ending
+  in `.html` (else `E_USAGE`). `--help` with `--json` prints `{ ok: true, usage: string[] }` and exits 0.
 - Human output of `profile` is the same summary as `key: value` lines (≤ 4096 bytes).
 
 ---
