@@ -1,0 +1,9 @@
+{
+  "version": "1",
+  "title": "source entry without a time range",
+  "ask": "fixture",
+  "data": { "m": { "source": "prom", "query": { "expr": "up" } } },
+  "panels": [
+    { "id": "p", "title": "p", "intent": "trend", "data": "m", "chart": "line", "rationale": "r" }
+  ]
+}

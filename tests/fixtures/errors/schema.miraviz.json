@@ -1,0 +1,7 @@
+{
+  "version": "1",
+  "title": "missing rationale",
+  "ask": "fixture",
+  "data": { "g": { "file": "data/gauge.json" } },
+  "panels": [{ "id": "p", "title": "p", "intent": "trend", "data": "g", "chart": "line" }]
+}

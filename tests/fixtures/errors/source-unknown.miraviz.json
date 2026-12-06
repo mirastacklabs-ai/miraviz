@@ -1,0 +1,10 @@
+{
+  "version": "1",
+  "title": "a source that is not configured",
+  "ask": "fixture",
+  "time": { "from": "now-1h", "to": "now" },
+  "data": { "m": { "source": "promm", "query": { "expr": "up" } } },
+  "panels": [
+    { "id": "p", "title": "p", "intent": "trend", "data": "m", "chart": "line", "rationale": "r" }
+  ]
+}

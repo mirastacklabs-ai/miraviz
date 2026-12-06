@@ -1,0 +1,10 @@
+{
+  "version": "1",
+  "title": "two panels, one id",
+  "ask": "fixture",
+  "data": { "g": { "file": "data/gauge.json" } },
+  "panels": [
+    { "id": "p", "title": "a", "intent": "trend", "data": "g", "chart": "line", "rationale": "r" },
+    { "id": "p", "title": "b", "intent": "trend", "data": "g", "chart": "area", "rationale": "r" }
+  ]
+}

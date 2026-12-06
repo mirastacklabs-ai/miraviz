@@ -1,0 +1,16 @@
+{
+  "version": "1",
+  "title": "a ranking chart for a trend",
+  "ask": "fixture",
+  "data": { "g": { "file": "data/gauge.json" } },
+  "panels": [
+    {
+      "id": "p",
+      "title": "p",
+      "intent": "trend",
+      "data": "g",
+      "chart": "bar-horizontal",
+      "rationale": "r"
+    }
+  ]
+}

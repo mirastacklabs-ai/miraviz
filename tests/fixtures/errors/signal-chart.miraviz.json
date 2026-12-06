@@ -1,0 +1,16 @@
+{
+  "version": "1",
+  "title": "a flame graph of metric data",
+  "ask": "fixture",
+  "data": { "g": { "file": "data/gauge.json" } },
+  "panels": [
+    {
+      "id": "p",
+      "title": "p",
+      "intent": "flame",
+      "data": "g",
+      "chart": "flamegraph",
+      "rationale": "r"
+    }
+  ]
+}
