@@ -1,0 +1,182 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://miraviz.dev/schema/sources-v1.json",
+  "title": "SourcesConfig",
+  "description": "miraviz.sources.json v1 (docs/contracts.md section 4). Holds env-var names only, never secrets.",
+  "type": "object",
+  "required": ["sources"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string", "maxLength": 256 },
+    "sources": {
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 64,
+      "propertyNames": { "$ref": "#/$defs/SourceName" },
+      "additionalProperties": { "$ref": "#/$defs/SourceDef" }
+    }
+  },
+  "$defs": {
+    "SourceName": {
+      "title": "SourceName",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+      "minLength": 1,
+      "maxLength": 48
+    },
+    "PlainText": {
+      "title": "PlainText",
+      "type": "string",
+      "pattern": "^[^\\u0000-\\u001F\\u007F]*$"
+    },
+    "EnvName": {
+      "title": "EnvName",
+      "type": "string",
+      "pattern": "^[A-Z_][A-Z0-9_]{0,127}$"
+    },
+    "SourceDef": {
+      "title": "SourceDef",
+      "type": "object",
+      "required": ["type", "url"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "enum": [
+            "prometheus",
+            "loki",
+            "victorialogs",
+            "elasticsearch",
+            "jaeger",
+            "tempo",
+            "zipkin",
+            "pyroscope",
+            "pprof-http"
+          ]
+        },
+        "url": {
+          "type": "string",
+          "maxLength": 2048,
+          "pattern": "^https?://[^/@?#\\s]+(/[^?#\\s]*)?$"
+        },
+        "flavor": {
+          "enum": [
+            "prometheus",
+            "victoriametrics",
+            "thanos",
+            "mimir",
+            "cortex",
+            "elasticsearch",
+            "opensearch"
+          ]
+        },
+        "auth": { "$ref": "#/$defs/Auth" },
+        "headers": { "$ref": "#/$defs/Headers" },
+        "limits": { "$ref": "#/$defs/Limits" }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "type": { "const": "prometheus" } }, "required": ["type"] },
+          "then": {
+            "properties": {
+              "flavor": {
+                "enum": ["prometheus", "victoriametrics", "thanos", "mimir", "cortex"]
+              }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "type": { "const": "elasticsearch" } }, "required": ["type"] },
+          "then": { "properties": { "flavor": { "enum": ["elasticsearch", "opensearch"] } } },
+          "else": {
+            "properties": {
+              "auth": {
+                "type": "object",
+                "properties": { "type": { "enum": ["none", "basic", "bearer"] } }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": { "type": { "enum": ["prometheus", "elasticsearch"] } },
+            "required": ["type"]
+          },
+          "else": { "properties": { "flavor": false } }
+        }
+      ]
+    },
+    "Auth": {
+      "title": "Auth",
+      "type": "object",
+      "required": ["type"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "enum": ["none", "basic", "bearer", "apikey"] },
+        "userEnv": { "$ref": "#/$defs/EnvName" },
+        "passwordEnv": { "$ref": "#/$defs/EnvName" },
+        "tokenEnv": { "$ref": "#/$defs/EnvName" },
+        "keyEnv": { "$ref": "#/$defs/EnvName" }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "type": { "const": "none" } }, "required": ["type"] },
+          "then": {
+            "properties": {
+              "userEnv": false,
+              "passwordEnv": false,
+              "tokenEnv": false,
+              "keyEnv": false
+            }
+          }
+        },
+        {
+          "if": { "properties": { "type": { "const": "basic" } }, "required": ["type"] },
+          "then": {
+            "required": ["userEnv", "passwordEnv"],
+            "properties": { "tokenEnv": false, "keyEnv": false }
+          }
+        },
+        {
+          "if": { "properties": { "type": { "const": "bearer" } }, "required": ["type"] },
+          "then": {
+            "required": ["tokenEnv"],
+            "properties": { "userEnv": false, "passwordEnv": false, "keyEnv": false }
+          }
+        },
+        {
+          "if": { "properties": { "type": { "const": "apikey" } }, "required": ["type"] },
+          "then": {
+            "required": ["keyEnv"],
+            "properties": { "userEnv": false, "passwordEnv": false, "tokenEnv": false }
+          }
+        }
+      ]
+    },
+    "Headers": {
+      "title": "Headers",
+      "type": "object",
+      "maxProperties": 20,
+      "propertyNames": { "type": "string", "pattern": "^[A-Za-z0-9-]{1,64}$" },
+      "additionalProperties": {
+        "type": "string",
+        "maxLength": 256,
+        "pattern": "^[^\\u0000-\\u001F\\u007F]*$"
+      }
+    },
+    "Limits": {
+      "title": "Limits",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "maxSeries": { "type": "integer", "minimum": 1 },
+        "maxPointsPerSeries": { "type": "integer", "minimum": 1 },
+        "maxLogLines": { "type": "integer", "minimum": 1 },
+        "maxSpansPerTrace": { "type": "integer", "minimum": 1 },
+        "maxTracesPerSearch": { "type": "integer", "minimum": 1 },
+        "timeoutMs": { "type": "integer", "minimum": 1 },
+        "maxResponseBytes": { "type": "integer", "minimum": 1 },
+        "maxConcurrency": { "type": "integer", "minimum": 1 }
+      }
+    }
+  }
+}
