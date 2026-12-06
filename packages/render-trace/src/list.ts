@@ -43,7 +43,7 @@ export function traceListTable(rows: TraceListRow[]): TableData {
     rows: rows.map((r) => [
       r.startMs,
       r.traceId,
-      r.rootService,
+      r.rootService === "" ? "(unknown)" : r.rootService,
       r.rootName,
       r.durationMs,
       r.spanCount,
@@ -61,12 +61,18 @@ export function traceListScatterOption(
   target: "html" | "svg",
 ): EChartsOptionJson {
   const services = [...new Set(rows.map((r) => r.rootService))].sort(cmp);
-  const name = (s: string): string => (s === "" ? "(none)" : s);
+  const name = (s: string): string => (s === "" ? "(unknown)" : s);
   const text = {
     color: theme.color.textMuted,
     fontFamily: theme.font.sans,
     fontSize: theme.font.sizeSmall,
   };
+  const byService = new Map<string, TraceListRow[]>();
+  for (const r of rows) {
+    const l = byService.get(r.rootService);
+    if (l === undefined) byService.set(r.rootService, [r]);
+    else l.push(r);
+  }
   const series = services.map((svc, i): JsonValue => {
     const color = theme.palette[i % theme.palette.length] as string;
     return {
@@ -75,7 +81,7 @@ export function traceListScatterOption(
       type: "scatter",
       symbolSize: 8,
       itemStyle: { color, opacity: 0.85 },
-      data: rows.filter((r) => r.rootService === svc).map((r) => [r.startMs, r.durationMs]),
+      data: (byService.get(svc) ?? []).map((r) => [r.startMs, r.durationMs]),
     };
   });
   const option: { [k: string]: JsonValue } = {
@@ -109,7 +115,7 @@ export function traceListScatterOption(
   }
   if (target === "html") {
     option["tooltip"] = {
-      trigger: "axis",
+      trigger: "item",
       backgroundColor: theme.color.tooltipBg,
       borderColor: theme.color.border,
       textStyle: {

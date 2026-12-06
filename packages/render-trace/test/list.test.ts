@@ -108,9 +108,9 @@ describe("trace list scatter option (§3.6, §5.5)", () => {
     expect(o.dataZoom).toBeUndefined();
     expect(o.toolbox).toBeUndefined();
   });
-  it("html target adds axis tooltip, inside dataZoom and a zoom toolbox", () => {
+  it("html target adds item tooltip, inside dataZoom and a zoom toolbox", () => {
     const o = traceListScatterOption(rows, theme, "html") as unknown as Opt;
-    expect(o.tooltip?.trigger).toBe("axis");
+    expect(o.tooltip?.trigger).toBe("item");
     expect(o.dataZoom).toEqual([{ type: "inside", xAxisIndex: 0, filterMode: "none" }]);
     expect(o.toolbox?.feature.dataZoom).toBeDefined();
   });

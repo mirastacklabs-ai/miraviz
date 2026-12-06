@@ -3,7 +3,7 @@ import type { Span, TraceData } from "@miraviz/core";
 
 export interface TraceInfo {
   traceId: string;
-  spans: Span[]; // unique spanIds, first occurrence wins, input order
+  spans: Span[]; // unique spanIds (D-66: duplicates resolved by a total order), sorted by that order
   startNs: bigint;
   endNs: bigint;
 }
@@ -11,6 +11,25 @@ export interface TraceInfo {
 /** Span end clamped to its start (clock skew, D-25: a negative duration is a zero duration). */
 export function endOf(s: Span): bigint {
   return s.endNs < s.startNs ? s.startNs : s.endNs;
+}
+
+/** Text cap for span names, attribute keys and span/trace ids (D-67), in UTF-16 units. */
+export const MAX_TEXT = 256;
+
+/** Cuts to at most `max` UTF-16 units without splitting a surrogate pair. */
+export function cut(s: string, max: number): string {
+  if (s.length <= max) return s;
+  let end = max;
+  const c = s.charCodeAt(end - 1);
+  if (c >= 0xd800 && c <= 0xdbff) end -= 1;
+  return s.slice(0, end);
+}
+
+/** Epoch ms → ISO string; non-finite or out-of-range values fall back to the epoch. */
+export function isoMs(ms: number): string {
+  return Number.isFinite(ms) && Math.abs(ms) <= 8.64e15
+    ? new Date(ms).toISOString()
+    : new Date(0).toISOString();
 }
 
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -21,14 +40,41 @@ export function bySpanStart(a: Span, b: Span): number {
   return cmpBig(a.startNs, b.startNs) || cmp(a.spanId, b.spanId);
 }
 
-/** Groups spans by trace id (output sorted by traceId). */
+const attrsKey = (a: Span["attrs"]): string =>
+  JSON.stringify(
+    Object.keys(a)
+      .sort(cmp)
+      .map((k) => [k, a[k]]),
+  );
+
+/** Total order over spans: independent of input order, so duplicate spanIds resolve deterministically. */
+function totalOrder(a: Span, b: Span): number {
+  return (
+    cmp(a.traceId, b.traceId) ||
+    cmp(a.spanId, b.spanId) ||
+    cmpBig(a.startNs, b.startNs) ||
+    cmpBig(a.endNs, b.endNs) ||
+    cmp(a.name, b.name) ||
+    cmp(a.service, b.service) ||
+    cmp(attrsKey(a.attrs), attrsKey(b.attrs))
+  );
+}
+
+/** Groups spans by trace id (output sorted by traceId). Ids are capped at 256 units (D-67). */
 export function groupTraces(d: TraceData): TraceInfo[] {
+  const capped = d.spans.map((s): Span => {
+    const traceId = cut(s.traceId, MAX_TEXT);
+    const spanId = cut(s.spanId, MAX_TEXT);
+    const parentId = s.parentId === undefined ? undefined : cut(s.parentId, MAX_TEXT);
+    if (traceId === s.traceId && spanId === s.spanId && parentId === s.parentId) return s;
+    return { ...s, traceId, spanId, ...(parentId !== undefined ? { parentId } : {}) };
+  });
+  capped.sort(totalOrder);
   const by = new Map<string, TraceInfo>();
-  const seen = new Set<string>();
-  for (const s of d.spans) {
-    const key = `${s.traceId}\u0000${s.spanId}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
+  let prev: Span | undefined;
+  for (const s of capped) {
+    if (prev !== undefined && prev.traceId === s.traceId && prev.spanId === s.spanId) continue;
+    prev = s;
     const end = endOf(s);
     const t = by.get(s.traceId);
     if (t === undefined)

@@ -1,6 +1,7 @@
 // contracts §5.7: static SVG waterfall. Deterministic SvgNode output; critical path is a visual stroke only.
 import { formatValue, type SvgElement, type SvgNode, type WaterfallData } from "@miraviz/core";
 import type { ThemeTokens } from "@miraviz/themes";
+import { cut } from "./model.js";
 
 /** At most this many span rows are drawn, then one "+N more spans" row (§5.7). */
 export const SVG_MAX_ROWS = 500;
@@ -11,7 +12,7 @@ const DURATION_COL = 64;
 function fit(text: string, maxPx: number, fontSize: number): string {
   const max = Math.floor(maxPx / (CHAR_WIDTH * fontSize));
   if (text.length <= max) return text;
-  return max < 1 ? "" : `${text.slice(0, max - 1)}…`;
+  return max < 1 ? "" : `${cut(text, max - 1)}…`;
 }
 
 const el = (
@@ -25,7 +26,8 @@ const txt = (s: string, attrs: Record<string, string | number>): SvgElement =>
 /** Pixel height of the waterfall body for `w`: axis row, span rows (≤ 500 + "more" row), legend row. */
 export function waterfallSvgHeight(w: WaterfallData, theme: ThemeTokens): number {
   const rows = Math.min(w.spans.length, SVG_MAX_ROWS) + (w.spans.length > SVG_MAX_ROWS ? 1 : 0);
-  return theme.size.waterfallRowHeight * (rows + 2) + 8;
+  const header = w.traceCount > 1 ? 1 : 0;
+  return theme.size.waterfallRowHeight * (rows + 2 + header) + 8;
 }
 
 export function renderWaterfallSvg(w: WaterfallData, theme: ThemeTokens, width: number): SvgNode {
@@ -40,6 +42,19 @@ export function renderWaterfallSvg(w: WaterfallData, theme: ThemeTokens, width: 
   const dur = w.durationUs;
   const svcColor = (i: number): string => palette[i % palette.length] as string;
   const children: SvgNode[] = [];
+  // Several traces in the data: a header row "trace 1 of N" above the axis (§3.6); the body shifts down a row.
+  const withHeader = (body: SvgNode[]): SvgNode =>
+    w.traceCount > 1
+      ? el("g", {}, [
+          txt(`trace 1 of ${w.traceCount}`, {
+            x: 0,
+            y: textY(0),
+            "font-size": fs,
+            fill: color.textMuted,
+          }),
+          el("g", { transform: `translate(0,${rowH})` }, body),
+        ])
+      : el("g", {}, body);
   const bodyRows = Math.min(w.spans.length, SVG_MAX_ROWS) + (w.spans.length > SVG_MAX_ROWS ? 1 : 0);
 
   // Axis row: 5 ticks across the trace duration.
@@ -59,7 +74,7 @@ export function renderWaterfallSvg(w: WaterfallData, theme: ThemeTokens, width: 
 
   if (w.spans.length === 0) {
     children.push(txt("no spans", { x: 0, y: textY(1), "font-size": fs, fill: color.textMuted }));
-    return el("g", {}, children);
+    return withHeader(children);
   }
 
   const shown = w.spans.slice(0, SVG_MAX_ROWS);
@@ -137,5 +152,5 @@ export function renderWaterfallSvg(w: WaterfallData, theme: ThemeTokens, width: 
     );
     lx += need;
   }
-  return el("g", {}, children);
+  return withHeader(children);
 }

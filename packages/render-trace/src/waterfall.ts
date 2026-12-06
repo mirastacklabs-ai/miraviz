@@ -1,6 +1,6 @@
 // contracts §5.7 / §6: WaterfallData for one trace (the longest in the data, ties: smallest traceId).
 import type { AttrValue, Span, TraceData, WaterfallData, WaterfallSpan } from "@miraviz/core";
-import { buildTree, endOf, groupTraces, type TraceInfo } from "./model.js";
+import { MAX_TEXT, buildTree, cut, endOf, groupTraces, isoMs, type TraceInfo } from "./model.js";
 
 const MAX_ATTRS = 32;
 const MAX_ATTR_VALUE = 256;
@@ -11,14 +11,6 @@ function us3(ns: bigint): number {
   return Number((Number(ns) / 1000).toFixed(3));
 }
 
-function cut(s: string, max: number): string {
-  if (s.length <= max) return s;
-  let end = max;
-  const c = s.charCodeAt(end - 1);
-  if (c >= 0xd800 && c <= 0xdbff) end -= 1; // do not split a surrogate pair
-  return s.slice(0, end);
-}
-
 function attrString(v: AttrValue): string {
   return cut(String(v), MAX_ATTR_VALUE);
 }
@@ -26,7 +18,7 @@ function attrString(v: AttrValue): string {
 function empty(traceCount: number): WaterfallData {
   return {
     traceId: "",
-    start: new Date(0).toISOString(),
+    start: isoMs(0),
     durationUs: 0,
     traceCount,
     services: [],
@@ -34,13 +26,14 @@ function empty(traceCount: number): WaterfallData {
   };
 }
 
-function criticalPath(t: TraceInfo, root: Span, children: Map<string, Span[]>): Set<string> {
+function criticalPath(root: Span, children: Map<string, Span[]>): Set<string> {
   const out = new Set<string>();
   let cur: Span | undefined = root;
   while (cur !== undefined && !out.has(cur.spanId)) {
     out.add(cur.spanId);
     let best: Span | undefined;
     for (const c of children.get(cur.spanId) ?? []) {
+      if (out.has(c.spanId)) continue;
       if (
         best === undefined ||
         endOf(c) > endOf(best) ||
@@ -51,7 +44,6 @@ function criticalPath(t: TraceInfo, root: Span, children: Map<string, Span[]>): 
     }
     cur = best;
   }
-  void t;
   return out;
 }
 
@@ -63,7 +55,7 @@ export function buildWaterfall(d: TraceData): WaterfallData {
     if (t.endNs - t.startNs > pick.endNs - pick.startNs) pick = t;
   }
   const { roots, children } = buildTree(pick);
-  const critical = criticalPath(pick, roots[0] as Span, children);
+  const critical = criticalPath(roots[0] as Span, children);
   const services = [...new Set(pick.spans.map((s) => s.service))].sort(cmp);
   const serviceIdx = new Map(services.map((s, i) => [s, i]));
 
@@ -81,12 +73,12 @@ export function buildWaterfall(d: TraceData): WaterfallData {
     const attrs: Array<[string, string]> = Object.keys(s.attrs)
       .sort(cmp)
       .slice(0, MAX_ATTRS)
-      .map((k) => [k, attrString(s.attrs[k] as AttrValue)]);
+      .map((k) => [cut(k, MAX_TEXT), attrString(s.attrs[k] as AttrValue)]);
     spans.push({
       id: s.spanId,
       parent,
       depth,
-      name: s.name,
+      name: cut(s.name, MAX_TEXT),
       service: serviceIdx.get(s.service) as number,
       startUs: us3(s.startNs - pick.startNs),
       durationUs: us3(endOf(s) - s.startNs),
@@ -100,7 +92,7 @@ export function buildWaterfall(d: TraceData): WaterfallData {
   }
   return {
     traceId: pick.traceId,
-    start: new Date(Number(pick.startNs / 1_000_000n)).toISOString(),
+    start: isoMs(Number(pick.startNs / 1_000_000n)),
     durationUs: us3(pick.endNs - pick.startNs),
     traceCount: traces.length,
     services,
