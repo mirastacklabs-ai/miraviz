@@ -95,6 +95,9 @@ importers:
       '@miraviz/render-echarts':
         specifier: workspace:*
         version: link:../render-echarts
+      '@miraviz/render-trace':
+        specifier: workspace:*
+        version: link:../render-trace
       '@miraviz/themes':
         specifier: workspace:*
         version: link:../themes
@@ -129,7 +132,14 @@ importers:
 
   packages/render-flame: {}
 
-  packages/render-trace: {}
+  packages/render-trace:
+    dependencies:
+      '@miraviz/core':
+        specifier: workspace:*
+        version: link:../core
+      '@miraviz/themes':
+        specifier: workspace:*
+        version: link:../themes
 
   packages/server: {}
 
