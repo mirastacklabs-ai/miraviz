@@ -1,0 +1,195 @@
+# miraviz integration backends (task P11). Run ONE profile at a time via scripts/it.sh (D-10).
+# Colima has 4 CPU / 6 GB: every service has mem_limit + a JVM heap cap; each profile stays under ~3 GB.
+# All ports are bound to 127.0.0.1 only. No secrets, no real endpoints.
+name: miraviz-it
+
+x-hc: &hc
+  interval: 5s
+  timeout: 5s
+  retries: 40
+  start_period: 10s
+
+services:
+  # ------------------------------------------------------------ profile: metrics
+  prometheus:
+    profiles: [metrics]
+    image: prom/prometheus:v3.16.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --web.enable-remote-write-receiver
+      - --storage.tsdb.retention.time=2d
+    volumes:
+      - ./config/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports: ["127.0.0.1:19090:9090"]
+    mem_limit: 512m
+    healthcheck:
+      <<: *hc
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9090/-/ready"]
+
+  victoriametrics:
+    profiles: [metrics]
+    image: victoriametrics/victoria-metrics:v1.157.0
+    command: ["-retentionPeriod=2d", "-memory.allowedPercent=60", "-search.latencyOffset=0s"]
+    ports: ["127.0.0.1:18428:8428"]
+    mem_limit: 512m
+    healthcheck:
+      <<: *hc
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8428/health"]
+
+  # ------------------------------------------------------------ profile: logs
+  loki:
+    profiles: [logs]
+    image: grafana/loki:3.7.11
+    command: ["-config.file=/etc/loki/local-config.yaml", "-log.level=warn"]
+    ports: ["127.0.0.1:13100:3100"]
+    mem_limit: 512m
+    environment:
+      GOMEMLIMIT: 400MiB
+    healthcheck:
+      <<: *hc
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3100/ready | grep -q ready"]
+
+  victorialogs:
+    profiles: [logs]
+    image: victoriametrics/victoria-logs:v1.55.0
+    command: ["-retentionPeriod=2d", "-memory.allowedPercent=60"]
+    ports: ["127.0.0.1:19428:9428"]
+    mem_limit: 256m
+    healthcheck:
+      <<: *hc
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9428/health"]
+
+  elasticsearch:
+    profiles: [logs]
+    image: docker.elastic.co/elasticsearch/elasticsearch:9.3.0
+    environment: &es-env
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      xpack.ml.enabled: "false"
+      cluster.routing.allocation.disk.threshold_enabled: "false"
+      ES_JAVA_OPTS: -Xms512m -Xmx512m
+    ports: ["127.0.0.1:19200:9200"]
+    mem_limit: 1g
+    healthcheck:
+      <<: *hc
+      test: ["CMD-SHELL", "curl -sf 'http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow&timeout=3s'"]
+
+  opensearch:
+    profiles: [logs]
+    image: opensearchproject/opensearch:3.10.1
+    environment: &os-env
+      discovery.type: single-node
+      DISABLE_SECURITY_PLUGIN: "true"
+      DISABLE_INSTALL_DEMO_CONFIG: "true"
+      cluster.routing.allocation.disk.threshold_enabled: "false"
+      OPENSEARCH_JAVA_OPTS: -Xms512m -Xmx512m
+    ulimits:
+      nofile: { soft: 65536, hard: 65536 }
+    ports: ["127.0.0.1:19201:9200"]
+    mem_limit: 1g
+    healthcheck:
+      <<: *hc
+      test: ["CMD-SHELL", "curl -sf 'http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow&timeout=3s'"]
+
+  # ------------------------------------------------------------ profile: logs-compat (older targets)
+  elasticsearch8:
+    profiles: [logs-compat]
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.19.5
+    environment: *es-env
+    ports: ["127.0.0.1:19202:9200"]
+    mem_limit: 1g
+    healthcheck:
+      <<: *hc
+      test: ["CMD-SHELL", "curl -sf 'http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow&timeout=3s'"]
+
+  opensearch2:
+    profiles: [logs-compat]
+    image: opensearchproject/opensearch:2.19.8
+    environment: *os-env
+    ulimits:
+      nofile: { soft: 65536, hard: 65536 }
+    ports: ["127.0.0.1:19203:9200"]
+    mem_limit: 1g
+    healthcheck:
+      <<: *hc
+      test: ["CMD-SHELL", "curl -sf 'http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow&timeout=3s'"]
+
+  # ------------------------------------------------------------ profile: traces
+  jaeger:
+    profiles: [traces]
+    image: jaegertracing/jaeger:2.23.0
+    ports:
+      - "127.0.0.1:36686:16686"
+      - "127.0.0.1:34318:4318"
+    mem_limit: 384m
+    environment:
+      GOMEMLIMIT: 300MiB
+    healthcheck:
+      <<: *hc
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:16686/api/services"]
+
+  victoriatraces:
+    profiles: [traces]
+    image: victoriametrics/victoria-traces:v0.13.0
+    command: ["-retentionPeriod=2d", "-memory.allowedPercent=60"]
+    ports: ["127.0.0.1:30428:10428"]
+    mem_limit: 256m
+    healthcheck:
+      <<: *hc
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:10428/health"]
+
+  tempo:
+    profiles: [traces]
+    image: grafana/tempo:2.10.10
+    command: ["-config.file=/etc/tempo.yaml"]
+    volumes:
+      - ./config/tempo.yaml:/etc/tempo.yaml:ro
+      - tempo-data:/var/tempo
+    ports:
+      - "127.0.0.1:33200:3200"
+      - "127.0.0.1:34319:4318"
+    mem_limit: 512m
+    environment:
+      GOMEMLIMIT: 400MiB
+    healthcheck:
+      <<: *hc
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3200/ready"]
+
+  zipkin:
+    profiles: [traces]
+    image: openzipkin/zipkin:3.6.1
+    environment:
+      JAVA_OPTS: -Xms128m -Xmx256m
+    ports: ["127.0.0.1:39411:9411"]
+    mem_limit: 512m
+    healthcheck:
+      <<: *hc
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9411/health"]
+
+  # ------------------------------------------------------------ profile: profiles
+  pyroscope:
+    profiles: [profiles]
+    image: grafana/pyroscope:2.5.1
+    ports: ["127.0.0.1:14040:4040"]
+    mem_limit: 512m
+    environment:
+      GOMEMLIMIT: 400MiB
+    healthcheck:
+      <<: *hc
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4040/ready"]
+
+  pprof-app:
+    profiles: [profiles]
+    build: ./pprof-app
+    image: miraviz-it/pprof-app:1
+    ports: ["127.0.0.1:16060:6060"]
+    mem_limit: 128m
+    environment:
+      GOMEMLIMIT: 96MiB
+      GOMAXPROCS: "1"
+    healthcheck:
+      <<: *hc
+      test: ["CMD", "/pprof-app", "-healthcheck"]
+
+volumes:
+  tempo-data:
