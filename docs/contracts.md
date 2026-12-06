@@ -785,7 +785,7 @@ export declare function inferMetricType(series: MetricSeries[], hints: { overrid
 | 4 | `loki-streams` | JSON object, `data.resultType` = `"streams"` |
 | 5 | `otlp-metrics` | top-level key `resourceMetrics` |
 | 6 | `otlp-logs` | top-level key `resourceLogs` |
-| 7 | `otlp-traces` | top-level key `resourceSpans`, or `batches` (Tempo trace-by-id) |
+| 7 | `otlp-traces` | top-level key `resourceSpans`, or `batches` (Tempo trace-by-id), or either key inside a top-level `result` (Jaeger /api/v3) or `trace` (Tempo v2) object (D-21) |
 | 8 | `es-search` | `hits.hits` |
 | 9 | `jaeger` | `data` is an array whose first element has `spans` |
 | 10 | `speedscope` | `$schema` contains `speedscope` |
@@ -820,7 +820,14 @@ Key sniffing on the ≤ 64 KiB head may use a tolerant prefix scan. A wrong gues
   `localEndpoint.serviceName`. Status: OTLP code 2, Jaeger tag `error=true` or a Zipkin `error` tag → `error`; OTLP
   code 1 → `ok`; else `unset`. µs × 1000 → ns. Zipkin accepts `Span[]` and `Span[][]`. Remaining tags → `attrs`.
   **Ids:** a trace id of 32 or span id of 16 hex chars is lowercased as-is. Any other id (OTLP JSON from Tempo uses
-  base64) is base64-decoded and written as lowercase hex. An id that is neither → `E_PARSE`.
+  base64) must be canonical base64 of exactly 16 (trace) or 8 (span) bytes and is written as lowercase hex. An id
+  that is neither → `E_PARSE`. For `jaeger` and `zipkin-v2` a hex id of up to 32 (trace) / 16 (span) chars is kept
+  lowercased and unpadded (D-22).
+  **otlp-traces wrappers (D-21):** besides `{resourceSpans}` / `{batches}`, the adapter reads
+  `{"result":{resourceSpans|batches}}` (Jaeger /api/v3, as one document or one document per line) and
+  `{"trace":{resourceSpans|batches}}` (Tempo v2). A plain-`{resourceSpans}` NDJSON file is not supported. A document
+  with no such array, a resource block without `scopeSpans`, a timestamp of more than 20 digits or a non-integer µs
+  number → `E_PARSE`. An OTLP end before its start is clamped to the start.
 - **pprof:** `parse` accepts both gzip-compressed and raw protobuf input: it gunzips when the input starts with `1f 8b`,
   else decodes directly. Pyroscope returns raw protobuf, and its format is passed explicitly, never detected. Sample
   type = `default_sample_type` if set, else the last sample type. Units: `nanoseconds` → `cpu-ns`;
@@ -2205,3 +2212,6 @@ it was chosen; it is named below.
   (§5.6, §8). `window.start < end` is the validator's `E_TIME` rule (§5.6).
 - **N12:** §3.6 series naming amended (D-17): a label missing on some series counts as a distinct value, so a single
   varying or color label that is absent on any series makes every series fall back to `labelKey`.
+- **TR1 review (D-21, D-22):** the otlp-traces adapter and §5.1.1 row 7 also accept the Jaeger /api/v3 `{"result":{…}}`
+  wrapper (one document or NDJSON) and the Tempo v2 `{"trace":{…}}` wrapper. Jaeger and Zipkin hex ids up to 32/16
+  chars are kept lowercased and unpadded; base64 ids must be canonical and exactly 16 / 8 bytes (§5.1.1, §5.1.2).
