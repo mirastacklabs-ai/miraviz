@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { expectGolden } from "../../../tests/support/golden.js";
 import { createRasterizer, rasterize } from "../src/index.js";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
@@ -62,13 +63,29 @@ describe("rasterize", () => {
       ]).toContain(c);
   });
 
-  it("matches the golden PNG hash (bundled fonts only)", async () => {
-    const png = await rasterize(golden("render/multipanel-light.svg"), { scale: 2 });
-    const expected = readFileSync(
-      join(ROOT, "tests/golden/raster/multipanel-light.png.sha256"),
-      "utf8",
-    ).trim();
-    expect(sha(png)).toBe(expected);
+  it.each(["light", "dark"])(
+    "matches the golden PNG hash (%s, bundled fonts only)",
+    async (theme) => {
+      const png = await rasterize(golden(`render/multipanel-${theme}.svg`), { scale: 2 });
+      expectGolden(`raster/multipanel-${theme}.png.sha256`, `${sha(png)}\n`);
+    },
+  );
+
+  it.each(["light", "dark"])(
+    "matches the golden hash of the narrow 3-column PNG (%s)",
+    async (theme) => {
+      const png = await rasterize(golden(`render/multipanel3-${theme}.svg`), { scale: 2 });
+      expectGolden(`raster/multipanel3-${theme}.png.sha256`, `${sha(png)}\n`);
+    },
+  );
+
+  it("the dark PNG differs from the light one and is byte-identical across runs", async () => {
+    const dark = await rasterize(golden("render/multipanel-dark.svg"), { scale: 2 });
+    const light = await rasterize(golden("render/multipanel-light.svg"), { scale: 2 });
+    expect(sha(dark)).not.toBe(sha(light));
+    expect(sha(await rasterize(golden("render/multipanel-dark.svg"), { scale: 2 }))).toBe(
+      sha(dark),
+    );
   });
 
   it("renders text with the bundled fonts, independent of the font stack tail", async () => {
