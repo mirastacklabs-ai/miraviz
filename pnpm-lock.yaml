@@ -40,7 +40,11 @@ importers:
 
   packages/cli: {}
 
-  packages/connectors: {}
+  packages/connectors:
+    dependencies:
+      '@miraviz/core':
+        specifier: workspace:*
+        version: link:../core
 
   packages/core:
     dependencies:
