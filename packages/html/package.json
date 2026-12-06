@@ -4,5 +4,16 @@
   "private": true,
   "type": "module",
   "license": "Apache-2.0",
-  "main": "./src/index.ts"
+  "main": "./src/index.ts",
+  "scripts": {
+    "build:browser": "node scripts/build-browser.mjs"
+  },
+  "dependencies": {
+    "@miraviz/core": "workspace:*",
+    "@miraviz/render-echarts": "workspace:*",
+    "@miraviz/themes": "workspace:*"
+  },
+  "devDependencies": {
+    "esbuild": "0.27.7"
+  }
 }
