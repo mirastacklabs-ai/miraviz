@@ -59,10 +59,9 @@ export function seriesName(
   return labelKey(rest);
 }
 
-/** Applies `seriesName` to a set of series. */
-export function seriesNames(series: MetricSeries[], color?: string): string[] {
-  // D-17: a label missing on a series counts as a distinct value ("absent"). If the single label that differs (or
-  // the color label) is absent on any series, every series is named by labelKey so names never collide or go empty.
+/** Label names whose values differ across the series; a label missing on a series counts as a distinct value
+ *  ("absent", D-17). `absentOnSome` is true when one of the differing labels is absent on some series. */
+function differingLabels(series: MetricSeries[]): { differing: string[]; absentOnSome: boolean } {
   const keys = new Set<string>();
   for (const s of series) for (const k of Object.keys(s.labels)) keys.add(k);
   const differing: string[] = [];
@@ -74,6 +73,22 @@ export function seriesNames(series: MetricSeries[], color?: string): string[] {
       if (vals.has("a")) absentOnSome = true;
     }
   }
+  return { differing, absentOnSome };
+}
+
+/** The label that names the series (D-17): `color` when given, else the single label that differs across the
+ *  series, else undefined (series are then named by labelKey). Renderers use it to colour by level consistently. */
+export function namingLabel(series: MetricSeries[], color?: string): string | undefined {
+  if (color !== undefined) return color;
+  const { differing } = differingLabels(series);
+  return differing.length === 1 ? differing[0] : undefined;
+}
+
+/** Applies `seriesName` to a set of series. */
+export function seriesNames(series: MetricSeries[], color?: string): string[] {
+  // D-17: a label missing on a series counts as a distinct value ("absent"). If the single label that differs (or
+  // the color label) is absent on any series, every series is named by labelKey so names never collide or go empty.
+  const { differing, absentOnSome } = differingLabels(series);
   const colorAbsent = color !== undefined && series.some((s) => !Object.hasOwn(s.labels, color));
   const names = new Set(series.map((s) => s.labels["__name__"]));
   const only = names.size === 1 ? [...names][0] : undefined;
