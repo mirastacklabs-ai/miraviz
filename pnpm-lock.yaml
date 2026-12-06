@@ -47,12 +47,18 @@ importers:
 
   packages/cli:
     dependencies:
+      '@miraviz/adapters':
+        specifier: workspace:*
+        version: link:../adapters
       '@miraviz/connectors':
         specifier: workspace:*
         version: link:../connectors
       '@miraviz/core':
         specifier: workspace:*
         version: link:../core
+      '@miraviz/profile':
+        specifier: workspace:*
+        version: link:../profile
 
   packages/connectors:
     dependencies:
@@ -85,7 +91,11 @@ importers:
         specifier: 0.27.7
         version: 0.27.7
 
-  packages/profile: {}
+  packages/profile:
+    dependencies:
+      '@miraviz/core':
+        specifier: workspace:*
+        version: link:../core
 
   packages/raster: {}
 

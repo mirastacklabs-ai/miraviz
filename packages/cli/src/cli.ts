@@ -10,7 +10,9 @@ export const ExitCode = {
   BACKEND: 4,
 } as const;
 
-import { sourcesCommand, type Deps, type Io } from "./sources-cmd.js";
+import { profileCommand } from "./profile-cmd.js";
+import { sanitizeText } from "@miraviz/core";
+import { fail, sourcesCommand, type Deps, type Io } from "./sources-cmd.js";
 
 export type { Io, Deps } from "./sources-cmd.js";
 
@@ -57,14 +59,24 @@ export async function run(argv: string[], io: Io, deps: Deps = {}): Promise<numb
     return ExitCode.OK;
   }
   if (!Object.hasOwn(COMMANDS, first)) {
-    const message = `unknown command '${first}'. Run 'miraviz --help'.`;
-    if (json) io.out(`${JSON.stringify({ error: { code: ExitCode.INPUT, message } })}\n`);
-    else io.err(`miraviz: ${message}\n`);
-    return ExitCode.INPUT;
+    return fail(io, json, [
+      {
+        code: "E_USAGE",
+        severity: "error",
+        pointer: "",
+        message: `unknown command '${sanitizeText(first, 100)}'`,
+        suggestion: "run miraviz --help",
+      },
+    ]);
   }
+  if (first === "profile") return profileCommand(args.slice(1), json, io, deps);
   if (first === "sources") return sourcesCommand(args.slice(1), json, io, deps);
-  const message = "not implemented yet";
-  if (json) io.out(`${JSON.stringify({ error: { code: ExitCode.INTERNAL, message } })}\n`);
-  else io.err(`miraviz ${first}: ${message}\n`);
-  return ExitCode.INTERNAL;
+  return fail(io, json, [
+    {
+      code: "E_INTERNAL",
+      severity: "error",
+      pointer: "",
+      message: `miraviz ${sanitizeText(first, 100)}: not implemented yet`,
+    },
+  ]);
 }

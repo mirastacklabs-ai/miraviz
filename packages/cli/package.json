@@ -6,8 +6,10 @@
   "license": "Apache-2.0",
   "main": "./src/index.ts",
   "dependencies": {
+    "@miraviz/adapters": "workspace:*",
     "@miraviz/connectors": "workspace:*",
-    "@miraviz/core": "workspace:*"
+    "@miraviz/core": "workspace:*",
+    "@miraviz/profile": "workspace:*"
   },
   "scripts": {
     "build": "tsup"
