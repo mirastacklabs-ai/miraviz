@@ -61,14 +61,14 @@ Fix by `code`; `pointer` says where, `suggestion` usually has the exact text. Er
 
 ### Spec shape (schema)
 
-| Code                 | Fix                                                                                                                                                 |
-| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `E_SPEC_PARSE`       | The file is not valid JSON, or has a duplicate key: fix syntax at the reported line:col, remove one duplicate.                                      |
-| `E_SCHEMA`           | A value is out of range, wrong type, outside an enum or missing: read the message, use the suggested enum value or range (see the spec reference).  |
-| `E_UNKNOWN_FIELD`    | Remove the field or use the "did you mean" name; check it is at the right level (e.g. `color` belongs in `encoding`).                               |
-| `E_DUPLICATE_ID`     | Give the second panel a unique kebab-case id.                                                                                                       |
-| `E_UNKNOWN_DATA_REF` | A panel `data` id or `diff.baseline` is not a key of `data`: use a defined id or add the data entry.                                                |
-| `E_TIME`             | Add `"time": {"from": "now-1h", "to": "now"}` (needed for every source except `pprof-http`), or swap `from` and `to`, or fix `window.start >= end`. |
+| Code                 | Fix                                                                                                                                                                                                                      |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `E_SPEC_PARSE`       | The file is not valid JSON, or has a duplicate key: fix syntax at the reported line:col, remove one duplicate.                                                                                                           |
+| `E_SCHEMA`           | A value is out of range, wrong type, outside an enum or missing: read the message, use the suggested enum value or range (see the spec reference).                                                                       |
+| `E_UNKNOWN_FIELD`    | Remove the field or use the "did you mean" name; check it is at the right level (e.g. `color` belongs in `encoding`).                                                                                                    |
+| `E_DUPLICATE_ID`     | Give the second panel a unique kebab-case id.                                                                                                                                                                            |
+| `E_UNKNOWN_DATA_REF` | A panel `data` id or `diff.baseline` is not a key of `data`: use a defined id or add the data entry.                                                                                                                     |
+| `E_TIME`             | Add `"time": {"from": "now-1h", "to": "now"}` (needed for every source except `pprof-http`), or swap `from` and `to`, or fix a `window` whose `start` is not before `end` (reported at `/panels/<i>/transform/<j>/end`). |
 
 ### Sources and queries
 

@@ -1,9 +1,11 @@
 // SK1: checks the visualize skill files against the plan (§12) and the frozen spec schema.
-import { readFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { ERROR_CODES, parseSpec } from "../packages/core/src/index.js";
+import { ERROR_CODES } from "../packages/core/src/index.js";
+import { run } from "../packages/cli/src/index.js";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const DIR = join(ROOT, "plugin/skills/visualize");
@@ -63,14 +65,35 @@ interface Block {
   info: string;
   body: string;
 }
+
+const ALLOWED_INFO = /^(json|json invalid=[A-Z_]+|json-fragment|text|bash|sh)$/;
+
+/** Strict scan: only column-0 ``` fences with an allowed info string; balanced; no ~~~ or indented fences. */
 function fences(text: string): Block[] {
-  return [...text.matchAll(/^```([^\n]*)\n([\s\S]*?)^```$/gm)].map((m) => ({
-    info: m[1]!.trim(),
-    body: m[2]!,
-  }));
+  const out: Block[] = [];
+  let open: { info: string; lines: string[]; line: number } | null = null;
+  text.split("\n").forEach((line, i) => {
+    const m = /^(\s*)(```|~~~)(.*)$/.exec(line);
+    if (open === null) {
+      if (!m) return;
+      if (m[1] !== "" || m[2] !== "```") throw new Error(`line ${i + 1}: indented or ~~~ fence`);
+      const info = m[3]!.trim();
+      if (!ALLOWED_INFO.test(info))
+        throw new Error(`line ${i + 1}: fence info "${info}" not allowed`);
+      open = { info, lines: [], line: i + 1 };
+    } else if (m && m[1] === "" && m[2] === "```" && m[3]!.trim() === "") {
+      out.push({ info: open.info, body: open.lines.join("\n") + "\n" });
+      open = null;
+    } else if (m) {
+      throw new Error(`line ${i + 1}: fence inside the fence opened on line ${open.line}`);
+    } else open.lines.push(line);
+  });
+  if (open !== null)
+    throw new Error(`fence opened on line ${(open as { line: number }).line} is not closed`);
+  return out;
 }
 
-/** `json` = complete valid spec; `json invalid=CODE` = complete spec that must report CODE. */
+/** `json` = complete valid spec; `json invalid=CODE` = complete spec that must report exactly CODE. */
 function specBlocks(text: string): Array<{ expect: string | null; body: string }> {
   const out: Array<{ expect: string | null; body: string }> = [];
   for (const b of fences(text)) {
@@ -81,6 +104,27 @@ function specBlocks(text: string): Array<{ expect: string | null; body: string }
     }
   }
   return out;
+}
+
+const FIXTURES = join(ROOT, "tests/fixtures/skill-visualize");
+
+/** Runs the real `validate` pipeline (real adapters/transforms, no network) on a spec in a temp dir with the fixtures. */
+async function validateExample(body: string): Promise<string[]> {
+  const dir = mkdtempSync(join(tmpdir(), "miraviz-skill-"));
+  try {
+    cpSync(FIXTURES, dir, { recursive: true });
+    writeFileSync(join(dir, "example.miraviz.json"), body);
+    let out = "";
+    await run(
+      ["validate", "example.miraviz.json", "--json"],
+      { out: (s) => (out += s), err: () => undefined },
+      { cwd: dir },
+    );
+    const doc = JSON.parse(out) as { diagnostics: Array<{ code: string; severity: string }> };
+    return doc.diagnostics.filter((d) => d.severity === "error").map((d) => d.code);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 describe("visualize SKILL.md", () => {
@@ -120,18 +164,16 @@ describe("spec examples", () => {
     ["representation-rules.md", RULES],
   ] as const) {
     const blocks = specBlocks(text);
-    it(`${name}: every json example parses against schema/v1.json`, () => {
+    it(`${name}: fences are well formed`, () => {
+      expect(() => fences(text)).not.toThrow();
+    });
+    it(`${name}: every json example passes the real validator`, async () => {
       if (name !== "representation-rules.md") expect(blocks.length).toBeGreaterThan(0);
-      blocks.forEach((b, i) => {
-        const r = parseSpec(b.body, `${name}#${i}.miraviz.json`);
-        const codes = r.diagnostics.map((d) => d.code);
-        if (b.expect === null) {
-          expect(codes, `${name} example ${i}: ${JSON.stringify(r.diagnostics)}`).toEqual([]);
-          expect(r.spec).toBeDefined();
-        } else {
-          expect(codes, `${name} example ${i}`).toContain(b.expect);
-        }
-      });
+      for (const [i, b] of blocks.entries()) {
+        const errors = await validateExample(b.body);
+        if (b.expect === null) expect(errors, `${name} example ${i}`).toEqual([]);
+        else expect(errors, `${name} example ${i}`).toEqual([b.expect]);
+      }
     });
   }
 

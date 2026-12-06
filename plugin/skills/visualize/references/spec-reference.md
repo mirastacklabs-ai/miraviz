@@ -3,8 +3,9 @@
 Source of truth: `schema/v1.json`. Every object rejects unknown fields (`E_UNKNOWN_FIELD`). File name:
 `<name>.miraviz.json`, at most 256 KiB, valid JSON with no duplicate keys (`E_SPEC_PARSE`).
 
-Fence convention in this file: a `json` block is a complete spec that validates; `json invalid=CODE` is a complete
-spec that fails with that code; `json-fragment` is a piece shown out of context.
+Fence convention in this file: a `json` block is a complete spec that the real validator accepts (checked by a test);
+`json invalid=CODE` is a complete spec that fails with exactly that code; `json-fragment` is a piece shown out of
+context (not checked, for example anything that needs a configured source).
 
 ## Common types
 
@@ -68,7 +69,7 @@ Queries never contain absolute times; the CLI adds the range from `time`. `limit
 A trace query is either the by-id shape or the search shape, never a mix. A source of another type than the query
 was written for gives `E_SOURCE_TYPE`.
 
-```json
+```json-fragment
 {
   "version": "1",
   "title": "Checkout errors",
@@ -147,8 +148,8 @@ Schema constraints (violations are `E_SCHEMA`):
   "title": "Latency vs traffic",
   "ask": "does p99 latency follow request rate?",
   "data": {
-    "latency": { "file": "latency.json" },
-    "traffic": { "file": "traffic.json", "metricType": "counter" }
+    "latency": { "file": "p99-latency.json" },
+    "traffic": { "file": "request-rate.json" }
   },
   "panels": [
     {
@@ -165,29 +166,33 @@ Schema constraints (violations are `E_SCHEMA`):
 }
 ```
 
+A panel's `transform` runs on every input, so both inputs here are already gauges (p99 and a request rate, for
+example from a recording rule). A raw counter input would need a `rate` that is also valid for the other input
+(`E_COUNTER_NO_RATE`); otherwise use two panels.
+
 ## Transforms
 
 Closed set; each op object accepts only the fields below. An op on the wrong kind gives `E_TRANSFORM_KIND`.
 Labels in `by` / `label` must exist at that step (`E_UNKNOWN_LABEL`). Ops run in Node, in order.
 
-| Op                       | Fields                                                               | Applies to              | Result                                                                                                                          |
-| ------------------------ | -------------------------------------------------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `rate`                   | none                                                                 | metric                  | per-second rate; counters                                                                                                       |
-| `increase`               | none                                                                 | metric                  | increase per interval                                                                                                           |
-| `sum` `avg` `min` `max`  | `by`: LabelName[] (0-16, unique; `[]` = one series)                  | metric                  | aggregate over series                                                                                                           |
-| `histogram_quantile`     | `q`: 0-1; `by?`: LabelName[]                                         | metric (histogram)      | quantile series                                                                                                                 |
-| `percentile`             | `q`: 0-1; `by?`; `step?`: Duration                                   | metric (raw samples)    | quantile per bucket, or one point                                                                                               |
-| `topk` `bottomk`         | `k`: integer 1-100; `by`: `max`, `avg` or `last`                     | metric                  | keep k series                                                                                                                   |
-| `filter`                 | `label`; `operator`: `=` `!=` `=~` `!~`; `value` (at most 256 chars) | metric, log             | keep matching series/entries; log pseudo-label `level`; regex is anchored, no backreferences, lookarounds or nested quantifiers |
-| `window`                 | `start`, `end`: IsoTime, start before end                            | metric, log, trace      | keep data in `[start, end)`                                                                                                     |
-| `resample`               | `step`: Duration                                                     | metric                  | average per bucket                                                                                                              |
-| `count_over_time`        | `step?`: Duration; `by?`: LabelName[]                                | log -> metric           | entries per bucket                                                                                                              |
-| `group_by_level`         | `step?`: Duration                                                    | log -> metric           | entries per bucket per level                                                                                                    |
-| `bucketize`              | `buckets?`: integer 2-100 (default 20); `scale?`: `linear` or `log`  | metric -> histogram     | turns raw values into buckets for histogram or heatmap                                                                          |
-| `self_time` `total_time` | none                                                                 | profile -> metric       | per-frame self or total time                                                                                                    |
-| `diff`                   | `baseline`: data id of another profile entry (`E_UNKNOWN_DATA_REF`)  | profile -> profile-diff | flame diff vs baseline; same unit required                                                                                      |
+| Op                       | Fields                                                                                                                                             | Applies to              | Result                                                                                                                          |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `rate`                   | none                                                                                                                                               | metric                  | per-second rate; counters                                                                                                       |
+| `increase`               | none                                                                                                                                               | metric                  | increase per interval                                                                                                           |
+| `sum` `avg` `min` `max`  | `by`: LabelName[] (0-16, unique; `[]` = one series)                                                                                                | metric                  | aggregate over series                                                                                                           |
+| `histogram_quantile`     | `q`: 0-1; `by?`: LabelName[]                                                                                                                       | metric (histogram)      | quantile series                                                                                                                 |
+| `percentile`             | `q`: 0-1; `by?`; `step?`: Duration                                                                                                                 | metric (raw samples)    | quantile per bucket, or one point                                                                                               |
+| `topk` `bottomk`         | `k`: integer 1-100; `by`: `max`, `avg` or `last`                                                                                                   | metric                  | keep k series                                                                                                                   |
+| `filter`                 | `label`; `operator`: `=` `!=` `=~` `!~`; `value` (at most 256 chars)                                                                               | metric, log             | keep matching series/entries; log pseudo-label `level`; regex is anchored, no backreferences, lookarounds or nested quantifiers |
+| `window`                 | `start`, `end`: IsoTime; `start` must be before `end`: otherwise `E_TIME` at `/panels/<i>/transform/<j>/end` (the schema does not check the order) | metric, log, trace      | keep data in `[start, end)`                                                                                                     |
+| `resample`               | `step`: Duration                                                                                                                                   | metric                  | average per bucket                                                                                                              |
+| `count_over_time`        | `step?`: Duration; `by?`: LabelName[]                                                                                                              | log -> metric           | entries per bucket                                                                                                              |
+| `group_by_level`         | `step?`: Duration                                                                                                                                  | log -> metric           | entries per bucket per level                                                                                                    |
+| `bucketize`              | `buckets?`: integer 2-100 (default 20); `scale?`: `linear` or `log`                                                                                | metric -> histogram     | turns raw values into buckets for histogram or heatmap                                                                          |
+| `self_time` `total_time` | none                                                                                                                                               | profile -> metric       | per-frame self or total time                                                                                                    |
+| `diff`                   | `baseline`: data id of another profile entry (`E_UNKNOWN_DATA_REF`)                                                                                | profile -> profile-diff | flame diff vs baseline; same unit required                                                                                      |
 
-```json
+```json-fragment
 {
   "version": "1",
   "title": "CPU regression",
