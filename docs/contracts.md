@@ -887,6 +887,7 @@ export interface HttpRequest {
   params?: Record<string, string>;       // query string, keys in sorted order, URLSearchParams-encoded
   body?: string | Uint8Array;            // JSON bodies are canonical JSON (§11)
   headers?: Record<string, string>;      // request-specific only: Accept, Content-Type
+  maxBytes?: number;                     // per-request body ceiling (F_LIMIT past it); effective cap = min(this, maxResponseBytes) (D-77)
 }
 export interface HttpResponse { status: number; headers: Record<string, string>; body: Uint8Array }
 /** Shared client (one per process; queues per source):
@@ -1002,16 +1003,25 @@ export declare function createConnectorRuntime(opts: { config: SourcesConfig; en
 
 Trace connector notes (TR4):
 - **Jaeger API choice (D-16).** `GET /api/v3/services` answering 2xx JSON with a `services` array selects v3; a 404 or 405
-  (VictoriaTraces, Jaeger that dropped the legacy API) or any other 2xx body selects legacy; any other failure (auth, timeout,
-  unreachable, 5xx) is that `F_*` error. The choice is cached per resolved source. v3 responses are NDJSON `{"result":…}`
+  (VictoriaTraces, Jaeger that dropped the legacy API) selects legacy; any other 2xx body is `F_QUERY`; any other failure (auth, timeout,
+  unreachable, 5xx) is that `F_*` error (superseded in detail by the strict rule below, D-77). The choice is cached per resolved source. v3 responses are NDJSON `{"result":…}`
   (D-21). The probe checks the v3 services document, else the legacy one, strictly.
 - **Trace-by-id** needs no range. A trace with no spans, or a 404, is `F_QUERY` ("not found"). **Search** requires a valid
   range and a non-empty required field (`service`, `traceql`, `serviceName`), else `F_QUERY` before any request; `traceId`
   must match the §3.5 pattern.
-- **Limits.** A search asks the backend for `limit + 1` traces (limit = effective `maxTracesPerSearch`); the extra trace is
-  dropped and flags `maxTracesPerSearch` (adapter for Jaeger and Zipkin, connector for Tempo ids). `maxSpansPerTrace` is
-  flagged by the adapter. Tempo's per-id fetches run in batches of `maxConcurrency`, and the sum of their bodies is capped by
-  `maxResponseBytes` (D-56): reaching it stops fetching and flags `maxTracesPerSearch`.
+- **Limits and order (D-78).** A search asks the backend for `limit + 1` traces (limit = effective `maxTracesPerSearch`).
+  The connector parses with the adapter's trace/span cuts lifted, orders traces by earliest span start then `traceId` and spans
+  by start, end, `spanId` (fixed key order), then keeps the first `limit` traces (more existed: flags `maxTracesPerSearch`) and
+  the first `maxSpansPerTrace` spans of each (flags `maxSpansPerTrace`). Tempo sorts the search ids, fetches `limit + 1` of them
+  in batches of `maxConcurrency` and cuts after sorting. The sum of Tempo's per-id bodies is capped by `maxResponseBytes`
+  (D-56): each request of a batch gets an equal share of the remaining budget as `HttpRequest.maxBytes`; a trace over its share
+  stops fetching and flags `maxTracesPerSearch`. A per-id 404 inside a search skips that id and flags `maxTracesPerSearch`; a
+  fatal error aborts the batch's siblings. Search ids are lowercased and deduplicated.
+- **Jaeger API choice, strict (D-77).** v3 is chosen only on a 200 `{"services":[…]}` (any size), legacy only on 404/405; any
+  other 200 is `F_QUERY` (fixed message) and not cached; the probe is shared by parallel first fetches. A blank by-id body is
+  `F_QUERY` "trace not found" for every trace connector. v3: any `{"error":…}` line is `F_QUERY`. Legacy `errors` are fatal
+  only when `data` is null or empty. `minDuration` converts integer `d`/`w` to hours, other forms pass through. Zipkin rejects
+  spec `tags`/`minDuration` (`F_QUERY`); Jaeger tag values must be strings. Range values beyond ±8.64e15 ms are `F_QUERY`.
 - A 200 legacy body `{"data":null,"errors":[{"msg":…}]}` and a v3 `{"error":{"message":…}}` line are backend errors
   (`F_QUERY`, `F_LIMIT` on a size refusal). `errors[0].msg` is also read from error responses.
 

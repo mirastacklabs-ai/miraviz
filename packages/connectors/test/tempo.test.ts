@@ -78,14 +78,19 @@ describe("tempo fetch", () => {
     expect(r.truncation.truncated).toBe(false);
   });
 
-  it("flags maxTracesPerSearch when the extra id comes back and never fetches it", async () => {
+  it("flags maxTracesPerSearch when the extra id comes back (fetched, then cut canonically)", async () => {
     const x = h("tempo", [
       get("/api/search", { status: 200, bodyJson: hits(TID, ID2, ID3) }, sig("3")),
       get(`/api/traces/${TID}`, { status: 200, bodyJson: batches(TID) }),
       get(`/api/traces/${ID2}`, { status: 200, bodyJson: batches(ID2) }),
+      get(`/api/traces/${ID3}`, { status: 200, bodyJson: batches(ID3) }),
     ]);
     const r = await run(tempoConnector, x, q, { limits: { maxTracesPerSearch: 2 } });
     x.fake.assertDone();
+    // the three traces start together, so the cut keeps the two smallest ids
+    expect(
+      r.dataset.kind === "trace" && [...new Set(r.dataset.spans.map((s) => s.traceId))],
+    ).toEqual([TID, ID2]);
     expect(r.truncation).toEqual({
       truncated: true,
       hits: [{ limit: "maxTracesPerSearch", max: 2 }],

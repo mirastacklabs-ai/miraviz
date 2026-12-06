@@ -10,7 +10,9 @@ import type {
   ProbeResult,
   ResolvedSource,
 } from "@miraviz/core";
+import { fetchError } from "./errors.js";
 import {
+  isObj,
   limitPlusOne,
   parseJsonBody,
   parseTraceBody,
@@ -18,9 +20,9 @@ import {
   requireRange,
   runProbe,
   searchLimit,
-  searchResult,
+  searchOf,
+  traceByIdResult,
   traceIdOf,
-  traceResult,
 } from "./shared.js";
 
 export const zipkinConnector: Connector = {
@@ -39,18 +41,25 @@ export const zipkinConnector: Connector = {
         },
         signal,
       );
-      return traceResult(
-        source,
-        traceId,
-        await parseTraceBody(source, "zipkin-v2", res.body, limits),
-      );
+      return traceByIdResult(source, "zipkin-v2", traceId, res.body, limits);
     }
     const serviceName = requireField(source, "zipkin", query, "serviceName");
     const spanName = (query as { spanName?: unknown }).spanName;
+    // Fail loud: Zipkin's `annotationQuery` and `minDuration` are not mapped, so a spec asking for them cannot be honoured.
+    const q = query as { tags?: unknown; minDuration?: unknown };
+    const hasTags = isObj(q.tags) ? Object.keys(q.tags).length > 0 : q.tags !== undefined;
+    if (hasTags || (q.minDuration !== undefined && q.minDuration !== "")) {
+      throw fetchError(
+        source,
+        "F_QUERY",
+        `${source.name}: zipkin searches do not support tags or minDuration`,
+      );
+    }
     const range = requireRange(source, "zipkin", req.range);
+    const limit = searchLimit(limits, query);
     const params: Record<string, string> = {
       serviceName,
-      limit: limitPlusOne(searchLimit(limits, query)),
+      limit: limitPlusOne(limit),
       endTs: String(Math.round(range.toMs)),
       lookback: String(Math.round(range.toMs - range.fromMs)),
     };
@@ -64,8 +73,7 @@ export const zipkinConnector: Connector = {
       },
       signal,
     );
-    const parsed = await parseTraceBody(source, "zipkin-v2", res.body, limits);
-    return searchResult(parsed.dataset, parsed.format);
+    return searchOf(await parseTraceBody(source, "zipkin-v2", res.body, limits), limits, limit);
   },
 
   probe(source: ResolvedSource, http: HttpClient, signal: AbortSignal): Promise<ProbeResult> {

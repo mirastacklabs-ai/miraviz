@@ -1,9 +1,10 @@
 // contracts §5.2.1 / §5.2.3: the `tempo` connector.
 // Trace by id: GET /api/traces/<id> (Accept: application/json), parsed as `otlp-traces` (Tempo `batches`).
 // Search: GET /api/search (q = TraceQL, limit, start/end in integer seconds) returns trace ids; each is fetched by id
-// (in batches of at most maxConcurrency) and the traces are concatenated, so results always carry full spans. The search
-// asks for limit + 1 ids so the extra id flags `maxTracesPerSearch` exactly. The sum of fetched trace bodies is capped
-// by maxResponseBytes (D-56): reaching it stops fetching and flags `maxTracesPerSearch`. Probe: GET /api/echo ("echo").
+// (in batches of at most maxConcurrency) and the traces are merged canonically (D-78), so results always carry full spans.
+// The search asks for limit + 1 ids so the extra trace flags `maxTracesPerSearch` exactly. The sum of fetched trace bodies
+// is capped by maxResponseBytes (D-56, per-request ceilings): reaching it stops fetching and flags `maxTracesPerSearch`;
+// an id that 404s is skipped and flagged the same way. Probe: GET /api/echo ("echo").
 import type {
   Connector,
   ConnectorRequest,
@@ -14,12 +15,13 @@ import type {
   ResolvedSource,
   TraceData,
 } from "@miraviz/core";
+import { isFetchError } from "@miraviz/core";
 import { fetchError, wrapAdapterError } from "./errors.js";
 import {
   TRACE_ID_RE,
   isObj,
   limitPlusOne,
-  mergeTraceData,
+  finishTraces,
   parseJsonBody,
   parseTraceBody,
   rangeSeconds,
@@ -28,20 +30,24 @@ import {
   runProbe,
   searchLimit,
   searchResult,
+  traceByIdResult,
   traceIdOf,
-  traceResult,
 } from "./shared.js";
 
-function traceBy(req: ConnectorRequest, traceId: string) {
+function traceBy(req: ConnectorRequest, traceId: string, signal: AbortSignal, maxBytes?: number) {
   return req.http.request(
     {
       method: "GET",
       path: ["api", "traces", traceId],
       headers: { accept: "application/json" },
+      ...(maxBytes === undefined ? {} : { maxBytes }),
     },
-    req.signal,
+    signal,
   );
 }
+
+/** Outcome of one per-id fetch in a search: a body, a skipped id (404), a byte-cap hit, or a fatal failure. */
+type Fetched = { body: Uint8Array } | "missing" | "capped" | "failed";
 
 /** Trace ids of a search response `{"traces":[{"traceID":…}]}`, in order, without repeats. */
 function searchIds(source: ResolvedSource, body: Uint8Array): string[] {
@@ -70,9 +76,11 @@ function searchIds(source: ResolvedSource, body: Uint8Array): string[] {
         `unexpected response from ${source.name}: a search hit has no valid traceID`,
       );
     }
-    if (!ids.includes(id)) ids.push(id);
+    const lower = id.toLowerCase();
+    if (!ids.includes(lower)) ids.push(lower);
   }
-  return ids;
+  // D-78: a canonical id order, so the fetched set does not depend on the backend's hit order.
+  return ids.sort();
 }
 
 export const tempoConnector: Connector = {
@@ -83,12 +91,8 @@ export const tempoConnector: Connector = {
     const { source, query, limits, http, signal } = req;
     const traceId = traceIdOf(source, "tempo", query);
     if (traceId !== undefined) {
-      const res = await traceBy(req, traceId);
-      return traceResult(
-        source,
-        traceId,
-        await parseTraceBody(source, "otlp-traces", res.body, limits),
-      );
+      const res = await traceBy(req, traceId, signal);
+      return traceByIdResult(source, "otlp-traces", traceId, res.body, limits);
     }
     const traceql = requireField(source, "tempo", query, "traceql");
     const range = requireRange(source, "tempo", req.range);
@@ -104,32 +108,64 @@ export const tempoConnector: Connector = {
       signal,
     );
     const all = searchIds(source, search.body);
-    const extra: LimitName[] = [];
-    const ids = all.slice(0, limit);
-    if (all.length > limit) extra.push("maxTracesPerSearch");
+    // limit + 1 ids are fetched: the canonical order (earliest start, then id) is only known from the spans, so the
+    // extra trace is fetched too and the cut happens in finishTraces (D-78).
+    const ids = all.slice(0, limit + 1);
+    const extra: LimitName[] = all.length > limit + 1 ? ["maxTracesPerSearch"] : [];
 
     const parts: TraceData[] = [];
-    let total = 0;
+    let spent = 0;
     let capped = false;
+    let skipped = false;
     let format: ConnectorResult["format"] = "otlp-traces";
     const batch = Math.max(1, Math.floor(limits.maxConcurrency));
     for (let i = 0; i < ids.length && !capped; i += batch) {
-      const bodies = await Promise.all(ids.slice(i, i + batch).map((id) => traceBy(req, id)));
-      for (const res of bodies) {
-        // D-56: maxResponseBytes caps the sum of trace bodies; the remaining traces are dropped and flagged.
-        if (total + res.body.byteLength > limits.maxResponseBytes) {
-          capped = true;
-          break;
+      const group = ids.slice(i, i + batch);
+      // D-56: maxResponseBytes caps the TOTAL of trace bodies. Each request of the batch gets an equal share of what
+      // is left as its ceiling, so the transfer can never exceed the budget; a trace over its share is dropped and
+      // flagged. A first request that already has the whole budget is a plain F_LIMIT.
+      const share = Math.floor((limits.maxResponseBytes - spent) / group.length);
+      const whole = share >= limits.maxResponseBytes;
+      const child = new AbortController();
+      const onAbort = (): void => child.abort();
+      signal.addEventListener("abort", onAbort, { once: true });
+      if (signal.aborted) child.abort();
+      let fatal: unknown;
+      let results: Fetched[];
+      try {
+        results = await Promise.all(
+          group.map(async (id): Promise<Fetched> => {
+            try {
+              return { body: (await traceBy(req, id, child.signal, share)).body };
+            } catch (e) {
+              if (isFetchError(e) && e.status === 404) return "missing";
+              if (isFetchError(e) && e.code === "F_LIMIT" && !whole) return "capped";
+              if (fatal === undefined) {
+                fatal = e;
+                child.abort(); // cancel the siblings: nothing else of this batch is needed
+              }
+              return "failed";
+            }
+          }),
+        );
+      } finally {
+        signal.removeEventListener("abort", onAbort);
+      }
+      if (fatal !== undefined) throw fatal;
+      for (const res of results) {
+        if (res === "missing") skipped = true;
+        else if (res === "capped" || res === "failed") capped = true;
+        else {
+          spent += res.body.byteLength;
+          const parsed = await parseTraceBody(source, "otlp-traces", res.body, limits);
+          format = parsed.format;
+          parts.push(parsed.dataset);
         }
-        total += res.body.byteLength;
-        const parsed = await parseTraceBody(source, "otlp-traces", res.body, limits);
-        format = parsed.format;
-        parts.push(parsed.dataset);
       }
     }
-    if (capped && !extra.includes("maxTracesPerSearch")) extra.push("maxTracesPerSearch");
-    const dataset = mergeTraceData(parts, limits, extra);
-    return searchResult(dataset, format);
+    // A skipped (404) or byte-capped trace makes the result incomplete: never silent.
+    if (capped || skipped) extra.push("maxTracesPerSearch");
+    return searchResult(finishTraces(parts, limits, limit, extra), format);
   },
 
   probe(source: ResolvedSource, http: HttpClient, signal: AbortSignal): Promise<ProbeResult> {
