@@ -3,6 +3,7 @@
 // registers a widget showing "not implemented"; the owning task replaces the stub (import FLAME_WIDGET_JS from
 // @miraviz/render-flame, WATERFALL_WIDGET_JS from @miraviz/render-trace) without changing renderPage.
 import type { WidgetType } from "@miraviz/core";
+import { FLAME_WIDGET_JS as FLAME_JS } from "@miraviz/render-flame";
 
 function stub(name: string): string {
   return (
@@ -14,7 +15,7 @@ function stub(name: string): string {
 
 /** Virtualized table widget (task LG3). Registers window.miravizWidgets.table. */
 export const TABLE_WIDGET_JS: string = stub("table");
-const FLAME_WIDGET_JS: string = stub("flame");
+const FLAME_WIDGET_JS: string = FLAME_JS;
 const WATERFALL_WIDGET_JS: string = stub("waterfall");
 
 /** Fixed order, so the page bytes do not depend on panel order. */

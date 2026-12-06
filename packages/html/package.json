@@ -11,6 +11,7 @@
   "dependencies": {
     "@miraviz/core": "workspace:*",
     "@miraviz/render-echarts": "workspace:*",
+    "@miraviz/render-flame": "workspace:*",
     "@miraviz/themes": "workspace:*"
   },
   "devDependencies": {
