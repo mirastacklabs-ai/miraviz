@@ -571,7 +571,9 @@ So `log` + `trace-list` + `table`, `trace` + `log-table` + `table` and `metric` 
 
 Series naming (`seriesName`, §1.4): with `encoding.color` the name is that label's value. Otherwise, if exactly one
 label differs across the series, it is that label's value. Otherwise it is `labelKey` over all labels except
-`__name__`, or the metric name when no labels remain.
+`__name__`, or the metric name when no labels remain. A label missing on a series counts as a distinct value: if the
+single varying label, or the `encoding.color` label, is missing on any series, every series is named by `labelKey`
+(D-17).
 
 ### 3.7 Transforms (closed set, plan §8)
 
@@ -2195,3 +2197,5 @@ it was chosen; it is named below.
   different directories (§7). `specName` for output files is unchanged.
 - **N11:** `CodeInfo.http` is `number | null` (null for `W_*`); `E_REQUEST` is 400 by default and the emitting server
   check picks 405 / 413 / 415 (§8).
+- **N12:** §3.6 series naming amended (D-17): a label missing on some series counts as a distinct value, so a single
+  varying or color label that is absent on any series makes every series fall back to `labelKey`.
