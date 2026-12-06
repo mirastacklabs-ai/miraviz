@@ -1,11 +1,28 @@
 // SK1: checks the visualize skill files against the plan (§12) and the frozen spec schema.
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { ERROR_CODES } from "../packages/core/src/index.js";
+import { parseFile } from "../packages/adapters/src/index.js";
+import {
+  FILE_LIMITS,
+  MAX_FILE_BYTES,
+  ERROR_CODES,
+  serializeDataset,
+} from "../packages/core/src/index.js";
+import type { ConnectorType, LogFieldMap, QueryObject } from "../packages/core/src/index.js";
+import { checkQueryShape } from "../packages/core/src/spec/query-shape.js";
 import { run } from "../packages/cli/src/index.js";
+import { snapshotPath, writeSnapshot } from "../packages/snapshot/src/index.js";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const DIR = join(ROOT, "plugin/skills/visualize");
@@ -14,6 +31,21 @@ const read = (rel: string): string => readFileSync(join(DIR, rel), "utf8");
 const SKILL = read("SKILL.md");
 const SPEC_REF = read("references/spec-reference.md");
 const RULES = read("references/representation-rules.md");
+
+const SIGNAL_GUIDES = ["metrics", "logs", "traces", "profiles"];
+const QUERY_GUIDES = [
+  "promql-metricsql",
+  "logql",
+  "logsql",
+  "elasticsearch-dsl",
+  "traceql",
+  "jaeger-zipkin",
+  "pyroscope",
+];
+const GUIDE_FILES = [
+  ...SIGNAL_GUIDES.map((n) => `references/signal-guides/${n}.md`),
+  ...QUERY_GUIDES.map((n) => `references/query-guides/${n}.md`),
+];
 
 // Plan §12: the only tools the skill may use.
 const SUBCOMMANDS = [
@@ -108,20 +140,126 @@ function specBlocks(text: string): Array<{ expect: string | null; body: string }
 
 const FIXTURES = join(ROOT, "tests/fixtures/skill-visualize");
 
+/**
+ * Fixture data behind the source names of `fixtures/miraviz.sources.json`. A `source` data entry in an example has no
+ * live backend here: the harness parses this file with the real adapters and writes the snapshot `miraviz fetch`
+ * would have written. Key `<source>:<dataId>` wins over `<source>`.
+ */
+const SOURCE_DATA: Record<string, string> = {
+  "prom-prod": "error-rate.json",
+  "prom-prod:raw": "errors.json",
+  "prom-prod:latency": "latency.json",
+  "prom-prod:p95": "p95-by-service.json",
+  "vm-prod": "error-rate.json",
+  "loki-prod": "app-logs.json",
+  "loki-prod:volume": "log-volume.json",
+  "vlogs-prod": "vl-logs.ndjson",
+  "vlogs-prod:volume": "log-volume.json",
+  "es-prod": "es-logs.json",
+  "jaeger-prod": "traces-checkout.json",
+  "tempo-prod": "traces-checkout.json",
+  "zipkin-prod": "traces-zipkin.json",
+  "pyroscope-prod": "cpu-after.pprof",
+  "pyroscope-prod:before": "cpu-before.pprof",
+  "app-pprof": "cpu-after.pprof",
+};
+
+interface SourceEntry {
+  source: string;
+  query: QueryObject;
+}
+
+/** Writes `.miraviz/snapshots/...` for every source entry of the spec, as `fetch` would (no network). */
+async function writeSnapshots(dir: string, specFile: string, body: string): Promise<void> {
+  let spec: { data?: Record<string, unknown> };
+  try {
+    spec = JSON.parse(body) as typeof spec;
+  } catch {
+    return;
+  }
+  const sources = (
+    JSON.parse(readFileSync(join(dir, "miraviz.sources.json"), "utf8")) as {
+      sources: Record<string, { type: ConnectorType; flavor?: string }>;
+    }
+  ).sources;
+  for (const [id, raw] of Object.entries(spec.data ?? {})) {
+    const entry = raw as Partial<SourceEntry>;
+    if (typeof entry.source !== "string") continue;
+    const def = sources[entry.source];
+    if (def === undefined) continue; // E_SOURCE_UNKNOWN is the validator's to report
+    const file = SOURCE_DATA[`${entry.source}:${id}`] ?? SOURCE_DATA[entry.source];
+    if (file === undefined)
+      throw new Error(`no fixture data for source "${entry.source}" (entry "${id}")`);
+    const es =
+      def.type === "elasticsearch"
+        ? (entry.query as unknown as Record<string, unknown>)
+        : undefined;
+    const f = es?.["fields"] as { message: string; level?: string; labels?: string[] } | undefined;
+    const fieldMap: LogFieldMap | undefined =
+      es && f
+        ? {
+            time: es["timeField"] as string,
+            message: f.message,
+            ...(f.level !== undefined ? { level: f.level } : {}),
+            ...(f.labels !== undefined ? { labels: f.labels } : {}),
+          }
+        : undefined;
+    const loaded = await parseFile(file, {
+      cwd: dir,
+      limits: FILE_LIMITS,
+      maxBytes: MAX_FILE_BYTES,
+      ...(fieldMap ? { fieldMap } : {}),
+    });
+    if (loaded.provenance.type !== "file") throw new Error("expected a file provenance");
+    const path = snapshotPath(dir, join(dir, specFile), id);
+    await writeSnapshot(
+      path,
+      {
+        miravizSnapshot: 1,
+        miravizVersion: "0.0.0",
+        spec: { file: specFile, dataId: id },
+        provenance: {
+          type: "source",
+          source: entry.source,
+          connector: def.type,
+          ...(def.flavor !== undefined ? { flavor: def.flavor } : {}),
+          query: entry.query as QueryObject,
+          range: {
+            from: "2023-11-14T22:13:20.000Z",
+            to: "2023-11-14T22:14:20.000Z",
+            fromMs: 1700000000000,
+            toMs: 1700000060000,
+            stepMs: 15000,
+          },
+          fetchedAt: "2023-11-14T22:15:00.000Z",
+          format: loaded.provenance.format,
+        },
+        data: serializeDataset(loaded.dataset),
+      },
+      dir,
+    );
+  }
+}
+
 /** Runs the real `validate` pipeline (real adapters/transforms, no network) on a spec in a temp dir with the fixtures. */
 async function validateExample(body: string): Promise<string[]> {
   const dir = mkdtempSync(join(tmpdir(), "miraviz-skill-"));
   try {
     cpSync(FIXTURES, dir, { recursive: true });
     writeFileSync(join(dir, "example.miraviz.json"), body);
+    await writeSnapshots(dir, "example.miraviz.json", body);
     let out = "";
     await run(
       ["validate", "example.miraviz.json", "--json"],
       { out: (s) => (out += s), err: () => undefined },
       { cwd: dir },
     );
-    const doc = JSON.parse(out) as { diagnostics: Array<{ code: string; severity: string }> };
-    return doc.diagnostics.filter((d) => d.severity === "error").map((d) => d.code);
+    const doc = JSON.parse(out) as {
+      diagnostics: Array<{ code: string; severity: string; message: string }>;
+    };
+    // Q07: a valid example is also free of warnings (an invalid one is judged on its errors alone).
+    const errs = doc.diagnostics.filter((d) => d.severity === "error" || d.severity === "warning");
+    return errs.map((d) => d.code);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -201,4 +339,84 @@ describe("representation-rules.md", () => {
       expect(RULES, `chart ${chart}`).toContain(`\`${chart}\``);
     }
   });
+});
+
+/** Connector type a `json-fragment` query belongs to, from its guide file and keys. */
+function fragmentType(file: string, q: Record<string, unknown>): ConnectorType {
+  if (file.endsWith("logql.md")) return "loki";
+  if (file.endsWith("logsql.md")) return "victorialogs";
+  if (file.endsWith("promql-metricsql.md")) return "prometheus";
+  if (file.endsWith("elasticsearch-dsl.md")) return "elasticsearch";
+  if (file.endsWith("traceql.md")) return "tempo";
+  if (file.endsWith("pyroscope.md")) return "profile" in q ? "pprof-http" : "pyroscope";
+  if (file.endsWith("jaeger-zipkin.md")) return "serviceName" in q ? "zipkin" : "jaeger";
+  throw new Error(`no connector type for fragments in ${file}`);
+}
+
+describe("SK2 guides", () => {
+  it("SKILL.md links every guide", () => {
+    for (const f of GUIDE_FILES) expect(SKILL, f).toContain(`](${f})`);
+    expect(SKILL).not.toMatch(/not yet included/);
+  });
+
+  it("there are no unexpected files in the guide folders", () => {
+    const names = (d: string): string[] => readdirSync(join(DIR, d)).sort();
+    expect(names("references/signal-guides")).toEqual(SIGNAL_GUIDES.map((n) => `${n}.md`).sort());
+    expect(names("references/query-guides")).toEqual(QUERY_GUIDES.map((n) => `${n}.md`).sort());
+  });
+
+  for (const f of GUIDE_FILES) {
+    const text = read(f);
+    const blocks = specBlocks(text);
+    const isSignal = f.includes("signal-guides");
+
+    it(`${f}: fences are well formed`, () => {
+      expect(() => fences(text)).not.toThrow();
+    });
+
+    it(`${f}: has enough json examples`, () => {
+      const valid = blocks.filter((b) => b.expect === null);
+      expect(valid.length).toBeGreaterThanOrEqual(2);
+      if (!isSignal) {
+        const withSource = valid.filter((b) => /"source"\s*:/.test(b.body));
+        expect(withSource.length, "source-backed json examples").toBeGreaterThanOrEqual(2);
+      }
+    });
+
+    it(`${f}: every json example passes the real validator`, async () => {
+      for (const [i, b] of blocks.entries()) {
+        const errors = await validateExample(b.body);
+        if (b.expect === null) expect(errors, `${f} example ${i}`).toEqual([]);
+        else expect(errors, `${f} example ${i}`).toEqual([b.expect]);
+      }
+    });
+
+    it(`${f}: json-fragment blocks have a valid query shape`, () => {
+      for (const b of fences(text).filter((x) => x.info === "json-fragment")) {
+        const q = JSON.parse(b.body) as Record<string, unknown>;
+        const type = fragmentType(f, q);
+        expect(checkQueryShape(type, q), `${f}: ${b.body}`).toEqual([]);
+      }
+    });
+
+    it(`${f}: never tells the model to read data`, () => {
+      expect(text).not.toMatch(
+        /(?<!not\s)(?<!never\s)\b(read|inspect|open|look at)\b[^.\n]{0,40}\b(the )?(page|result|snapshot|raw data)\b/i,
+      );
+    });
+
+    it(`${f}: links resolve and no credentials appear`, () => {
+      for (const m of text.matchAll(/\]\(([^)#]+)(?:#[^)]*)?\)/g)) {
+        const target = m[1]!;
+        if (/^https?:/.test(target)) continue;
+        expect(existsSync(resolve(dirname(join(DIR, f)), target)), `${f} -> ${target}`).toBe(true);
+      }
+      expect(text).not.toMatch(/:\/\/[^/\s"']*:[^/\s"']*@/); // no userinfo in URLs
+      expect(text).not.toMatch(/Bearer\s+[A-Za-z0-9._-]{8,}/);
+      expect(text).not.toMatch(/:\/\/[^/\s]*@/);
+      expect(text).not.toMatch(/api[_-]?key=/i);
+      expect(text).not.toMatch(/Authorization:/i);
+      expect(text).not.toMatch(/password/i);
+    });
+  }
 });

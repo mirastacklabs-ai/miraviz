@@ -1,0 +1,58 @@
+[
+  {
+    "traceId": "5b8efff798038103d269b633813fc60c",
+    "id": "0000000000000001",
+    "name": "get /checkout",
+    "timestamp": 1700000000000000,
+    "duration": 420000,
+    "localEndpoint": {
+      "serviceName": "frontend"
+    }
+  },
+  {
+    "traceId": "5b8efff798038103d269b633813fc60c",
+    "id": "0000000000000002",
+    "name": "post /order",
+    "timestamp": 1700000000020000,
+    "duration": 380000,
+    "localEndpoint": {
+      "serviceName": "checkout"
+    },
+    "parentId": "0000000000000001",
+    "tags": {
+      "error": "timeout"
+    }
+  },
+  {
+    "traceId": "5b8efff798038103d269b633813fc60c",
+    "id": "0000000000000003",
+    "name": "charge",
+    "timestamp": 1700000000050000,
+    "duration": 330000,
+    "localEndpoint": {
+      "serviceName": "payments"
+    },
+    "parentId": "0000000000000002"
+  },
+  {
+    "traceId": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+    "id": "00000000000000a1",
+    "name": "get /checkout",
+    "timestamp": 1700000001000000,
+    "duration": 90000,
+    "localEndpoint": {
+      "serviceName": "frontend"
+    }
+  },
+  {
+    "traceId": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+    "id": "00000000000000a2",
+    "name": "post /order",
+    "timestamp": 1700000001010000,
+    "duration": 70000,
+    "localEndpoint": {
+      "serviceName": "checkout"
+    },
+    "parentId": "00000000000000a1"
+  }
+]
