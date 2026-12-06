@@ -86,8 +86,12 @@ interface Step {
 function scaled(abs: number, steps: Step[]): string {
   let v = abs;
   let i = 0;
-  while (i < steps.length - 1 && round3(v) >= (steps[i] as Step).next) {
-    v /= (steps[i] as Step).next;
+  // Carry when the value reaches the next unit, or only rounds up to it at 3 digits (59.96 s -> 1 min).
+  // In the second case the quotient is just below 1 (0.999), so it is clamped to 1.
+  while (i < steps.length - 1) {
+    const next = (steps[i] as Step).next;
+    if (v < next && round3(v) < next) break;
+    v = Math.max(v / next, 1);
     i++;
   }
   return `${fmt3(v)}${(steps[i] as Step).suffix}`;

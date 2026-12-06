@@ -1,7 +1,8 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { browserSafeProblems } from "../../../tests/support/browser-safe.js";
 import { hydrateOption, joinOption, splitOption, type EChartsOptionJson } from "../src/index.js";
 
 const option: EChartsOptionJson = {
@@ -91,21 +92,105 @@ describe("hydrateOption", () => {
   });
 });
 
-describe("browser-safe modules", () => {
-  const dir = join(dirname(fileURLToPath(import.meta.url)), "../src");
+describe("browser-safe modules (§1.2)", () => {
+  const src = join(dirname(fileURLToPath(import.meta.url)), "../src");
+  const readReal = (p: string): string | undefined =>
+    existsSync(p) ? readFileSync(p, "utf8") : undefined;
+
   it.each(["format.ts", "hydrate.ts", "payload.ts", "escape.ts"])(
-    "%s uses no Node APIs and imports only browser-safe modules",
+    "%s, and everything it imports, uses no Node APIs",
     (f) => {
-      const src = readFileSync(join(dir, f), "utf8").replace(/\/\/.*$/gm, "");
-      expect(src).not.toMatch(
-        /node:|\brequire\s*\(|\bprocess\b|\bBuffer\b|__dirname|import\.meta\.url/,
-      );
-      const imports = [...src.matchAll(/from\s+["']([^"']+)["']/g)].map((m) => m[1] as string);
-      for (const i of imports) {
-        expect(i, `${f} imports ${i}`).toMatch(
-          /^\.\/(escape|format)\.js$|^\.\/contracts\/render\.js$/,
-        );
-      }
+      expect(browserSafeProblems(f, src, readReal)).toEqual([]);
     },
   );
+
+  // The checker itself: each fixture must be reported, so it cannot be bypassed by a different syntax.
+  const check = (text: string, extra: Record<string, string> = {}): string[] => {
+    const files: Record<string, string> = { "/v/a.ts": text, ...extra };
+    return browserSafeProblems("a.ts", "/v", (p) => files[p]);
+  };
+  it.each([
+    ["named import", 'import { existsSync, readFileSync } from "node:fs";'],
+    ["bare fs", 'import fs from "fs";'],
+    ["bare path", 'import * as p from "path";'],
+    ["bare os", 'import os from "os";'],
+    ["side-effect import", 'import "node:fs";'],
+    ["side-effect import, bare", 'import "fs";'],
+    ["dynamic import", 'const m = await import("node:fs");'],
+    ["dynamic import, bare", 'const m = await import("os");'],
+    ["non-literal dynamic import", "const m = await import(name);"],
+    ["export from", 'export { x } from "node:fs";'],
+    ["export star from", 'export * from "path";'],
+    ["export star as", 'export * as p from "path";'],
+    ["third-party package", 'import { x } from "left-pad";'],
+    ["runtime import of themes", 'import { themes } from "@miraviz/themes";'],
+    ["other miraviz package", 'import type { x } from "@miraviz/adapters";'],
+    [
+      "createRequire",
+      'import { createRequire } from "module";\nconst r = createRequire(import.meta.url);',
+    ],
+    ["require call", 'const fs = require("fs");'],
+    ["process", "const e = process.env.HOME;"],
+    ["globalThis.process", "const e = globalThis.process.cwd();"],
+    ["globalThis index", 'const e = globalThis["process"];'],
+    ["Buffer", 'const b = Buffer.from("x");'],
+    ["__dirname", "const d = __dirname;"],
+    ["__filename", "const d = __filename;"],
+    ["import.meta", "const u = import.meta.url;"],
+    ["relative import outside the allowlist", 'import { x } from "./errors.js";'],
+    ["relative import out of src", 'import { x } from "../../tests/x.js";'],
+    ["comment before the import", '/* c */ import fs from "node:fs";'],
+    ["a // inside a string does not hide code", 'const u = "http://x"; const p = process.env;'],
+    ["string then import", 'const u = "http://x"; import("node:fs");'],
+    ["template literal then use", "const s = `${process.env.A}`;"],
+  ])("rejects: %s", (_name, text) => {
+    expect(check(text).length, text).toBeGreaterThan(0);
+  });
+
+  it("follows allowed local imports transitively", () => {
+    const files = {
+      "/v/format.ts": 'import { y } from "./escape.js";\nexport const x = y;',
+      "/v/escape.ts":
+        'import { existsSync, readFileSync } from "node:fs";\nexport const y = readFileSync;',
+    };
+    const problems = check('import { x } from "./format.js";', files);
+    expect(problems).toEqual(['escape.ts imports "node:fs"']);
+    const files2 = {
+      "/v/format.ts": 'import { y } from "./escape.js";\nexport const x = y;',
+      "/v/escape.ts": "export const y = process.pid;",
+    };
+    expect(check('import { x } from "./format.js";', files2)).toEqual(["escape.ts uses process"]);
+    // contracts/ is type-only territory but is followed too
+    const files3 = { "/v/contracts/m.ts": 'import fs from "fs";\nexport type T = 1;' };
+    expect(check('import type { T } from "./contracts/m.js";', files3)).toEqual([
+      'contracts/m.ts imports "fs"',
+    ]);
+  });
+
+  it("accepts the allowed shapes", () => {
+    const files = {
+      "/v/escape.ts": "export const e = 1;",
+      "/v/contracts/render.ts":
+        'import type { ThemeTokens } from "@miraviz/themes";\nexport type R = ThemeTokens;',
+    };
+    expect(
+      check(
+        '// uses process in a comment: process.env\nimport type { R } from "./contracts/render.js";\n' +
+          'import { e } from "./escape.js";\nconst s = "process, Buffer, require(\'fs\')";\nexport const x = [e, s, 1 / 2, /process/];',
+        files,
+      ),
+    ).toEqual([]);
+  });
+
+  it("is not confused by a cyclic import among allowed modules", () => {
+    const files = {
+      "/v/format.ts": 'import "./escape.js";',
+      "/v/escape.ts": 'import "./format.js";',
+    };
+    expect(check('import "./format.js";', files)).toEqual([]);
+  });
+
+  it("reports a missing local file instead of passing it", () => {
+    expect(check('import "./escape.js";')).toEqual(["escape.ts does not exist"]);
+  });
 });
