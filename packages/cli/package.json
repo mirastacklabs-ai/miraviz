@@ -5,6 +5,10 @@
   "type": "module",
   "license": "Apache-2.0",
   "main": "./src/index.ts",
+  "dependencies": {
+    "@miraviz/connectors": "workspace:*",
+    "@miraviz/core": "workspace:*"
+  },
   "scripts": {
     "build": "tsup"
   }
