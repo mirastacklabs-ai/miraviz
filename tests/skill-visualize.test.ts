@@ -20,6 +20,7 @@ import {
   serializeDataset,
 } from "../packages/core/src/index.js";
 import type { ConnectorType, LogFieldMap, QueryObject } from "../packages/core/src/index.js";
+import { checkQueryShape } from "../packages/core/src/spec/query-shape.js";
 import { run } from "../packages/cli/src/index.js";
 import { snapshotPath, writeSnapshot } from "../packages/snapshot/src/index.js";
 
@@ -256,7 +257,8 @@ async function validateExample(body: string): Promise<string[]> {
     const doc = JSON.parse(out) as {
       diagnostics: Array<{ code: string; severity: string; message: string }>;
     };
-    const errs = doc.diagnostics.filter((d) => d.severity === "error");
+    // Q07: a valid example is also free of warnings (an invalid one is judged on its errors alone).
+    const errs = doc.diagnostics.filter((d) => d.severity === "error" || d.severity === "warning");
     return errs.map((d) => d.code);
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -339,6 +341,18 @@ describe("representation-rules.md", () => {
   });
 });
 
+/** Connector type a `json-fragment` query belongs to, from its guide file and keys. */
+function fragmentType(file: string, q: Record<string, unknown>): ConnectorType {
+  if (file.endsWith("logql.md")) return "loki";
+  if (file.endsWith("logsql.md")) return "victorialogs";
+  if (file.endsWith("promql-metricsql.md")) return "prometheus";
+  if (file.endsWith("elasticsearch-dsl.md")) return "elasticsearch";
+  if (file.endsWith("traceql.md")) return "tempo";
+  if (file.endsWith("pyroscope.md")) return "profile" in q ? "pprof-http" : "pyroscope";
+  if (file.endsWith("jaeger-zipkin.md")) return "serviceName" in q ? "zipkin" : "jaeger";
+  throw new Error(`no connector type for fragments in ${file}`);
+}
+
 describe("SK2 guides", () => {
   it("SKILL.md links every guide", () => {
     for (const f of GUIDE_FILES) expect(SKILL, f).toContain(`](${f})`);
@@ -377,6 +391,20 @@ describe("SK2 guides", () => {
       }
     });
 
+    it(`${f}: json-fragment blocks have a valid query shape`, () => {
+      for (const b of fences(text).filter((x) => x.info === "json-fragment")) {
+        const q = JSON.parse(b.body) as Record<string, unknown>;
+        const type = fragmentType(f, q);
+        expect(checkQueryShape(type, q), `${f}: ${b.body}`).toEqual([]);
+      }
+    });
+
+    it(`${f}: never tells the model to read data`, () => {
+      expect(text).not.toMatch(
+        /(?<!not\s)(?<!never\s)\b(read|inspect|open|look at)\b[^.\n]{0,40}\b(the )?(page|result|snapshot|raw data)\b/i,
+      );
+    });
+
     it(`${f}: links resolve and no credentials appear`, () => {
       for (const m of text.matchAll(/\]\(([^)#]+)(?:#[^)]*)?\)/g)) {
         const target = m[1]!;
@@ -385,6 +413,10 @@ describe("SK2 guides", () => {
       }
       expect(text).not.toMatch(/:\/\/[^/\s"']*:[^/\s"']*@/); // no userinfo in URLs
       expect(text).not.toMatch(/Bearer\s+[A-Za-z0-9._-]{8,}/);
+      expect(text).not.toMatch(/:\/\/[^/\s]*@/);
+      expect(text).not.toMatch(/api[_-]?key=/i);
+      expect(text).not.toMatch(/Authorization:/i);
+      expect(text).not.toMatch(/password/i);
     });
   }
 });

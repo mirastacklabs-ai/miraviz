@@ -61,7 +61,7 @@ or average over time, `default` fills missing values (`a default 0`), `WITH (...
 | a rate per service     | `sum by (service) (rate(x_total[5m]))` (gauge series)  | `trend` / `line`, no transform                                |
 | a percentile trend     | `histogram_quantile(0.95, sum by (le, service) (...))` | `trend` / `line`, no transform                                |
 | a latency distribution | `sum by (le) (rate(x_bucket[5m]))` (histogram series)  | `distribution` / `heatmap`, no transform                      |
-| the raw counter, later | `x_total` (counter series)                             | `rate` as the first transform (`E_COUNTER_NO_RATE` otherwise) |
+| a counter, rated later | `sum by (service) (x_total)`                           | `rate` as the first transform (`E_COUNTER_NO_RATE` otherwise) |
 | a ranking              | `topk(10, sum by (service) (rate(...)))`               | `ranking` / `bar-horizontal`                                  |
 
 When the query already applies `rate` or `histogram_quantile`, do not add the same transform again: the result is a
@@ -126,7 +126,7 @@ Bucket series aggregated in the query (only `le` kept), shown as a heatmap:
 }
 ```
 
-A raw counter fetched on purpose, rated on the spec side (use when the same data feeds several panels):
+The exception to pushing work into the query: a counter summed per service (still a counter, bounded by `sum by`) and rated on the spec side, for when the same data feeds several panels. Never fetch a counter unaggregated:
 
 ```json
 {
@@ -135,7 +135,7 @@ A raw counter fetched on purpose, rated on the spec side (use when the same data
   "ask": "5xx errors per service, last 3 hours",
   "time": { "from": "now-3h", "to": "now" },
   "data": {
-    "raw": { "source": "prom-prod", "query": { "expr": "http_5xx_total" } }
+    "raw": { "source": "prom-prod", "query": { "expr": "sum by (service) (http_5xx_total)" } }
   },
   "panels": [
     {

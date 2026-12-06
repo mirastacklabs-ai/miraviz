@@ -32,7 +32,7 @@ Files (Loki JSON, Elasticsearch/OpenSearch `_search` JSON, VictoriaLogs/NDJSON, 
 
 A source fetch returns at most `maxLogLines` (100,000) entries, newest first, and stops with `W_TRUNCATED`. Counting
 lines in Node is the slow, truncating way. For volume over a range, ask the backend for a metric:
-LogQL `sum by (level) (count_over_time({app="x"}[5m]))`, LogsQL `... | stats by (_time:5m, level) count() as hits`
+LogQL `sum by (level) (count_over_time({app="x"}[5m]))`, LogsQL `... | stats by (level) count() as hits` (the step comes from `time.step`)
 (see the query guides). Such an entry is `metric` data; a `log-volume` panel accepts it only from a `loki` or
 `victorialogs` source or a log entry, never from a metric file. Use line queries (with `limit`) for tables.
 

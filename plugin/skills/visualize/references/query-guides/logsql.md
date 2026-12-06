@@ -105,7 +105,7 @@ Volume computed by VictoriaLogs:
 }
 ```
 
-Lines counted on the spec side (small ranges only; prefer the stats query for long ones):
+Discouraged form: lines counted on the spec side. The plan says to push aggregation into live queries, so prefer the stats query above; use this only for small ranges:
 
 ```json
 {

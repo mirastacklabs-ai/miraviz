@@ -106,7 +106,7 @@ Volume computed by Loki, stacked by level, nothing to fetch but a matrix:
 }
 ```
 
-Lines counted on the spec side (fine for small ranges; for large ones prefer the metric query above):
+Discouraged form: lines counted on the spec side. The plan says to push aggregation into live queries, so prefer the metric query above; use this only for small ranges:
 
 ```json
 {

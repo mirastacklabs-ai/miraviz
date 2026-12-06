@@ -41,7 +41,7 @@ it needs `time`; a by-id query ignores it, but the spec still needs it (`E_TIME`
 | `traceId`     | by-id shape: 16-32 hex characters                              |
 
 Zipkin search here has **no** tags or duration filter; a `tags` or `minDuration` field is `E_QUERY_SHAPE`. The range
-from `time` is sent as `endTs` and `lookback`. To filter further, search wider and read the result in the page.
+from `time` is sent as `endTs` and `lookback`. To filter further, ask the user, or widen the search and rely only on `profile`/`validate` output.
 
 ## Limits and failures (both)
 

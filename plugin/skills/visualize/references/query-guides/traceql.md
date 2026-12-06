@@ -70,7 +70,7 @@ Slow checkout traces, as a scatter of duration over time:
     "slow": {
       "source": "tempo-prod",
       "query": {
-        "traceql": "{ resource.service.name = \"frontend\" && duration > 500ms }",
+        "traceql": "{ resource.service.name = \"checkout\" && duration > 500ms }",
         "limit": 50
       }
     }
