@@ -4,7 +4,7 @@ miraviz is a Claude Code plugin plus a deterministic CLI.
 It turns observability data (metrics, logs, traces, profiles) into interactive HTML, SVG and PNG.
 Claude drives the workflow but never reads raw data or writes chart code; the CLI profiles, validates and renders.
 Output is deterministic: the same spec, data and version give byte-identical files.
-See [docs/plan.md](docs/plan.md) for the spec.
+See the [documentation](docs/site/README.md) to install and get started, and [docs/plan.md](docs/plan.md) for the spec.
 
 Installing the plugin from git is not usable until the first release commit, which includes the built `plugin/bin/miraviz.mjs`.
 
