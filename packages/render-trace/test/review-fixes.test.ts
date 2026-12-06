@@ -122,7 +122,7 @@ describe("review fixes (PR #23)", () => {
       series: Array<{ name: string }>;
     };
     expect(opt.tooltip.trigger).toBe("item");
-    expect(opt.series[0].name).toBe("(unknown)");
+    expect(opt.series[0]!.name).toBe("(unknown)");
     expect(traceListTable(rows).rows[0]![2]).toBe("(unknown)");
   });
 
