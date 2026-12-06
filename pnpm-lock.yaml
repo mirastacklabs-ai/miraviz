@@ -65,6 +65,9 @@ importers:
       '@miraviz/snapshot':
         specifier: workspace:*
         version: link:../snapshot
+      '@miraviz/transform':
+        specifier: workspace:*
+        version: link:../transform
 
   packages/connectors:
     dependencies:

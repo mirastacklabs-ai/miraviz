@@ -1,7 +1,7 @@
 // Owning task: MT3 (profile command: summaries for data files and snapshots). contracts §5.10, §9.
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { FILE_LIMITS, MAX_FILE_BYTES } from "../constants.js";
-import type { PipelineDeps, ShapeSummary, SummarySource } from "../contracts/index.js";
+import type { LoadedData, PipelineDeps, ShapeSummary, SummarySource } from "../contracts/index.js";
 import { MiravizError } from "../errors.js";
 import { canonicalJson } from "../format.js";
 
@@ -28,6 +28,11 @@ export async function profile(deps: ProfileDeps, path: string): Promise<ShapeSum
     limits: FILE_LIMITS,
     maxBytes: MAX_FILE_BYTES,
   });
+  return summarizeLoaded(deps, loaded, path);
+}
+
+/** Summarizes data that is already loaded from `path` (shared with `validate`). */
+export function summarizeLoaded(deps: ProfileDeps, loaded: LoadedData, path: string): ShapeSummary {
   const p = loaded.provenance;
   let source: SummarySource;
   if (p.type === "file") {
