@@ -1,0 +1,57 @@
+<svg width="600" height="320" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" baseProfile="full" viewBox="0 0 600 320">
+<rect width="600" height="320" x="0" y="0" fill="#ffffff"></rect>
+<path d="M174.4 293.5L584 293.5" fill="none" pointer-events="visible" stroke="#e6eaef" class="p0-cls-0"></path>
+<path d="M174.4 247.5L584 247.5" fill="none" pointer-events="visible" stroke="#e6eaef" class="p0-cls-0"></path>
+<path d="M174.4 200.5L584 200.5" fill="none" pointer-events="visible" stroke="#e6eaef" class="p0-cls-0"></path>
+<path d="M174.4 154.5L584 154.5" fill="none" pointer-events="visible" stroke="#e6eaef" class="p0-cls-0"></path>
+<path d="M174.4 108.5L584 108.5" fill="none" pointer-events="visible" stroke="#e6eaef" class="p0-cls-0"></path>
+<path d="M174.4 62.5L584 62.5" fill="none" pointer-events="visible" stroke="#e6eaef" class="p0-cls-0"></path>
+<path d="M174.4 16.5L584 16.5" fill="none" pointer-events="visible" stroke="#e6eaef" class="p0-cls-0"></path>
+<path d="M174.4 293.5L584 293.5" fill="none" pointer-events="visible" stroke="#8c959f" stroke-linecap="round" class="p0-cls-0"></path>
+<path d="M174.5 293L174.5 298" fill="none" pointer-events="visible" stroke="#8c959f" class="p0-cls-0"></path>
+<path d="M225.5 293L225.5 298" fill="none" pointer-events="visible" stroke="#8c959f" class="p0-cls-0"></path>
+<path d="M277.5 293L277.5 298" fill="none" pointer-events="visible" stroke="#8c959f" class="p0-cls-0"></path>
+<path d="M328.5 293L328.5 298" fill="none" pointer-events="visible" stroke="#8c959f" class="p0-cls-0"></path>
+<path d="M379.5 293L379.5 298" fill="none" pointer-events="visible" stroke="#8c959f" class="p0-cls-0"></path>
+<path d="M430.5 293L430.5 298" fill="none" pointer-events="visible" stroke="#8c959f" class="p0-cls-0"></path>
+<path d="M481.5 293L481.5 298" fill="none" pointer-events="visible" stroke="#8c959f" class="p0-cls-0"></path>
+<path d="M533.5 293L533.5 298" fill="none" pointer-events="visible" stroke="#8c959f" class="p0-cls-0"></path>
+<text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" xml:space="preserve" transform="translate(166.4 293)" fill="#59636e">0 &lt;img src=x onerror=alert(1)&gt;</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" xml:space="preserve" transform="translate(166.4 246.8333)" fill="#59636e">0.5 &lt;img src=x onerror=alert(1)&gt;</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" xml:space="preserve" transform="translate(166.4 200.6667)" fill="#59636e">1 &lt;img src=x onerror=alert(1)&gt;</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" xml:space="preserve" transform="translate(166.4 154.5)" fill="#59636e">1.5 &lt;img src=x onerror=alert(1)&gt;</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" xml:space="preserve" transform="translate(166.4 108.3333)" fill="#59636e">2 &lt;img src=x onerror=alert(1)&gt;</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" xml:space="preserve" transform="translate(166.4 62.1667)" fill="#59636e">2.5 &lt;img src=x onerror=alert(1)&gt;</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" xml:space="preserve" transform="translate(166.4 16)" fill="#59636e">3 &lt;img src=x onerror=alert(1)&gt;</text>
+<text dominant-baseline="central" text-anchor="middle" style="font: normal normal 11px Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" xml:space="preserve" y="5.5" transform="translate(225.6 301)" fill="#59636e">2026-01-01 00:00:15</text>
+<text dominant-baseline="central" text-anchor="middle" style="font: normal normal 11px Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" xml:space="preserve" y="5.5" transform="translate(276.8 301)" fill="#59636e">2026-01-01 00:00:30</text>
+<text dominant-baseline="central" text-anchor="middle" style="font: normal normal 11px Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" xml:space="preserve" y="5.5" transform="translate(328 301)" fill="#59636e">2026-01-01 00:00:45</text>
+<text dominant-baseline="central" text-anchor="middle" style="font: normal normal 11px Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" xml:space="preserve" y="5.5" transform="translate(430.4 301)" fill="#59636e">2026-01-01 00:01:15</text>
+<text dominant-baseline="central" text-anchor="middle" style="font: normal normal 11px Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" xml:space="preserve" y="5.5" transform="translate(481.6 301)" fill="#59636e">2026-01-01 00:01:30</text>
+<text dominant-baseline="central" text-anchor="middle" style="font: normal normal 11px Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" xml:space="preserve" y="5.5" transform="translate(532.8 301)" fill="#59636e">2026-01-01 00:01:45</text>
+<text dominant-baseline="central" text-anchor="middle" style="font: normal normal 11px Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" xml:space="preserve" y="5.5" transform="translate(174.4 301)" fill="#59636e">2026-01-01 00:00:00</text>
+<text dominant-baseline="central" text-anchor="middle" style="font: normal normal 11px Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" xml:space="preserve" y="5.5" transform="translate(379.2 301)" fill="#59636e">2026-01-01 00:01:00</text>
+<g clip-path="url(#p0-0)">
+<path d="M174.4 200.7L379.2 108.3L584 16" fill="none" pointer-events="visible" stroke="#2563eb" stroke-width="1.5" stroke-linejoin="bevel" class="p0-cls-1"></path>
+</g>
+<defs >
+<clipPath id="p0-0">
+<path d="M173 15.3l413 0l0 278.5l-413 0Z" fill="#000" class="p0-cls-2"></path>
+</clipPath>
+</defs>
+<style ><![CDATA[
+.p0-cls-0:hover {
+pointer-events:none;
+}
+.p0-cls-2:hover {
+cursor:pointer;
+fill:rgba(0,0,0,1);
+}
+.p0-cls-1:hover {
+cursor:pointer;
+}
+
+]]>
+
+</style>
+</svg>
