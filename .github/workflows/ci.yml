@@ -26,3 +26,5 @@ jobs:
       - run: pnpm exec prettier --check .
       - run: pnpm typecheck
       - run: pnpm test
+      - name: Generated bundles are committed and up to date
+        run: git diff --exit-code -- packages/render-echarts/src/bundle/echarts-bundle.generated.ts packages/html/src/generated/
