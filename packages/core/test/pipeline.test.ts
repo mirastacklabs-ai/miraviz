@@ -14,7 +14,10 @@ async function code(p: Promise<unknown>): Promise<string | undefined> {
   return e.diagnostics?.[0] ? `${e.diagnostics[0].code}: ${e.diagnostics[0].message}` : undefined;
 }
 
-describe("pipeline skeleton", () => {
+// TEMPORARY: every stub assertion below is replaced by its owning task as the stage lands:
+//   profile -> MT3, validate -> P2, render -> P3, fetch -> P8, live / livePanel / liveSaveSnapshot / liveHtml -> P9,
+//   init -> X1 (contracts §1.4). Delete the row (and keep the real stage's own tests) when that task merges.
+describe("pipeline skeleton (TEMPORARY stubs, see the owner tasks above)", () => {
   const p = createPipeline(deps);
   it.each([
     ["profile", () => p.profile("x")],
