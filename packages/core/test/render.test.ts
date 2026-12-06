@@ -542,6 +542,21 @@ describe("render", () => {
     expect(got?.opts).toEqual({ scale: 2 });
   });
 
+  it("a raster size refusal (code E_OUTPUT_TOO_LARGE) maps to the diagnostic; other raster errors stay as thrown", async () => {
+    const big = Object.assign(new Error("raster: image too large"), { code: "E_OUTPUT_TOO_LARGE" });
+    const { deps } = makeDeps({
+      raster: {
+        rasterize: async () => {
+          throw big;
+        },
+      },
+    });
+    await expect(
+      createPipeline(deps).render(writeSpec(1), { formats: ["png"] }),
+    ).rejects.toMatchObject({ diagnostics: [{ code: "E_OUTPUT_TOO_LARGE", severity: "error" }] });
+    expect(existsSync(join(cwd, "demo.png"))).toBe(false);
+  });
+
   it("an output over 25 MiB is E_OUTPUT_TOO_LARGE and nothing is written", async () => {
     const { deps } = makeDeps({
       html: {
