@@ -29,7 +29,7 @@
    "color": "#59636e",
    "fontFamily": "Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif",
    "fontSize": 11,
-   "formatter": "$mv:time:min"
+   "formatter": "$mv:time:s"
   },
   "splitLine": {
    "show": false
@@ -66,14 +66,17 @@
      1767225720000,
      null
     ],
-    [
-     1767225780000,
-     4
-    ]
+    {
+     "value": [
+      1767225780000,
+      4
+     ],
+     "symbol": "emptyCircle",
+     "symbolSize": 6
+    }
    ],
    "type": "line",
-   "showSymbol": false,
-   "symbolSize": 6,
+   "symbol": "none",
    "connectNulls": false,
    "lineStyle": {
     "color": "#2563eb",
@@ -105,8 +108,7 @@
     ]
    ],
    "type": "line",
-   "showSymbol": false,
-   "symbolSize": 6,
+   "symbol": "none",
    "connectNulls": false,
    "lineStyle": {
     "color": "#d97706",

@@ -118,6 +118,7 @@ export declare function normalizeLevel(raw: string | undefined): NormalizedLevel
 export declare function labelKey(labels: Labels): string;                                // canonical `{k="v",…}` (§11), keys sorted, values JSON-escaped
 export declare function seriesName(labels: Labels, ctx: { color?: string; varying: string[]; metricName?: string }): string;   // §3.6 naming rule
 export declare function seriesNames(series: MetricSeries[], color?: string): string[];   // applies seriesName to a set
+export declare function namingLabel(series: MetricSeries[], color?: string): string | undefined;   // label that names the series: color, else the single differing label (D-17); renderers colour by it
 export declare function niceCeil(n: number): number;                                    // smallest of {1,2,2.5,5}×10^k ≥ n; 0 → 1
 export declare function sanitizeText(s: string, max: number): string;                    // §11 "Untrusted text"
 export declare function escapeHtml(s: string): string;                                  // & < > " ' (browser-safe)

@@ -1,10 +1,11 @@
 import {
+  namingLabel,
   normalizeLevel,
   seriesNames,
   type EChartsOptionJson,
   type EChartsPanelInput,
+  type JsonValue,
   type MetricPoint,
-  type MetricSeries,
   type NormalizedLevel,
 } from "@miraviz/core";
 import { metricInputs, placeholder, unitOf, type Obj } from "./common.js";
@@ -26,18 +27,6 @@ interface Planned {
   points: MetricPoint[];
 }
 
-/** The label that names the series, when there is exactly one (encoding.color, else the single varying label). */
-function namingLabel(series: MetricSeries[], color: string | undefined): string | undefined {
-  if (color !== undefined) return color;
-  const keys = new Set<string>();
-  for (const s of series) for (const k of Object.keys(s.labels)) keys.add(k);
-  const differing = [...keys].sort().filter((k) => {
-    const vals = new Set(series.map((s) => (Object.hasOwn(s.labels, k) ? `v${s.labels[k]}` : "a")));
-    return vals.size > 1;
-  });
-  return differing.length === 1 ? differing[0] : undefined;
-}
-
 function planLines(input: EChartsPanelInput): Planned[] {
   const series = metricInputs(input).flatMap((i) => i.data.series);
   const color = input.panel.encoding?.color;
@@ -56,8 +45,8 @@ function planLines(input: EChartsPanelInput): Planned[] {
   });
 }
 
-/** Sum points by timestamp (null only when every contribution is null); output sorted by time. */
-function sumPoints(lists: MetricPoint[][]): MetricPoint[] {
+/** Sum points by timestamp (null only when every contribution is null). */
+function sumPoints(lists: MetricPoint[][]): Map<number, number | null> {
   const acc = new Map<number, number | null>();
   for (const pts of lists) {
     for (const [ts, v] of pts) {
@@ -65,10 +54,14 @@ function sumPoints(lists: MetricPoint[][]): MetricPoint[] {
       acc.set(ts, v === null ? (cur ?? null) : (cur ?? 0) + v);
     }
   }
-  return [...acc.entries()].sort((a, b) => a[0] - b[0]);
+  return acc;
 }
 
-/** `bar` (log-volume): one stacked series per level (or `encoding.color`) value. */
+/** D-30: a bar series whose (non-level) colour label is missing is grouped and named this. */
+const NONE = "(none)";
+
+/** `bar` (log-volume): one stacked series per level (or `encoding.color`) value. Every series carries the same
+ *  sorted timestamps (null where it has no point), so stacking aligns by time, not by index. */
 function planStack(input: EChartsPanelInput): Planned[] {
   const label = input.panel.encoding?.color ?? "level";
   const isLevel = label === "level";
@@ -76,7 +69,7 @@ function planStack(input: EChartsPanelInput): Planned[] {
   for (const i of metricInputs(input)) {
     for (const s of i.data.series) {
       const raw = s.labels[label];
-      const key = isLevel ? normalizeLevel(raw) : (raw ?? "");
+      const key = isLevel ? normalizeLevel(raw) : (raw ?? NONE);
       const g = groups.get(key);
       if (g) g.push(s.points);
       else groups.set(key, [s.points]);
@@ -85,12 +78,45 @@ function planStack(input: EChartsPanelInput): Planned[] {
   const keys = isLevel
     ? LEVEL_ORDER.filter((l) => groups.has(l))
     : [...groups.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  const sums = keys.map((k) => sumPoints(groups.get(k) as MetricPoint[][]));
+  const times = [...new Set(sums.flatMap((m) => [...m.keys()]))].sort((a, b) => a - b);
   const { palette, levels } = input.theme;
   return keys.map((k, i) => ({
     name: k,
     color: isLevel ? levels[k as NormalizedLevel] : (palette[i % palette.length] as string),
-    points: sumPoints(groups.get(k) as MetricPoint[][]),
+    points: times.map((t): MetricPoint => [
+      t,
+      (sums[i] as Map<number, number | null>).get(t) ?? null,
+    ]),
   }));
+}
+
+/** x-axis label precision from the data span: < 5 min seconds, < 2 days minutes, else day. */
+function timePrecision(planned: Planned[]): "s" | "min" | "day" {
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const p of planned) {
+    for (const [ts] of p.points) {
+      if (ts < lo) lo = ts;
+      if (ts > hi) hi = ts;
+    }
+  }
+  const span = hi - lo;
+  if (!(span >= 5 * 60_000)) return "s";
+  return span < 2 * 86_400_000 ? "min" : "day";
+}
+
+/** Line/area point data: a point with no connected neighbour (null or missing on both sides) is invisible as a
+ *  line, so it becomes a data item that carries its own symbol; all other points stay plain `[ts, value]`. */
+function lineData(points: MetricPoint[]): JsonValue[] {
+  return points.map((p, i): JsonValue => {
+    const [ts, v] = p;
+    const prev = points[i - 1]?.[1] ?? null;
+    const next = points[i + 1]?.[1] ?? null;
+    return v !== null && prev === null && next === null
+      ? { value: [ts, v], symbol: "emptyCircle", symbolSize: 6 }
+      : [ts, v];
+  });
 }
 
 /** line, area and bar (log-volume). */
@@ -108,11 +134,10 @@ export function buildCartesian(input: EChartsPanelInput): EChartsOptionJson {
   };
 
   const series: Obj[] = planned.map((p, i) => {
-    const data = p.points.map(([ts, v]) => [ts, v]);
     const base: Obj = {
       id: `s${i}`,
       name: p.name,
-      data,
+      data: chart === "bar" ? p.points.map(([ts, v]) => [ts, v]) : lineData(p.points),
     };
     if (chart === "bar") {
       return {
@@ -126,8 +151,7 @@ export function buildCartesian(input: EChartsPanelInput): EChartsOptionJson {
     const line: Obj = {
       ...base,
       type: "line",
-      showSymbol: p.points.length <= 1,
-      symbolSize: 6,
+      symbol: "none",
       connectNulls: false,
       lineStyle: { color: p.color, width: 1.5 },
       itemStyle: { color: p.color },
@@ -146,7 +170,7 @@ export function buildCartesian(input: EChartsPanelInput): EChartsOptionJson {
       type: "time",
       axisLine: { lineStyle: { color: theme.color.axis } },
       axisTick: { lineStyle: { color: theme.color.axis } },
-      axisLabel: { ...text, formatter: placeholder("time", "min") },
+      axisLabel: { ...text, formatter: placeholder("time", timePrecision(planned)) },
       splitLine: { show: false },
     },
     yAxis: {

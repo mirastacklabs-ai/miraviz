@@ -42,7 +42,7 @@
     "show": true,
     "offsetCenter": [
      0,
-     "260%"
+     27
     ],
     "color": "#59636e",
     "fontFamily": "Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif",
@@ -103,7 +103,7 @@
     "show": true,
     "offsetCenter": [
      0,
-     "260%"
+     27
     ],
     "color": "#59636e",
     "fontFamily": "Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif",

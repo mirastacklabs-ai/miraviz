@@ -29,7 +29,7 @@
    "color": "#59636e",
    "fontFamily": "Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif",
    "fontSize": 11,
-   "formatter": "$mv:time:min"
+   "formatter": "$mv:time:s"
   },
   "splitLine": {
    "show": false

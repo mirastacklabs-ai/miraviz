@@ -19,6 +19,19 @@ export function metric(
   };
 }
 
+/** Series with explicit timestamps (ms) per point. */
+export function metricAt(
+  series: Array<{ labels: Record<string, string>; points: Array<[number, number | null]> }>,
+  unit?: string,
+): MetricData {
+  return {
+    kind: "metric",
+    series: series.map((s) => ({ labels: s.labels, points: s.points })),
+    meta: { type: "gauge", ...(unit ? { unit } : {}), step: STEP },
+    truncation: { truncated: false, hits: [] },
+  };
+}
+
 export function input(
   chart: Panel["chart"],
   datas: MetricData[],
