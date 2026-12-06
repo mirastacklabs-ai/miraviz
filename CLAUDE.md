@@ -13,6 +13,8 @@ interactive HTML / SVG / PNG. Built entirely by Claude agents, orchestrated from
 - **Deviation = stop.** If the plan is wrong, ambiguous, or impossible, stop and ask the user (AskUserQuestion).
   Never decide silently. Once the user decides, record the change in `DECISIONS.md` (decision, options,
   reason) and update `plan.md` / `execution.md` in the same PR.
+- `docs/contracts.md` holds the frozen interfaces (task A2). Implement exactly those names and shapes; changing them
+  follows the deviation rule. `DECISIONS.md` decisions are binding too.
 - Open decisions in plan §14 are the user's. Never assume an answer.
 
 ## Non-negotiables from the plan
