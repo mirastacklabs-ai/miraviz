@@ -26,7 +26,7 @@
     "#f472b6",
     "#a3e635",
     "#9ca3af",
-    "#facc15"
+    "#fb923c"
   ],
   "sequential": [
     "#0b1e33",
@@ -40,9 +40,9 @@
     "#c9e1f8"
   ],
   "diverging": { "negative": "#3fb950", "neutral": "#21262d", "positive": "#f85149" },
-  "flame": ["#b45353", "#b97a3e", "#b39a35", "#7da13a", "#44a06a", "#3a9aa8", "#6b78c4", "#a864b8"],
+  "flame": ["#b45353", "#9d6734", "#847127", "#607b2c", "#378155", "#2f7e89", "#626eb4", "#985aa7"],
   "levels": {
-    "trace": "#6e7681",
+    "trace": "#7d8590",
     "debug": "#22d3ee",
     "info": "#60a5fa",
     "warn": "#fbbf24",

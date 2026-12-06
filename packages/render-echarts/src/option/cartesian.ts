@@ -8,7 +8,7 @@ import {
   type MetricPoint,
   type NormalizedLevel,
 } from "@miraviz/core";
-import { metricInputs, placeholder, unitOf, type Obj } from "./common.js";
+import { metricInputs, placeholder, timeAxisLabelLayout, unitOf, type Obj } from "./common.js";
 
 /** Level order for the log-volume stack (contracts §3.6). */
 const LEVEL_ORDER: readonly NormalizedLevel[] = [
@@ -91,6 +91,19 @@ function planStack(input: EChartsPanelInput): Planned[] {
   }));
 }
 
+/** Time extent (ms) of the planned series; 0 when there are fewer than two distinct timestamps. */
+function spanMs(planned: Planned[]): number {
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const p of planned) {
+    for (const [ts] of p.points) {
+      if (ts < lo) lo = ts;
+      if (ts > hi) hi = ts;
+    }
+  }
+  return hi > lo ? hi - lo : 0;
+}
+
 /** x-axis label precision from the data span: < 5 min seconds, < 2 days minutes, else day. */
 function timePrecision(planned: Planned[]): "s" | "min" | "day" {
   let lo = Infinity;
@@ -133,6 +146,14 @@ export function buildCartesian(input: EChartsPanelInput): EChartsOptionJson {
     fontSize: theme.font.sizeSmall,
   };
 
+  const precision = timePrecision(planned);
+  const labels = timeAxisLabelLayout(
+    precision,
+    input.size.width,
+    theme.font.sizeSmall,
+    spanMs(planned),
+  );
+
   const series: Obj[] = planned.map((p, i) => {
     const base: Obj = {
       id: `s${i}`,
@@ -165,12 +186,19 @@ export function buildCartesian(input: EChartsPanelInput): EChartsOptionJson {
     useUTC: true,
     backgroundColor: theme.color.background,
     textStyle: { color: theme.color.text, fontFamily: theme.font.sans },
-    grid: { left: 8, right: 16, top: showLegend ? 36 : 16, bottom: 8, containLabel: true },
+    grid: {
+      left: labels.left,
+      right: labels.right,
+      top: showLegend ? 36 : 16,
+      bottom: 8,
+      containLabel: true,
+    },
     xAxis: {
       type: "time",
       axisLine: { lineStyle: { color: theme.color.axis } },
       axisTick: { lineStyle: { color: theme.color.axis } },
-      axisLabel: { ...text, formatter: placeholder("time", timePrecision(planned)) },
+      axisLabel: { ...text, formatter: placeholder("time", precision), hideOverlap: true },
+      splitNumber: labels.splitNumber,
       splitLine: { show: false },
     },
     yAxis: {
