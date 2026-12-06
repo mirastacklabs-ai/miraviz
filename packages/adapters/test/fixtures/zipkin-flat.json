@@ -1,0 +1,29 @@
+[
+  {
+    "traceId": "5b8efff798038103d269b633813fc60c",
+    "id": "eee19b7ec3c1b174",
+    "name": "get /cart",
+    "kind": "SERVER",
+    "timestamp": 1700000000000000,
+    "duration": 50000,
+    "localEndpoint": { "serviceName": "checkout", "ipv4": "10.0.0.1" },
+    "tags": { "http.method": "GET", "error": "timeout", "__proto__": "polluted" },
+    "annotations": [{ "timestamp": 1700000000001000, "value": "ws" }]
+  },
+  {
+    "traceId": "5b8efff798038103d269b633813fc60c",
+    "id": "eee19b7ec3c1b175",
+    "parentId": "eee19b7ec3c1b174",
+    "name": "query",
+    "timestamp": 1700000000010000,
+    "duration": 10000,
+    "localEndpoint": { "serviceName": "postgres" },
+    "tags": { "db.rows": "3" }
+  },
+  {
+    "traceId": "1234567890abcdef",
+    "id": "00000000000000ab",
+    "timestamp": 1700000001000000,
+    "localEndpoint": { "serviceName": "short" }
+  }
+]

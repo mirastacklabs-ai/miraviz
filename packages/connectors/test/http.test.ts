@@ -377,6 +377,17 @@ describe("secret scrubbing", () => {
     expect(e.message).not.toContain("a%22b%20c");
     expect(e.message).not.toContain('a\\"b');
   });
+  it("catches the Go-style JSON escaping of <, > and &", async () => {
+    const h = harness(
+      [errAt(400, { body: 'echo {"t":"a\\u003cb\\u0026c"} and {"t":"a\\u003Cb"}' })],
+      { auth: { type: "bearer", tokenEnv: "T" } },
+      { T: "a<b&c" },
+    );
+    const e = await failure(h.http.request(get(), sig()));
+    expect(e.message).not.toContain("u003c");
+    expect(e.message).not.toContain("u0026");
+    expect(e.message).toContain("***");
+  });
   it("a secret straddling the 300-char cut is scrubbed before cutting", async () => {
     const h = harness(
       [errAt(400, { body: "z".repeat(270) + "tok-fake-SECRET" })],

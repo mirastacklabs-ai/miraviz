@@ -42,11 +42,11 @@ Status legend: ⬜ todo · 🟡 in progress · 🔍 in review · ✅ done · ⛔
 | A4 | M0 | schema/v1.json + type generation + spec parse | sonnet | 3 | A2, A3 | T+5 → 8h | Mon 07 Dec | ✅ | [#5](https://github.com/mirastacklabs-ai/miraviz/pull/5) |
 | A5 | M0 | Core packages: model types, SvgNode serializer, themes, golden-test harness, shared helpers (contracts Q26), pipeline skeleton | sonnet | 6 | A2, A3 | T+5 → 8h | **Mon 07 Dec** | ✅ | [#3](https://github.com/mirastacklabs-ai/miraviz/pull/3) |
 | A5b | M0 | Core test hardening (A5 test-review follow-up, 21 items) | sonnet | 2 | A5 | T+8 → 10h | Tue 08 Dec | ✅ | [#7](https://github.com/mirastacklabs-ai/miraviz/pull/7) |
-| MT4 | M1 | render-echarts: line, area, bar, stat | sonnet | 4.5 | A4, A5 | T+8 → 12.5h | Tue 08 Dec | 🟡 | |
-| P1 | M1 | HTML shell: template, inliner, CSP, ECharts custom build, synced zoom | sonnet | 6 | A4, A5 | T+8 → 14h | Tue 08 Dec | 🟡 | |
+| MT4 | M1 | render-echarts: line, area, bar, stat | sonnet | 4.5 | A4, A5 | T+8 → 12.5h | Tue 08 Dec | 🔍 | [#14](https://github.com/mirastacklabs-ai/miraviz/pull/14) |
+| P1 | M1 | HTML shell: template, inliner, CSP, ECharts custom build, synced zoom | sonnet | 6 | A4, A5 | T+8 → 14h | Tue 08 Dec | 🔍 | [#13](https://github.com/mirastacklabs-ai/miraviz/pull/13) |
 | MT1 | M1 | Metric adapters: Prom matrix, VM export, CSV, OTLP + type inference | sonnet | 4.5 | A5 | T+14 → 18.5h | Wed 09 Dec | ✅ | [#10](https://github.com/mirastacklabs-ai/miraviz/pull/10) |
-| MT2 | M1 | Transforms: rate, agg by, histogram_quantile, topk, filter, resample, LTTB | sonnet | 4.5 | A4, A5 | T+29 → 33.5h | Fri 11 Dec | ⬜ | |
-| MT3 | M1 | Metric profile summary + `profile` command (≤ 4 KB) | sonnet | 3 | MT1 | T+30.5 → 33.5h | Fri 11 Dec | ⬜ | |
+| MT2 | M1 | Transforms: rate, agg by, histogram_quantile, topk, filter, resample, LTTB | sonnet | 4.5 | A4, A5 | T+29 → 33.5h | Fri 11 Dec | 🔍 | [#15](https://github.com/mirastacklabs-ai/miraviz/pull/15) |
+| MT3 | M1 | Metric profile summary + `profile` command (≤ 4 KB) | sonnet | 3 | MT1 | T+30.5 → 33.5h | Fri 11 Dec | 🔍 | [#16](https://github.com/mirastacklabs-ai/miraviz/pull/16) |
 | SK1 | M1 | visualize SKILL.md + spec reference + representation rules | sonnet | 3 | A4 | T+39.5 → 42.5h | **Mon 14 Dec** | ⬜ | |
 | P3 | M2 | `render` command + SVG SSR + multi-panel composition | sonnet | 4.5 | P1, MT4 | T+24.5 → 29h | Thu 10 Dec | ⬜ | |
 | P4 | M2 | PNG via resvg-wasm + bundled fonts | sonnet | 3 | P3 | T+36.5 → 39.5h | Fri 11 Dec | ⬜ | |
@@ -56,26 +56,26 @@ Status legend: ⬜ todo · 🟡 in progress · 🔍 in review · ✅ done · ⛔
 | X1 | M2 | CLI `init`, `examples`, `serve <file.html>` + example bundling (contracts Q26) | sonnet | 4.5 | MT3, P3 | T+44 → 48.5h | Mon 14 Dec | ⬜ | |
 | MT5 | M2 | Metric semantic rules (counter, histogram, series, units, warnings) + fixtures | sonnet | 3 | P2, MT3 | T+44 → 47h | **Mon 14 Dec** | ⬜ | |
 | P11 | M3 | Docker compose: all backends, seeded synthetic data | sonnet | 4.5 | A3 | T+3 → 7.5h | Mon 07 Dec | ✅ | [#4](https://github.com/mirastacklabs-ai/miraviz/pull/4) |
-| P6 | M3 | Sources config + schema, env/.env.local, `sources list/test` | sonnet | 3 | A4 | T+8 → 11h | Tue 08 Dec | 🔍 | [#12](https://github.com/mirastacklabs-ai/miraviz/pull/12) |
+| P6 | M3 | Sources config + schema, env/.env.local, `sources list/test` | sonnet | 3 | A4 | T+8 → 11h | Tue 08 Dec | ✅ | [#12](https://github.com/mirastacklabs-ai/miraviz/pull/12) |
 | P7 | M3 | Connector framework: HTTP, auth, limits, timeouts, F_* + recorded fixtures | sonnet | 4.5 | A5 | T+8 → 12.5h | Tue 08 Dec | ✅ | [#6](https://github.com/mirastacklabs-ai/miraviz/pull/6) |
-| P8 | M3 | Snapshot format + `fetch` + gitignore warning | sonnet | 3 | P6, P7 | T+12.5 → 15.5h | Tue 08 Dec | ⬜ | |
+| P8 | M3 | Snapshot format + `fetch` + gitignore warning | sonnet | 3 | P6, P7 | T+12.5 → 15.5h | Tue 08 Dec | 🔍 | [#17](https://github.com/mirastacklabs-ai/miraviz/pull/17) |
 | P9 | M3 | Live server: loopback, token, Host check, panel API, caps + security tests | opus | 7.5 | P8, P1 | T+15.5 → 23h | Wed 09 Dec | ⬜ | |
 | P10 | M3 | Live page: time picker, zoom-to-query, refresh, source dropdown, save snapshot | sonnet | 7.5 | P9 | T+23 → 30.5h | Thu 10 Dec | ⬜ | |
 | MT6 | M3 | `prometheus` connector (VM/Thanos/Mimir, step, time injection) | sonnet | 3 | P7 | T+33.5 → 36.5h | Fri 11 Dec | ⬜ | |
 | MT7 | M3 | Metrics integration (Prometheus, VM) + E2E file→HTML and live | sonnet | 3 | MT6, P11, P3, P10, MT2, MT3 | T+44 → 47h | **Mon 14 Dec** | ⬜ | |
-| PR1 | M4 | Profile adapters: pprof, collapsed, speedscope, .cpuprofile | sonnet | 6 | A5 | T+11 → 17h | Wed 09 Dec | 🔍 | [#9](https://github.com/mirastacklabs-ai/miraviz/pull/9) |
+| PR1 | M4 | Profile adapters: pprof, collapsed, speedscope, .cpuprofile | sonnet | 6 | A5 | T+11 → 17h | Wed 09 Dec | ✅ | [#9](https://github.com/mirastacklabs-ai/miraviz/pull/9) |
 | PR3 | M4 | render-flame: SVG + interactive HTML + diff | sonnet | 7.5 | A4, A5, P1 | T+17 → 24.5h | Thu 10 Dec | ⬜ | |
 | PR4 | M4 | `pyroscope` + `pprof-http` connectors | sonnet | 4.5 | P7 | T+29 → 33.5h | Fri 11 Dec | ⬜ | |
 | PR2 | M4 | Profile summary + self/total/diff transforms | sonnet | 3 | PR1 | T+33.5 → 36.5h | Fri 11 Dec | ⬜ | |
 | PR5 | M4 | Profiles integration + E2E | sonnet | 3 | PR2–4, P11, P10 | T+41 → 44h | **Mon 14 Dec** | ⬜ | |
 | D7 | M5 | **User:** decide §14 #7 (VictoriaTraces API) | user | 0.5 | — | T+0 → 0.5h | Mon 07 Dec | ✅ | — |
-| TR1 | M5 | Trace adapters: OTLP, Jaeger, Zipkin | sonnet | 4.5 | A5 | T+18.5 → 23h | Wed 09 Dec | 🔍 | [#11](https://github.com/mirastacklabs-ai/miraviz/pull/11) |
+| TR1 | M5 | Trace adapters: OTLP, Jaeger, Zipkin | sonnet | 4.5 | A5 | T+18.5 → 23h | Wed 09 Dec | ✅ | [#11](https://github.com/mirastacklabs-ai/miraviz/pull/11) |
 | TR3 | M5 | render-trace: waterfall + trace list | sonnet | 7.5 | A4, A5, P1 | T+17 → 24.5h | Thu 10 Dec | ⬜ | |
 | TR4 | M5 | Connectors: jaeger (legacy + api_v3, D-16; +VictoriaTraces), tempo, zipkin | sonnet | 7.5 | P7, D7 | T+29 → 33.5h | Fri 11 Dec | ⬜ | |
 | TR2 | M5 | Trace profile summary | sonnet | 1.5 | TR1 | T+36.5 → 38h | Fri 11 Dec | ⬜ | |
 | TR5 | M5 | Traces integration + perf (1k spans < 1 s) | sonnet | 3 | TR2–4, P11, P10 | T+47 → 50h | **Tue 15 Dec** | ⬜ | |
 | D8 | M6 | **User:** decide §14 #8 (ES/OpenSearch versions) | user | 0.5 | — | T+0 → 0.5h | Mon 07 Dec | ✅ | — |
-| LG1 | M6 | Log adapters: Loki, ES/OS, NDJSON/VictoriaLogs, OTLP | sonnet | 4.5 | A5 | T+12.5 → 17h | Wed 09 Dec | 🔍 | [#8](https://github.com/mirastacklabs-ai/miraviz/pull/8) |
+| LG1 | M6 | Log adapters: Loki, ES/OS, NDJSON/VictoriaLogs, OTLP | sonnet | 4.5 | A5 | T+12.5 → 17h | Wed 09 Dec | ✅ | [#8](https://github.com/mirastacklabs-ai/miraviz/pull/8) |
 | LG3 | M6 | Volume-by-level chart + virtualized log table | sonnet | 6 | P1, MT4 | T+23 → 29h | Thu 10 Dec | ⬜ | |
 | LG4 | M6 | Connectors: loki, elasticsearch, victorialogs | sonnet | 4.5 | P7, D8 | T+24.5 → 29h | Thu 10 Dec | ⬜ | |
 | LG2 | M6 | Log summary + count_over_time, group_by_level | sonnet | 3 | LG1 | T+33.5 → 36.5h | Fri 11 Dec | ⬜ | |
@@ -106,38 +106,70 @@ Bold ETA = milestone complete. Milestone acceptance criteria are in [plan.md §1
 | M7 | Charts, layouts, gallery | Tue 15 Dec | ⬜ |
 | M8 | Docs, eval, release | Wed 16 Dec | ⬜ |
 
-## Session handoff (2026-12-06, orchestrator session 1 → 2)
+## Session handoff (2026-12-06, orchestrator session 2 → 3)
 
-**Done:** A1, A2 (#2, contracts frozen), A3 (#1), A5 (#3), A6, D7, D8, P11 (#4: all 5 profiles incl. logs-compat pass;
-`it.sh endpoints`, `evalTime()`, Tempo search window 24h). Decisions D-01..D-16 in `DECISIONS.md`.
+**Merged this session:** A4 (#5), P7 (#6), A5b (#7), MT1 (#10), P6 (#12), LG1 (#8), PR1 (#9), TR1 (#11; all 15 non-snapshot adapters now registered). Earlier: A1–A3, A5, A6,
+D7, D8, P11. Decisions D-01..D-30 in `DECISIONS.md` (D-23..D-30 are orchestrator decisions for later user review).
 
-**Open PRs at handoff.** All agents finished and pushed; nothing is running. Each PR has green CI and awaits review + merge.
+**Rule change (user, 2026-12-06, this project only):** the orchestrator decides contract gaps itself and logs each in
+DECISIONS.md as "(orchestrator)". Ask the user only about scope, weaker security, plan §14, publishing, force-push.
+**No force-push and no rebase of pushed branches**; agents update with `git merge origin/main` and push normally.
 
-| Task | Branch | State at handoff | Next step for the orchestrator |
+**State at handoff: nothing is running.** All session-2 agents finished. Each PR below has green CI on its own head.
+
+| Task | PR | State | Next step |
 |---|---|---|---|
-| **A4** | `task/A4-schema` (PR #5, CI green) | Done by the agent: 556 tests; generated types match A5's hand-written ones exactly; 256 KiB cap + filter-regex checks added. It added a one-line import-graph exception so core can import `schema/v1.json` (accepted; alternatively copy the schema into core at build time) | qa-reviewer → fix P0/P1 → merge. A4 unblocks P1, MT4, MT2, P2, P6, SK1. |
-| **P7** | `task/P7-connectors` (PR #6, CI green) | Done by the agent: 85 new tests; API = `createConnectorRuntime`, `createSharedHttp().client(source)`, fixture harness in `packages/connectors/test/harness/`; register connectors in `src/registry.ts`. Its 8 interpretation choices are in the PR report, incl. (7) pprof-http needs a per-request timeout the contract lacks (PR4 must resolve) and (2) a size-refusal regex MT6/LG4 must confirm | qa-reviewer (security: scrubbing, redirects, gzip bomb, path injection) → fix P0/P1 → merge. Unblocks P8 (with P6), MT6, PR4, TR4, LG4. |
-| **A5b** | `task/A5b-core-tests` (PR #7, CI green) | Done by the agent: 437 tests; fixed 4 source bugs the tests exposed (`formatValue` carries at 59.96 s and 1024 B, `seriesNames` partial-label rule, `protoWrite` ≥ 2^64 now throws); golden update refused only on hosted CI (dev.sh sets `CI=true`). Open contract mismatch: §5.9 says `style` containing `url(` throws, code allows local `url(#id)` | Check the 4 source fixes against contracts → merge **after A4**, then rebase: A5b moved the import-graph rules to `tests/support/graph.ts`, so re-add A4's `schema/v1.json` exception there. Decide the §5.9 `style url(` mismatch (contract wins unless amended). |
+| **P8** (critical path) | #17 | done: @miraviz/snapshot (§7), `miraviz-snapshot` adapter at slot 1 + parseFile branch, pipeline `fetch` + CLI `fetch`, gitignore warning; 111 tests | 1. `gh pr update-branch 17` and confirm CI: it was built before TR1 merged; the merge is textually clean, but the `framework.test.ts` registry-order assertion may need the 3 trace adapters. 2. qa-reviewer (opus, security: secrets in snapshots, write-target realpath, its 9 PR-body choices, incl. the interim `core/src/pipeline/fetch-reference.ts` that P2 must replace with `runRules`, core serialising spans itself, and the snapshot head-detection fallback). 3. Fix, then merge. Unblocks P9 (with P1). |
+| **MT2** | #15 | done: all 19 §3.7 ops + applyTransforms/shapeOf/LTTB, 76 tests | qa-reviewer (check its choices: rate Δt≤0 skipped, histogram_quantile Prometheus semantics, count_over_time zero-fill, bucketize bounds, diff ordering, downsample null segments) → fix → merge |
+| **MT3** | #16 | done: metric summarize (shared ≤ 4 KB reduction ladder in `packages/profile/src/caps.ts` for LG2/TR2/PR2), pipeline.profile, CLI `profile`; ~55 tests | qa-reviewer (≤ 4096-byte guarantee, sanitizeText, its 8 choices incl. the 4095-byte budget and a new core `profileFile` export) → fix → merge. After P8 merges, replace the placeholder CLI snapshot test. |
 
-**Merge order:** A4 (#5) → P7 (#6) → A5b (#7, rebase after A4). All three have green CI; each still needs its review step.
+Several of these PRs hand-edited `pnpm-lock.yaml` importers and touch shared files (cli helpers, pipeline stubs,
+`pipeline.test.ts`). Merge them one at a time, running `gh pr update-branch` and re-checking CI before each.
 
-**On resume:**
-1. Check `gh pr list`, `git worktree list`, `docker ps` (only the `miraviz-it` project is ours) and `pgrep -fl "docker pull|it.sh"` for stray waiters.
-2. A branch without a PR means its agent died: dispatch a fresh agent to finish from that branch.
-3. Then launch the next tasks, at most 4 lanes, critical path first:
-   - P6 → P8 → P9 → P10 (needs A4 and P7);
-   - after A4: P1, MT4, P2, SK1;
-   - needing only A5: MT1, PR1, TR1, LG1;
-   - after P7: MT6, PR4, TR4, LG4.
-4. Re-baseline ETAs after M1 merges: tasks so far took 10–30 agent-minutes against hour-level estimates.
+**Open PRs waiting for a fix lane (reviews done, no P0/P1):**
+- **P1 (#13, HTML shell)** — fix before merge. Most important (P2):
+  - Q01: CI never verifies the committed generated files. `pnpm test` rebuilds them first, so add
+    `git diff --exit-code -- packages/render-echarts/src/bundle/echarts-bundle.generated.ts packages/html/src/generated/`
+    in ci.yml after the tests (or stop regenerating in test).
+  - Q02: the build-time `</script`/`<!--` check and the DOM-safety test must loop over every widget script
+    (table/flame/waterfall), `ECHARTS_BUNDLE_JS` and both bootstraps.
 
-**Orchestration lessons:**
-- Tracker status edits: split the row on `" | "` and set cells 9–10. Never edit by character offset (it merged rows once).
-- Colima shares only `$HOME`, so worktrees and bind mounts must sit under the repo (`.claude/worktrees/`), never the scratchpad.
-- Other projects' containers share the Docker host. Never stop or prune them.
-- Agents have reported CI "pass" from stale runs. Confirm the latest run with `gh pr checks <n> --watch --fail-fast`.
-- qa-reviewer has a turn limit. Keep review briefs scoped; if it stops, ask it to deliver the report.
-- Session scratchpad files (review notes, helpers) don't survive the session. Put review findings into the agent message itself.
+  P3s:
+  - Validate `config.columns` ∈ 1..4 before writing it into `style`.
+  - Throw E_INTERNAL when `input.mode` ≠ `config.mode`, or when a live page carries non-empty data.
+  - live.ts: validate the payload's id/shape; add a per-panel request counter so stale responses are dropped.
+  - Clear stale notices in `showState`; wrap all of `renderPanel` in try; show an error when a JSON block fails to parse.
+  - Amend contracts §5.8 for D-28 and D-29.
+- **MT4 (#14, render-echarts)** — merge after P1 (lockfile `packages/render-echarts` entry conflicts). Fix first:
+  - P2s:
+    - Isolated points (null on both sides) are invisible: show symbols for them.
+    - x-axis label precision should come from the data span (s < 5 min, min < 2 d, else day).
+    - Stat tiles need fit logic for many series and long names, with a many-series golden.
+    - Add an SVG test for an all-null stat.
+    - D-30: a missing non-level colour label is named `(none)`.
+  - P3s:
+    - Reuse core's naming-label logic (D-17 consistent colours).
+    - Handle `<style>` explicitly in the class rewrite, with a test.
+    - Use `echarts/core` with explicit `use([...])` in ssr.ts.
+    - Same-unit fixtures; real name assertions.
+    - Hostile unit and hostile bar-chart cases.
+    - Align stacked bars by timestamp.
+
+**Next tasks to launch (≤ 4 lanes, critical path first):**
+1. P1 fix → merge, then MT4 fix → merge.
+2. P8 review → fix → merge → **P9** (opus; live server; needs P8 + P1) → P10.
+3. Unblocked now: P2 (validator; reuse A4 helpers), SK1, MT6 (prometheus connector), LG4, TR4, PR4, LG2, PR2, TR2 (after TR1), P3 (after P1 + MT4).
+4. Re-baseline ETAs: tasks run 10–30 agent-min vs hour estimates; M0 code is done, verify M0 acceptance (plan §13) and mark the milestone.
+
+**Orchestration lessons (session 2):**
+- Merge order for PRs touching one registry/list file: merge one, then `git merge origin/main` on the next (the
+  `framework.test.ts` order list and "unregistered format" test need updating each time; use `miraviz-snapshot`
+  until P8 lands, then a fake id).
+- `gh pr update-branch <n>` merges main into a PR branch without force (use when a green PR is just behind main).
+- Verify CI on the PR head SHA (`gh run list --branch <b> --limit 1 --json headSha,conclusion`) before merging.
+- qa-reviewer briefs: keep them scoped (the A4 reviewer ran out of budget; a second narrow review finished the job).
+- Tracker edits: the scratchpad helper is gone with the session; edit status cells by splitting rows on " | " (cells 9–10).
+- Containers named `golang:*` and random-named `node:22-bookworm` ones often belong to other projects or lanes; never stop them.
 
 ## Handoff notes (cross-task)
 
@@ -151,8 +183,9 @@ Things a task must pick up from earlier work. Repeat the relevant lines in each 
 - **TR1:** adapters go in `packages/adapters/src/formats/<format-id>.ts`, registered in MT1's `src/registry.ts` in §5.1.1 order.
 - **TR1 (user-decided, implemented in #11):** D-21: otlp-traces adapter + §5.1.1 row 7 accept `{"result":{resourceSpans}}` (Jaeger /api/v3, also NDJSON of such objects) and Tempo v2 `{"trace":{…}}`. D-22: Jaeger/Zipkin hex ids ≤ 32/16 chars kept lowercase, unpadded; OTLP keeps the literal base64 rule. Add both to DECISIONS.md + contracts §5.1.1/§5.1.2.
 - **Git:** agents never force-push or rebase a pushed branch (needs user approval each time); update with `git merge origin/main`.
-- **For user review (orchestrator decisions):** D-23..D-27 in DECISIONS.md. The user may overturn any of them.
+- **For user review (orchestrator decisions):** D-23..D-30 in DECISIONS.md. The user may overturn any of them.
 - **CLI follow-up (X1/P3):** `--help` / unknown-command output with `--json` is not the §9 failure envelope (cli.ts); fix when touching the CLI shell.
+- **PR3, TR3, LG3 (D-28):** widgets get the full PanelData (payload in `data.widget`) and must NOT render notices (the shell does). Each chart/widget task adds its hostile-label golden fixture (§5.8). Widget scripts must pass the `</script`/`<!--` build check.
 - **P8, docs:** snapshot path is `.miraviz/snapshots/<spec path minus .miraviz.json>/<dataId>.json` (contracts §7).
 - **LG3, LG5:** snapshot log table caps at 10k rows and 500-char messages; LG5 asserts the 100k-line fixture gives HTML < 3 MB.
 - **TR4 (D-16):** the `jaeger` connector supports `/api/v3` (current Jaeger, OTLP JSON → OTLP adapter) and the legacy API
@@ -171,3 +204,4 @@ Things a task must pick up from earlier work. Repeat the relevant lines in each 
 | 2026-12-06 | Contracts review: D-11..D-15 decided; A5 +3h (shared helpers, pipeline skeleton); new task X1; A4 added as a dependency of MT2, MT4, P1, PR3, TR3. Finish date unchanged: tasks so far run well under estimate. |
 | 2026-12-06 | A5b merged (#7). Session 2: MT1, PR1, LG1, TR1 adapters in review; A4 (#5), P7 (#6) merged. |
 | 2026-12-06 | User relaxed the project's deviation rule: the orchestrator decides contract gaps, logs them in DECISIONS.md as "(orchestrator)" and lists them in the handoff; the user is asked only about scope, security posture, plan §14, publishing and force-push. |
+| 2026-12-06 | Session 2 ends: A4, P7, A5b, MT1, P6, LG1, PR1 merged; P1 (#13), MT4 (#14) reviewed awaiting fixes; TR1 (#11) merged; P8 (#17), MT2 (#15), MT3 (#16) done, awaiting review. |

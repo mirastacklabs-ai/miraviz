@@ -28,14 +28,24 @@ const fileOpts = (cwd: string, over: Record<string, unknown> = {}) => ({
 });
 
 describe("registry and detectFormat", () => {
-  it("lists the metric adapters in detection order (3, 5, 13, 15)", () => {
+  it("lists the adapters in detection order (2 to 16)", () => {
     expect(ADAPTERS.map((a) => a.format)).toEqual([
+      "pprof",
       "prometheus-matrix",
+      "loki-streams",
       "otlp-metrics",
+      "otlp-logs",
+      "otlp-traces",
+      "es-search",
+      "jaeger",
+      "speedscope",
+      "cpuprofile",
+      "zipkin-v2",
       "vm-export",
+      "ndjson-logs",
       "csv",
+      "collapsed",
     ]);
-    expect(ADAPTERS.every((a) => a.kind === "metric")).toBe(true);
   });
 
   it("detects each format; null for unknown", () => {
@@ -59,7 +69,9 @@ describe("registry and detectFormat", () => {
       detectFormat(head(`{"resourceMetrics":[],"metric":{},"values":[],"timestamps":[]}\n`)),
     ).toBe("otlp-metrics");
     // a Loki streams response is not a matrix
-    expect(detectFormat(head(`{"data":{"resultType":"streams","result":[]}}`))).toBeNull();
+    expect(detectFormat(head(`{"data":{"resultType":"streams","result":[]}}`))).toBe(
+      "loki-streams",
+    );
   });
 
   it("a detect that throws is treated as no match", () => {
@@ -69,7 +81,7 @@ describe("registry and detectFormat", () => {
 
 describe("parseStream", () => {
   it("E_FORMAT_UNKNOWN for a format with no registered adapter", async () => {
-    const e = await rejects(parseStream("pprof", stream("x"), opts()));
+    const e = await rejects(parseStream("miraviz-snapshot", stream("x"), opts()));
     expect(e.code).toBe("E_FORMAT_UNKNOWN");
   });
   it("is deterministic: same input gives identical output regardless of chunking", async () => {
