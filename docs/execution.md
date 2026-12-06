@@ -51,7 +51,7 @@ Status legend: ⬜ todo · 🟡 in progress · 🔍 in review · ✅ done · ⛔
 | P3 | M2 | `render` command + SVG SSR + multi-panel composition | sonnet | 4.5 | P1, MT4 | T+24.5 → 29h | Thu 10 Dec | ⬜ | |
 | P4 | M2 | PNG via resvg-wasm + bundled fonts | sonnet | 3 | P3 | T+36.5 → 39.5h | Fri 11 Dec | ⬜ | |
 | P5 | M2 | Determinism hardening + golden tests | sonnet | 3 | P3 | T+38 → 41h | Mon 14 Dec | ⬜ | |
-| P2 | M2 | Validator framework + generic rules + did-you-mean | sonnet | 4.5 | A4 | T+39.5 → 44h | Mon 14 Dec | 🟡 | |
+| P2 | M2 | Validator framework + generic rules + did-you-mean | sonnet | 4.5 | A4 | T+39.5 → 44h | Mon 14 Dec | 🔍 | [#19](https://github.com/mirastacklabs-ai/miraviz/pull/19) |
 | SK3 | M2 | export SKILL.md | haiku | 0.75 | SK1 | T+42.5 → 43.25h | Mon 14 Dec | ⬜ | |
 | X1 | M2 | CLI `init`, `examples`, `serve <file.html>` + example bundling (contracts Q26) | sonnet | 4.5 | MT3, P3 | T+44 → 48.5h | Mon 14 Dec | ⬜ | |
 | MT5 | M2 | Metric semantic rules (counter, histogram, series, units, warnings) + fixtures | sonnet | 3 | P2, MT3 | T+44 → 47h | **Mon 14 Dec** | ⬜ | |
