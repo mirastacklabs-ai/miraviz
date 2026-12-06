@@ -5,8 +5,9 @@ set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 tty=""
 if [ -t 0 ]; then tty="-t"; fi
+# DEV_DOCKER_ARGS: extra `docker run` flags (word-split), e.g. `--network host -e IT_ANCHOR` (scripts/it.sh test).
 # shellcheck disable=SC2086
-exec docker run --rm $tty \
+exec docker run --rm $tty ${DEV_DOCKER_ARGS:-} \
   -v "$root":/w \
   -v miraviz-pnpm-store:/pnpm-store \
   -w /w \

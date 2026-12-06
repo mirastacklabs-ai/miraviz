@@ -2358,3 +2358,7 @@ it was chosen; it is named below.
   rewrite reads `"{path}" exceeds the limit of {max}` and keeps every diagnostic.
 - **MT1-6:** `vm-export` detection also accepts a first line longer than the 64 KiB head that has `metric` and
   `values` but no `timestamps` yet (the key may lie beyond the head).
+- **MT7 (D-98, D-99):** integration tests are `tests/integration/<profile>/*.it.ts` under `vitest.integration.config.ts`,
+  started by `scripts/it.sh test <profile>` (`--network host`; env `MIRAVIZ_IT=1`, `IT_ANCHOR`, `IT_ENDPOINTS`); the default
+  `vitest.config.ts` and CI never match them. A metrics query that matches no series is a successful fetch with
+  `count: 0`. Live error bodies may name the source host (§8 `F_UNREACHABLE`), never a scheme, URL or credential.

@@ -1,6 +1,6 @@
 #!/bin/sh
 # Integration backends (P11).
-# Usage: scripts/it.sh <up|seed|smoke|down|status|anchor|endpoints|check-data> [profile]
+# Usage: scripts/it.sh <up|seed|smoke|test|down|status|anchor|endpoints|check-data> [profile]
 # Profiles: metrics | logs | logs-compat | traces | profiles. One profile at a time (D-10).
 # Seeders and smoke tests run in node containers on the compose network. Nothing is installed on the host.
 set -eu
@@ -73,6 +73,20 @@ case "$cmd" in
     [ -f "$anchor_file" ] || die "not seeded: run 'scripts/it.sh seed $1' first"
     node_run "$(cat "$anchor_file")" smoke.mjs "$1"
     ;;
+  test)
+    # Runs the TypeScript integration tests of a profile (MT7: metrics) in dev.sh's node container with --network host,
+    # so the `endpoints` URLs on 127.0.0.1 apply. Env: MIRAVIZ_IT=1, IT_ANCHOR, IT_ENDPOINTS.
+    need_profile "${1:-}"
+    need_running
+    [ -f "$anchor_file" ] || die "not seeded: run 'scripts/it.sh seed $1' first"
+    case "$1" in
+      metrics) script=test:it:metrics ;;
+      *) die "no integration tests for profile '$1' yet" ;;
+    esac
+    MIRAVIZ_IT=1 IT_ANCHOR=$(cat "$anchor_file") IT_ENDPOINTS=$("$0" endpoints "$1")
+    export MIRAVIZ_IT IT_ANCHOR IT_ENDPOINTS
+    DEV_DOCKER_ARGS="--network host -e MIRAVIZ_IT -e IT_ANCHOR -e IT_ENDPOINTS" exec "$root/scripts/dev.sh" "$script"
+    ;;
   down)
     dc --profile '*' down -v --remove-orphans
     rm -f "$anchor_file"
@@ -101,7 +115,7 @@ case "$cmd" in
     docker run --rm -e IT_ANCHOR=1796520000 -v "$it":/it:ro -w /it "$node_image" node check-data.mjs
     ;;
   *)
-    echo "usage: scripts/it.sh <up|seed|smoke|down|status|anchor|endpoints|check-data> [metrics|logs|logs-compat|traces|profiles]" >&2
+    echo "usage: scripts/it.sh <up|seed|smoke|test|down|status|anchor|endpoints|check-data> [metrics|logs|logs-compat|traces|profiles]" >&2
     exit 2
     ;;
 esac
