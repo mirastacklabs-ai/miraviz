@@ -14,6 +14,7 @@
     "@miraviz/raster": "workspace:*",
     "@miraviz/render-echarts": "workspace:*",
     "@miraviz/render-flame": "workspace:*",
+    "@miraviz/render-trace": "workspace:*",
     "@miraviz/server": "workspace:*",
     "@miraviz/snapshot": "workspace:*",
     "@miraviz/themes": "workspace:*",
