@@ -1334,6 +1334,13 @@ Rules:
   then one row `+N more spans`. When `traceCount > 1` the widget head and an SVG header row read "trace 1 of N".
   Span names, attribute keys and span/trace ids are cut to 256 UTF-16 units, surrogate-safe (D-67); an empty
   service is shown as `(unknown)` (D-66). Duplicate spanIds resolve by a total order, not input order (D-66).
+- Flame caps (D-71, D-72): at most `FLAME_MAX_DEPTH` = 128 rows and `FLAME_MAX_FRAMES` = 10 000 frames, applied
+  breadth-first (by depth, then x order) to the SVG and to the widget data alike; `renderFlameSvg` returns a nested
+  `<svg>` of per-frame `<g><title><rect><text>`. Colours: FNV-1a 32-bit over UTF-8, mod the flame palette; diff fill
+  mixes neutral toward positive (more in target) or negative by `|Δshare|/0.1` clamped; label ink by luminance
+  (threshold 140); the root is always full width. The widget draws at most 5 000 elements. Dropped frames show a
+  `+N frames not drawn` row/note; diff frames only in the baseline are not drawn and show `N frames only in baseline
+  (not drawn)`. Tooltip names are cut to 200 code points. The diff denominator is `root.total`.
 
 ### 5.8 HTML (`@miraviz/html`)
 
@@ -1683,6 +1690,8 @@ export interface FlameWidgetData {
   /** Pre-order DFS, children by name. Non-diff: [nameIdx, depth, total, self].
    *  Diff: [nameIdx, depth, total, self, baselineTotal, baselineSelf]. Root ("all") is depth 0. */
   nodes: number[][];
+  omitted?: number;                        // frames dropped by the depth/frame caps (D-72); absent when 0
+  baselineOnly?: number;                   // diff: frames only in the baseline, not drawn (D-72); absent when 0
 }
 export interface WaterfallSpan {
   id: string;                              // spanId
