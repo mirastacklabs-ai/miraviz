@@ -105,6 +105,18 @@ Bold ETA = milestone complete. Milestone acceptance criteria are in [plan.md §1
 | M7 | Charts, layouts, gallery | Tue 15 Dec | ⬜ |
 | M8 | Docs, eval, release | Wed 16 Dec | ⬜ |
 
+## Handoff notes (cross-task)
+
+Things a task must pick up from earlier work. Repeat the relevant lines in each brief.
+
+- **P2:** reuse A4's did-you-mean and pointer-sort helpers in `packages/core/src/spec/` (move them to shared code if
+  needed); don't write a second copy.
+- **P2, MT5:** `parseSpec` (A4) already covers the 256 KiB spec cap (`E_FILE_TOO_LARGE`) and the filter-regex checks
+  (`E_SCHEMA`), so don't duplicate them in rules.
+- **P8, docs:** snapshot path is `.miraviz/snapshots/<spec path minus .miraviz.json>/<dataId>.json` (contracts §7).
+- **LG3, LG5:** snapshot log table caps at 10k rows and 500-char messages; LG5 asserts the 100k-line fixture gives HTML < 3 MB.
+- **TR4:** P11 runs Jaeger 2.15.1 for its legacy query API; check D-07 against the P11 smoke result.
+
 ## Change log
 
 | Date | Change |
