@@ -7,3 +7,4 @@ LICENSE
 docs
 DECISIONS.md
 CLAUDE.md
+packages/core/src/contracts/spec.generated.ts
