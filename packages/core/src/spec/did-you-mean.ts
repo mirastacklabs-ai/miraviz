@@ -1,4 +1,4 @@
-// Private to the spec parser. The public `didYouMean` of contracts §5.6 is owned by P2; keep the algorithm in step.
+// contracts §5.6 `didYouMean` (public, exported from the package root). The validator rules reuse it.
 
 /** Damerau-Levenshtein distance (unrestricted transpositions). */
 function distance(a: string, b: string): number {

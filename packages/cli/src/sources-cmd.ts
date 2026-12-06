@@ -28,7 +28,7 @@ export interface Deps {
   runtime?: Pick<RuntimeOptions, "http" | "connectors">;
   /** Replaces the system clock (fetch only; fetchedAt is the one time-dependent snapshot field). */
   clock?: { nowMs(): number };
-  /** Replaces individual pipeline stages (tests only). */
+  /** Replaces pipeline stages that have not landed in the CLI yet (tests inject fakes; production passes none). */
   stages?: Partial<PipelineDeps>;
 }
 

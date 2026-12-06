@@ -6,6 +6,7 @@ import { createConnectorRuntime, loadEnv } from "@miraviz/connectors";
 import { renderPage, renderTableSvg, logTableData } from "@miraviz/html";
 import { buildOption, renderOptionSvg } from "@miraviz/render-echarts";
 import { themes } from "@miraviz/themes";
+import { summarize } from "@miraviz/profile";
 import { applyTransforms, downsample, shapeOf } from "@miraviz/transform";
 import { readSnapshot, snapshotPath, writeSnapshot } from "@miraviz/snapshot";
 import { VERSION } from "./cli.js";
@@ -35,7 +36,7 @@ export function createDeps(cwd: string, deps: Deps): PipelineDeps {
     adapters: { parseFile },
     snapshots: { path: snapshotPath, read: readSnapshot, write: writeSnapshot },
     transform: { apply: applyTransforms, shapeOf, downsample },
-    profile: notImplemented(),
+    profile: { summarize },
     echarts: { buildOption, renderSvg: renderOptionSvg },
     flame: notImplemented(),
     trace: notImplemented(),
