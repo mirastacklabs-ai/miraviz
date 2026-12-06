@@ -106,6 +106,38 @@ Bold ETA = milestone complete. Milestone acceptance criteria are in [plan.md §1
 | M7 | Charts, layouts, gallery | Tue 15 Dec | ⬜ |
 | M8 | Docs, eval, release | Wed 16 Dec | ⬜ |
 
+## Session handoff (2026-12-06, orchestrator session 1 → 2)
+
+**Done:** A1, A2 (#2, contracts frozen), A3 (#1), A5 (#3), A6, D7, D8. Decisions D-01..D-16 in `DECISIONS.md`.
+
+**In flight at handoff.** Each agent was told to push its branch and open a PR, never to merge. No new agents were launched
+after this point. A PR may or may not exist yet.
+
+| Task | Branch | State at handoff | Next step for the orchestrator |
+|---|---|---|---|
+| A4 | `task/A4-schema` | Rebasing on A5; swapping `contracts/spec.ts` → `export * from './spec.generated.js'`; adding the 256 KiB spec cap (`E_FILE_TOO_LARGE`) and filter-regex checks (`E_SCHEMA`) in `parseSpec` | CI → qa-reviewer → fix P0/P1 → merge. Check the reported hand-written vs generated type diffs. |
+| P11 | `task/P11-integration-stack` (PR #4) | Fixing review Q01–Q09 (idempotent seed, Tempo window, `evalTime()`, strict seeders, pinned node, `it.sh endpoints`); `logs-compat` may still wait for ES 8.19.5 / OpenSearch 2.19.8 images | Verify the fixes and CI → merge. If logs-compat is still unrun, run it before LG5. |
+| P7 | `task/P7-connectors` | Connector framework (critical path) | CI → qa-reviewer (security focus: secret scrubbing, redirects, gzip bomb, path injection) → merge. |
+| A5b | `task/A5b-core-tests` | 21 core test-hardening items; source bugs the tests expose get fixed | CI → quick check of any source fixes → merge. |
+
+**On resume:**
+1. Check `gh pr list`, `git worktree list`, `docker ps` (only the `miraviz-it` project is ours) and `pgrep -fl "docker pull|it.sh"` for stray waiters.
+2. A branch without a PR means its agent died: dispatch a fresh agent to finish from that branch.
+3. Then launch the next tasks, at most 4 lanes, critical path first:
+   - P6 → P8 → P9 → P10 (needs A4 and P7);
+   - after A4: P1, MT4, P2, SK1;
+   - needing only A5: MT1, PR1, TR1, LG1;
+   - after P7: MT6, PR4, TR4, LG4.
+4. Re-baseline ETAs after M1 merges: tasks so far took 10–30 agent-minutes against hour-level estimates.
+
+**Orchestration lessons:**
+- Tracker status edits: split the row on `" | "` and set cells 9–10. Never edit by character offset (it merged rows once).
+- Colima shares only `$HOME`, so worktrees and bind mounts must sit under the repo (`.claude/worktrees/`), never the scratchpad.
+- Other projects' containers share the Docker host. Never stop or prune them.
+- Agents have reported CI "pass" from stale runs. Confirm the latest run with `gh pr checks <n> --watch --fail-fast`.
+- qa-reviewer has a turn limit. Keep review briefs scoped; if it stops, ask it to deliver the report.
+- Session scratchpad files (review notes, helpers) don't survive the session. Put review findings into the agent message itself.
+
 ## Handoff notes (cross-task)
 
 Things a task must pick up from earlier work. Repeat the relevant lines in each brief.
@@ -128,4 +160,5 @@ Things a task must pick up from earlier work. Repeat the relevant lines in each 
 |---|---|
 | 2026-12-06 | Baseline: parallel agent execution, 4 lanes, target finish Wed 16 Dec 2026. |
 | 2026-12-06 | A1, D7, D8 done: all plan §14 decisions resolved (see DECISIONS.md). Orchestrator merges task PRs. |
+| 2026-12-06 | Session 1 ends: A4, P11, P7, A5b in flight; no new launches (see Session handoff). |
 | 2026-12-06 | Contracts review: D-11..D-15 decided; A5 +3h (shared helpers, pipeline skeleton); new task X1; A4 added as a dependency of MT2, MT4, P1, PR3, TR3. Finish date unchanged: tasks so far run well under estimate. |
