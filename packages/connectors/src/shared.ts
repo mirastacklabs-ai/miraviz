@@ -1,11 +1,19 @@
 // Helpers shared by the HTTP connectors (prometheus, loki, victorialogs, elasticsearch): range validation (D-45),
 // seconds formatting, one-shot body streams, bounded JSON probes, and the log truncation flag.
+import { parseStream } from "@miraviz/adapters";
 import type {
+  ConnectorResult,
   Dataset,
+  FetchError,
+  FetchLimits,
+  FormatId,
   HttpClient,
+  LimitName,
   ProbeResult,
   ResolvedRange,
   ResolvedSource,
+  Span,
+  TraceData,
   Truncation,
 } from "@miraviz/core";
 import { isFetchError } from "@miraviz/core";
@@ -29,6 +37,9 @@ export async function* once(body: Uint8Array): AsyncGenerator<Uint8Array> {
   yield body;
 }
 
+/** Largest epoch ms a JS Date (and so an RFC 3339 string) can hold; beyond it conversions throw a raw RangeError. */
+export const MAX_DATE_MS = 8.64e15;
+
 /** D-45: a missing or invalid range is F_QUERY before any request. */
 export function requireRange(
   source: ResolvedSource,
@@ -45,6 +56,8 @@ export function requireRange(
     range.fromMs < 0 ||
     range.toMs < 0 ||
     range.toMs <= range.fromMs ||
+    range.fromMs > MAX_DATE_MS ||
+    range.toMs > MAX_DATE_MS ||
     range.stepMs < 1
   ) {
     throw fetchError(source, "F_QUERY", `${source.name}: invalid time range or step`);
@@ -83,29 +96,26 @@ export function parseJsonBody(body: Uint8Array): unknown {
   return JSON.parse(new TextDecoder().decode(body));
 }
 
-/** Runs a probe request, turning any failure into a not-ok result. `check` decides ok on a 2xx body. */
-export async function runProbe(
+/** Runs a probe flow that never throws: `check` resolves true for ok, false for "not this API"; a throw is mapped
+ *  to the not-ok result with its F_* code. */
+export async function guardProbe(
   source: ResolvedSource,
-  http: HttpClient,
-  signal: AbortSignal,
-  request: Parameters<HttpClient["request"]>[0],
-  check: (body: Uint8Array) => boolean,
+  check: () => Promise<boolean>,
   notOkMessage: string,
 ): Promise<ProbeResult> {
   const started = performance.now();
   const latency = (): number => Math.round(performance.now() - started);
   try {
-    const res = await http.request(request, signal);
-    if (res.body.byteLength > ERROR_SNIFF_BYTES || !check(res.body)) {
-      return {
-        name: source.name,
-        type: source.type,
-        ok: false,
-        latencyMs: latency(),
-        error: { code: "F_QUERY", message: `${source.name}: ${notOkMessage}` },
-      };
+    if (await check()) {
+      return { name: source.name, type: source.type, ok: true, latencyMs: latency() };
     }
-    return { name: source.name, type: source.type, ok: true, latencyMs: latency() };
+    return {
+      name: source.name,
+      type: source.type,
+      ok: false,
+      latencyMs: latency(),
+      error: { code: "F_QUERY", message: `${source.name}: ${notOkMessage}` },
+    };
   } catch (e) {
     const fe = isFetchError(e) ? e : wrapAdapterError(source, e);
     return {
@@ -116,4 +126,224 @@ export async function runProbe(
       error: { code: fe.code, message: fe.message },
     };
   }
+}
+
+/** Runs a probe request, turning any failure into a not-ok result. `check` decides ok on a 2xx body. */
+export function runProbe(
+  source: ResolvedSource,
+  http: HttpClient,
+  signal: AbortSignal,
+  request: Parameters<HttpClient["request"]>[0],
+  check: (body: Uint8Array) => boolean,
+  notOkMessage: string,
+): Promise<ProbeResult> {
+  return guardProbe(
+    source,
+    async () => {
+      const res = await http.request(request, signal);
+      return res.body.byteLength <= ERROR_SNIFF_BYTES && check(res.body);
+    },
+    notOkMessage,
+  );
+}
+
+// ---------- trace connectors (jaeger, tempo, zipkin) ----------
+
+/** contracts §3.5 trace id pattern, re-checked by the connectors (it becomes a URL path segment). */
+export const TRACE_ID_RE = /^[0-9a-fA-F]{16,32}$/;
+
+export function isObj(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+/** Decides between trace-by-id and search, and validates required fields before any request (D-45 style): a bad
+ *  id or an empty required field is F_QUERY. Returns the id, or undefined for a search. */
+export function traceIdOf(
+  source: ResolvedSource,
+  label: string,
+  query: unknown,
+): string | undefined {
+  const id = (query as { traceId?: unknown }).traceId;
+  if (id === undefined) return undefined;
+  if (typeof id !== "string" || !TRACE_ID_RE.test(id)) {
+    throw fetchError(
+      source,
+      "F_QUERY",
+      `${source.name}: ${label} traceId must be 16 to 32 hex characters`,
+    );
+  }
+  return id;
+}
+
+export function requireField(
+  source: ResolvedSource,
+  label: string,
+  query: unknown,
+  field: string,
+): string {
+  const v = (query as Record<string, unknown>)[field];
+  if (typeof v !== "string" || v === "") {
+    throw fetchError(
+      source,
+      "F_QUERY",
+      `${source.name}: ${label} query needs a non-empty ${field}`,
+    );
+  }
+  return v;
+}
+
+/** Number of traces a search may return: the effective limit (query.limit applied as min()), at least 1. */
+export function searchLimit(limits: FetchLimits, query: unknown): number {
+  const lim = (query as { limit?: unknown }).limit;
+  const n =
+    typeof lim === "number" && Number.isFinite(lim)
+      ? Math.min(lim, limits.maxTracesPerSearch)
+      : limits.maxTracesPerSearch;
+  return Math.max(1, Math.floor(n));
+}
+
+/** Backends are asked for one trace more than the limit: getting it back proves truncation exactly, and the trace
+ *  adapters then cut the extra trace and flag `maxTracesPerSearch`. */
+export function limitPlusOne(limit: number): string {
+  return String(limit + 1);
+}
+
+/** Integer epoch seconds covering the range: start rounded down, end rounded up. */
+export function rangeSeconds(range: ResolvedRange): { start: string; end: string } {
+  return {
+    start: String(Math.floor(range.fromMs / 1000)),
+    end: String(Math.ceil(range.toMs / 1000)),
+  };
+}
+
+export function emptyTraceData(): TraceData {
+  return { kind: "trace", spans: [], truncation: { truncated: false, hits: [] } };
+}
+
+const UNBOUNDED = Number.MAX_SAFE_INTEGER;
+
+const cmpBig = (a: bigint, b: bigint): number => (a < b ? -1 : a > b ? 1 : 0);
+const cmpStr = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+/** D-78: spans in a canonical order (start, then end, then span id), independent of the backend's order. */
+function compareSpans(a: Span, b: Span): number {
+  return cmpBig(a.startNs, b.startNs) || cmpBig(a.endNs, b.endNs) || cmpStr(a.spanId, b.spanId);
+}
+
+/** Same span with its keys in one fixed order, whichever adapter built it (the formats add `parentId` at different points). */
+function withKeyOrder(s: Span): Span {
+  return {
+    traceId: s.traceId,
+    spanId: s.spanId,
+    ...(s.parentId === undefined ? {} : { parentId: s.parentId }),
+    name: s.name,
+    service: s.service,
+    startNs: s.startNs,
+    endNs: s.endNs,
+    status: s.status,
+    attrs: s.attrs,
+  };
+}
+
+/** D-78: canonical trace order (and the order of the per-search cut): earliest span start, then trace id. */
+export function canonicalTraces(spans: Span[]): Span[][] {
+  const byTrace = new Map<string, Span[]>();
+  for (const s of spans) {
+    const list = byTrace.get(s.traceId);
+    if (list === undefined) byTrace.set(s.traceId, [s]);
+    else list.push(s);
+  }
+  const traces = [...byTrace.values()].map((t) => t.sort(compareSpans));
+  return traces.sort(
+    (a, b) =>
+      cmpBig((a[0] as Span).startNs, (b[0] as Span).startNs) ||
+      cmpStr((a[0] as Span).traceId, (b[0] as Span).traceId),
+  );
+}
+
+/** Finishes a trace result (D-78): orders traces and spans canonically BEFORE the limits cut, so the kept set and the
+ *  bytes are identical across runs and backends. Keeps the first `limit` traces (flag `maxTracesPerSearch` when more
+ *  existed) and the first `maxSpansPerTrace` spans of each (flag `maxSpansPerTrace`), plus `extra` hits and the hits of
+ *  `parts` (adapter results parsed with the limits lifted by `parseTraceBody`). */
+export function finishTraces(
+  parts: TraceData[],
+  limits: FetchLimits,
+  limit: number,
+  extra: LimitName[] = [],
+): TraceData {
+  const names = new Set<LimitName>(extra);
+  const all: Span[] = [];
+  for (const p of parts) {
+    for (const s of p.spans) all.push(s);
+    for (const h of p.truncation.hits) names.add(h.limit);
+  }
+  const traces = canonicalTraces(all);
+  if (traces.length > limit) names.add("maxTracesPerSearch");
+  const spans: Span[] = [];
+  for (const t of traces.slice(0, limit)) {
+    if (t.length > limits.maxSpansPerTrace) names.add("maxSpansPerTrace");
+    for (const s of t.slice(0, limits.maxSpansPerTrace)) spans.push(withKeyOrder(s));
+  }
+  const sorted = [...names].sort();
+  const truncation: Truncation = {
+    truncated: sorted.length > 0,
+    hits: sorted.map((l) => ({ limit: l, max: limits[l] })),
+  };
+  return { kind: "trace", spans, truncation };
+}
+
+/** Parses a trace response body with the adapter for `format`. The adapter's trace and span cuts are lifted (they
+ *  would keep the backend's first N); `finishTraces` applies them canonically (D-78). Adapter failures map to F_*. */
+export async function parseTraceBody(
+  source: ResolvedSource,
+  format: "otlp-traces" | "jaeger" | "zipkin-v2",
+  body: Uint8Array,
+  limits: FetchLimits,
+): Promise<{ dataset: TraceData; format: FormatId }> {
+  try {
+    const parsed = await parseStream(format, once(body), {
+      limits: { ...limits, maxTracesPerSearch: UNBOUNDED, maxSpansPerTrace: UNBOUNDED },
+      maxBytes: limits.maxResponseBytes,
+    });
+    return { dataset: parsed.dataset as TraceData, format: parsed.format };
+  } catch (e) {
+    throw wrapAdapterError(source, e);
+  }
+}
+
+/** Q08: a blank by-id body is "trace not found" for every connector. */
+export function requireBody(source: ResolvedSource, traceId: string, body: Uint8Array): void {
+  if (new TextDecoder().decode(body).trim() === "") throw traceNotFound(source, traceId);
+}
+
+/** Search result of a parsed body (canonical order, limits applied). */
+export function searchOf(
+  parsed: { dataset: TraceData; format: FormatId },
+  limits: FetchLimits,
+  limit: number,
+): ConnectorResult {
+  return searchResult(finishTraces([parsed.dataset], limits, limit), parsed.format);
+}
+
+/** Trace-by-id from a response body: blank or empty is "not found" (F_QUERY). */
+export async function traceByIdResult(
+  source: ResolvedSource,
+  format: "otlp-traces" | "jaeger" | "zipkin-v2",
+  traceId: string,
+  body: Uint8Array,
+  limits: FetchLimits,
+): Promise<ConnectorResult> {
+  requireBody(source, traceId, body);
+  const parsed = await parseTraceBody(source, format, body, limits);
+  if (parsed.dataset.spans.length === 0) throw traceNotFound(source, traceId);
+  const dataset = finishTraces([parsed.dataset], limits, limits.maxTracesPerSearch);
+  return { dataset, format: parsed.format, truncation: dataset.truncation };
+}
+
+export function traceNotFound(source: ResolvedSource, traceId: string): FetchError {
+  return fetchError(source, "F_QUERY", `${source.name}: trace ${traceId} not found`);
+}
+
+export function searchResult(dataset: TraceData, format: FormatId): ConnectorResult {
+  return { dataset, format, truncation: dataset.truncation };
 }

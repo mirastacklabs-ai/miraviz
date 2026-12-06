@@ -24,6 +24,8 @@ export interface HttpRequest {
   params?: Record<string, string>;
   body?: string | Uint8Array;
   headers?: Record<string, string>;
+  /** Per-request ceiling on the decoded body (F_LIMIT past it); the effective cap is min(this, source maxResponseBytes). */
+  maxBytes?: number;
 }
 export interface HttpResponse {
   status: number;

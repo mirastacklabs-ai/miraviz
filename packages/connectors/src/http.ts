@@ -178,7 +178,11 @@ export function createSharedHttp(opts: { fetch?: FetchFn } = {}): SharedHttp {
       headers[lower] = v;
     }
 
-    const { timeoutMs, maxResponseBytes } = source.limits;
+    const { timeoutMs } = source.limits;
+    const maxResponseBytes =
+      req.maxBytes === undefined
+        ? source.limits.maxResponseBytes
+        : Math.min(source.limits.maxResponseBytes, Math.max(0, req.maxBytes));
     const controller = new AbortController();
     let timedOut = false;
     const timer = setTimeout(
