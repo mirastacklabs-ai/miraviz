@@ -5,9 +5,15 @@
   "type": "module",
   "license": "Apache-2.0",
   "main": "./src/index.ts",
+  "scripts": {
+    "build:bundle": "node scripts/build-bundle.mjs"
+  },
   "dependencies": {
     "@miraviz/core": "workspace:*",
     "@miraviz/themes": "workspace:*",
     "echarts": "5.6.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.27.7"
   }
 }

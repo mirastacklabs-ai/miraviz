@@ -8,4 +8,6 @@ docs
 DECISIONS.md
 CLAUDE.md
 packages/core/src/contracts/spec.generated.ts
-tests/golden
+packages/render-echarts/src/bundle/echarts-bundle.generated.ts
+packages/html/src/generated/
+tests/golden/

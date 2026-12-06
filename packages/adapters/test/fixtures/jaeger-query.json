@@ -1,0 +1,87 @@
+{
+  "data": [
+    {
+      "traceID": "5b8efff798038103d269b633813fc60c",
+      "spans": [
+        {
+          "traceID": "5b8efff798038103d269b633813fc60c",
+          "spanID": "eee19b7ec3c1b174",
+          "flags": 1,
+          "operationName": "GET /cart",
+          "references": [],
+          "startTime": 1700000000000000,
+          "duration": 50000,
+          "tags": [
+            { "key": "http.status_code", "type": "int64", "value": 500 },
+            { "key": "big", "type": "int64", "value": "42" },
+            { "key": "ratio", "type": "float64", "value": 0.25 },
+            { "key": "cached", "type": "bool", "value": true },
+            { "key": "span.kind", "type": "string", "value": "server" },
+            { "key": "blob", "type": "binary", "value": "AQID" },
+            { "key": "error", "type": "bool", "value": true },
+            { "key": "__proto__", "type": "string", "value": "polluted" }
+          ],
+          "logs": [],
+          "processID": "p1",
+          "warnings": null
+        },
+        {
+          "traceID": "5b8efff798038103d269b633813fc60c",
+          "spanID": "eee19b7ec3c1b175",
+          "operationName": "db",
+          "references": [
+            {
+              "refType": "FOLLOWS_FROM",
+              "traceID": "5b8efff798038103d269b633813fc60c",
+              "spanID": "aaaaaaaaaaaaaaaa"
+            },
+            {
+              "refType": "CHILD_OF",
+              "traceID": "5b8efff798038103d269b633813fc60c",
+              "spanID": "EEE19B7EC3C1B174"
+            }
+          ],
+          "startTime": 1700000000010000,
+          "duration": 10000,
+          "tags": [{ "key": "error", "type": "bool", "value": false }],
+          "processID": "p2"
+        },
+        {
+          "traceID": "5b8efff798038103d269b633813fc60c",
+          "spanID": "eee19b7ec3c1b176",
+          "operationName": "inline",
+          "references": [],
+          "startTime": 1700000000030000,
+          "duration": 1000,
+          "tags": [{ "key": "error", "type": "string", "value": "true" }],
+          "process": { "serviceName": "inline-svc", "tags": [] }
+        }
+      ],
+      "processes": {
+        "p1": { "serviceName": "checkout", "tags": [] },
+        "p2": { "serviceName": "postgres", "tags": [] }
+      },
+      "warnings": null
+    },
+    {
+      "traceID": "1234567890abcdef",
+      "spans": [
+        {
+          "traceID": "1234567890abcdef",
+          "spanID": "00000000000000ab",
+          "operationName": "short",
+          "references": [],
+          "startTime": 1700000001000000,
+          "duration": 5,
+          "tags": [],
+          "processID": "p9"
+        }
+      ],
+      "processes": {}
+    }
+  ],
+  "total": 0,
+  "limit": 0,
+  "offset": 0,
+  "errors": null
+}

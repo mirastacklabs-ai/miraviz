@@ -785,7 +785,7 @@ export declare function inferMetricType(series: MetricSeries[], hints: { overrid
 | 4 | `loki-streams` | JSON object, `data.resultType` = `"streams"` |
 | 5 | `otlp-metrics` | top-level key `resourceMetrics` |
 | 6 | `otlp-logs` | top-level key `resourceLogs` |
-| 7 | `otlp-traces` | top-level key `resourceSpans`, or `batches` (Tempo trace-by-id) |
+| 7 | `otlp-traces` | top-level key `resourceSpans`, or `batches` (Tempo trace-by-id), or either key inside a top-level `result` (Jaeger /api/v3) or `trace` (Tempo v2) object (D-21) |
 | 8 | `es-search` | `hits.hits` |
 | 9 | `jaeger` | `data` is an array whose first element has `spans` |
 | 10 | `speedscope` | `$schema` contains `speedscope` |
@@ -808,7 +808,11 @@ Key sniffing on the ≤ 64 KiB head may use a tolerant prefix scan. A wrong gues
 - **csv:** a column named `value` means long format (`timestamp,<label cols…>,value`, one series per distinct label
   tuple). Otherwise wide format: each non-time column is a series with labels `{ series: "<header>" }`.
 - **otlp-metrics:** Gauge → gauge; Sum monotonic → counter; Sum non-monotonic → gauge; Histogram → histogram (expanded
-  to cumulative `le` series); Summary → summary. Labels = resource + scope + point attributes (stringified) plus `__name__`.
+  to cumulative `le` series); Summary → summary. Other kinds (e.g. exponentialHistogram) are skipped; a file with none
+  of the supported kinds → `E_PARSE` `unsupported metric type <kind>` (D-19). Data-point values `"NaN"`, `"Infinity"`,
+  `"-Infinity"` and `""` → null; a non-finite histogram bound → `le="+Inf"`/`"-Inf"`; a non-finite quantile → `E_PARSE`.
+  Labels = resource + scope + point attributes (stringified) plus `__name__`, and `otel_scope_name` /
+  `otel_scope_version` from the instrumentation scope (D-20). Precedence: point > scope > resource.
 - **loki-streams:** each `[tsNs, line]` → entry with `ts = floor(tsNs/1e6)`, labels = stream, level = the `level` or
   `detected_level` label if present.
 - **es-search / ndjson-logs:** fields per `fieldMap`. File defaults: time `@timestamp|_time|timestamp|time|ts`, message
@@ -820,7 +824,14 @@ Key sniffing on the ≤ 64 KiB head may use a tolerant prefix scan. A wrong gues
   `localEndpoint.serviceName`. Status: OTLP code 2, Jaeger tag `error=true` or a Zipkin `error` tag → `error`; OTLP
   code 1 → `ok`; else `unset`. µs × 1000 → ns. Zipkin accepts `Span[]` and `Span[][]`. Remaining tags → `attrs`.
   **Ids:** a trace id of 32 or span id of 16 hex chars is lowercased as-is. Any other id (OTLP JSON from Tempo uses
-  base64) is base64-decoded and written as lowercase hex. An id that is neither → `E_PARSE`.
+  base64) must be canonical base64 of exactly 16 (trace) or 8 (span) bytes and is written as lowercase hex. An id
+  that is neither → `E_PARSE`. For `jaeger` and `zipkin-v2` a hex id of up to 32 (trace) / 16 (span) chars is kept
+  lowercased and unpadded (D-22).
+  **otlp-traces wrappers (D-21):** besides `{resourceSpans}` / `{batches}`, the adapter reads
+  `{"result":{resourceSpans|batches}}` (Jaeger /api/v3, as one document or one document per line) and
+  `{"trace":{resourceSpans|batches}}` (Tempo v2). A plain-`{resourceSpans}` NDJSON file is not supported. A document
+  with no such array, a resource block without `scopeSpans`, a timestamp of more than 20 digits or a non-integer µs
+  number → `E_PARSE`. An OTLP end before its start is clamped to the start.
 - **pprof:** `parse` accepts both gzip-compressed and raw protobuf input: it gunzips when the input starts with `1f 8b`,
   else decodes directly. Pyroscope returns raw protobuf, and its format is passed explicitly, never detected. Sample
   type = `default_sample_type` if set, else the last sample type. Units: `nanoseconds` → `cpu-ns`;
@@ -1348,12 +1359,22 @@ Page skeleton. Elements appear in this order, with no whitespace between tags an
   JSON unicode escapes, each written as a backslash followed by `u` and four hex digits: less-than → `u003c`,
   greater-than → `u003e`, ampersand → `u0026`, LINE SEPARATOR (U+2028) → `u2028`, PARAGRAPH SEPARATOR (U+2029) →
   `u2029`.
+- **Page meta line (D-29):** `{sources}` joined with `, `, then ` · ` and `{range}` (`header.rangeText`); the separator
+  is dropped when either part is empty. No widget `<script>` element is emitted when no widget is used.
+- **Input validation:** `renderPage` throws `E_INTERNAL` when `input.mode` differs from `config.mode`, when a live page
+  carries non-empty `data.panels`, or when `config.columns` is not an integer in 1..4.
+- **Notices (D-28):** the shell renders each panel's `PanelData.notices` in a `.mv-notices` block between the panel
+  heading and `.mv-body`, for every widget including echarts. Widgets must not render notices themselves. The live
+  shell drops a response when a newer request for the same panel was made, and rejects a payload whose
+  `config.id` differs from the requested panel id or whose `data.notices` is not an array (shown as `E_INTERNAL`).
 - **Build-time check:** every inlined script (`ECHARTS_BUNDLE_JS`, widget scripts, bootstraps) must not contain
   `</script` or `<!--` (case-insensitive). The html package's build fails otherwise.
 - The bootstrap reads both JSON blocks, rebuilds each option (`joinOption`, §6), calls `hydrateOption`, and calls
   `echarts.init` (canvas renderer) per `echarts` panel. It calls `echarts.connect('mv-time')` for every panel with
   `timeAxis: true` (synced cursor and zoom). Widget panels are handed to
-  `window.miravizWidgets[widget](el, data, config, tokens)`, where `tokens` = `PageConfig.tokens` (§6).
+  `window.miravizWidgets[widget](el, data, config, tokens)` (D-28), where `el` is the panel's `.mv-body`, `data` is the
+  full `PanelData` (the widget payload is `data.widget`), `config` is the `PanelConfig`, and `tokens` =
+  `PageConfig.tokens` (§6).
 - The snapshot bootstrap makes no network requests. The live bootstrap calls only `/api/*` on its own origin (§10).
 - **DOM safety (XSS):** widgets, bootstraps and the live page insert data only through `textContent`,
   `createElement`/`setAttribute` (attribute names fixed in code, never `on*`, `href` or `src`), or ECharts options.
@@ -1372,7 +1393,7 @@ Page skeleton. Elements appear in this order, with no whitespace between tags an
 | echarts panels | hover tooltip; legend toggle (ECharts legend); time-axis zoom/brush; synced cursor + zoom across `timeAxis` panels | option, `timeAxis` |
 | flame widget | click a frame to zoom (it becomes the full width); click the root to reset; search box highlights matching frames (case-insensitive substring) and shows their total share | `FlameWidgetData` |
 | waterfall widget | expand/collapse a span's subtree; click a span to show its attrs; critical-path spans highlighted with `color.criticalPath` | `WaterfallData` |
-| table widget | virtualized scrolling (rows at `tableRowHeight`); a filter box: case-insensitive substring over all text columns; a level column renders in `levels` colours; notices shown above the table | `TableData`, `PanelData.notices` |
+| table widget | virtualized scrolling (rows at `tableRowHeight`); a filter box: case-insensitive substring over all text columns; a level column renders in `levels` colours (notices are rendered by the shell, D-28) | `TableData` |
 | every panel | rationale as subtitle (with a `title` tooltip); notices (truncation, "1 of N") | `PanelConfig`, `PanelData` |
 | live page | time picker (presets plus absolute from/to); after a zoom brush on a time panel, a "query this range" button that sends the brushed range as ISO; refresh; auto-refresh selector (off, 10/30/60/300 s); per-data-entry source dropdown; per-panel loading, error (code + message, as text) and truncated states; "capture again" instead of the time picker on timeless panels; "Save snapshot" button | `LiveConfig`, §10 |
 
@@ -2199,9 +2220,27 @@ it was chosen; it is named below.
   different directories (§7). `specName` for output files is unchanged.
 - **N11:** `CodeInfo.http` is `number | null` (null for `W_*`); `E_REQUEST` is 400 by default and the emitting server
   check picks 405 / 413 / 415 (§8).
+- **LG1:** §5.1 'one record' = one element of the array streamed by `streamJsonArray` (e.g. one `resourceLogs` element, one Loki stream); such an element is held whole.
 - **A4 review (D-18):** `filter` regexes compile via `compileFilterRegex` with V8's linear engine (§1.4, §3.7). A leading
   UTF-8 BOM is ignored by `parseSpec`. The `$defs` key is the literal `query/<type>` (pointer `#/$defs/query~1<type>`,
   §3.4/§3.5). pprof-http `seconds` is rejected unless `profile` is `cpu`. `E_SPEC_PARSE` location stays in the message
   (§5.6, §8). `window.start < end` is the validator's `E_TIME` rule (§5.6).
 - **N12:** §3.6 series naming amended (D-17): a label missing on some series counts as a distinct value, so a single
   varying or color label that is absent on any series makes every series fall back to `labelKey`.
+- **TR1 review (D-21, D-22):** the otlp-traces adapter and §5.1.1 row 7 also accept the Jaeger /api/v3 `{"result":{…}}`
+  wrapper (one document or NDJSON) and the Tempo v2 `{"trace":{…}}` wrapper. Jaeger and Zipkin hex ids up to 32/16
+  chars are kept lowercased and unpadded; base64 ids must be canonical and exactly 16 / 8 bytes (§5.1.1, §5.1.2).
+
+### MT1 review fixes (PR #10)
+
+- **MT1-1:** `sniffJson` returns "no match" on any mismatched closer and on a scalar that consumes no byte (it used
+  to loop forever on `[}`).
+- **MT1-2:** `parseFile` opens once (`O_NOFOLLOW` where available); stat, head and the stream use that descriptor.
+- **MT1-3:** the containment test is `rel === '..' || rel.startsWith('..' + sep) || isAbsolute(rel)`, so `..data/x`
+  is inside. A NUL byte in a path → `E_PATH`; ENOENT/ENOTDIR/EISDIR → `E_FILE_NOT_FOUND`; an unreadable file →
+  `E_FILE_NOT_FOUND` with "(unreadable)". Messages use the cwd-relative path.
+- **MT1-4:** OTLP non-finite values, bounds and quantiles as in §5.1.2; unsupported kinds (D-19); scope labels (D-20).
+- **MT1-5:** `sampleValue` accepts only decimal/exponent/NaN/±Inf text (no `0x10`). The mid-stream `E_FILE_TOO_LARGE`
+  rewrite reads `"{path}" exceeds the limit of {max}` and keeps every diagnostic.
+- **MT1-6:** `vm-export` detection also accepts a first line longer than the 64 KiB head that has `metric` and
+  `values` but no `timestamps` yet (the key may lie beyond the head).

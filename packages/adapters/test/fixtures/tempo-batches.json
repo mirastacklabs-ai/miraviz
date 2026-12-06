@@ -1,0 +1,34 @@
+{
+  "batches": [
+    {
+      "resource": {
+        "attributes": [{ "key": "service.name", "value": { "stringValue": "gateway" } }]
+      },
+      "scopeSpans": [
+        {
+          "scope": {},
+          "spans": [
+            {
+              "traceId": "W47/95gDgQPSabYzgT/GDA==",
+              "spanId": "7uGbfsPBsXQ=",
+              "parentSpanId": "",
+              "name": "root",
+              "startTimeUnixNano": "1700000000000000000",
+              "endTimeUnixNano": "1700000000100000000",
+              "status": {}
+            },
+            {
+              "traceId": "W47/95gDgQPSabYzgT/GDA==",
+              "spanId": "7uGbfsPBsXM=",
+              "parentSpanId": "7uGbfsPBsXQ=",
+              "name": "child",
+              "startTimeUnixNano": "1700000000010000000",
+              "endTimeUnixNano": "1700000000020000000",
+              "status": { "code": "STATUS_CODE_OK" }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,90 @@
+{
+  "resourceLogs": [
+    {
+      "resource": {
+        "attributes": [
+          {
+            "key": "service.name",
+            "value": {
+              "stringValue": "cart"
+            }
+          },
+          {
+            "key": "k8s.pod",
+            "value": {
+              "stringValue": "p1"
+            }
+          }
+        ]
+      },
+      "scopeLogs": [
+        {
+          "scope": {
+            "name": "s"
+          },
+          "logRecords": [
+            {
+              "timeUnixNano": "1714557601000000000",
+              "severityNumber": 9,
+              "body": {
+                "stringValue": "hello"
+              },
+              "attributes": [
+                {
+                  "key": "http.status",
+                  "value": {
+                    "intValue": "200"
+                  }
+                },
+                {
+                  "key": "tags",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "a"
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "observedTimeUnixNano": "1714557603000000000",
+              "severityNumber": 17,
+              "body": {
+                "stringValue": "bad"
+              },
+              "attributes": []
+            },
+            {
+              "timeUnixNano": "1714557602000000000",
+              "severityNumber": 13,
+              "severityText": "WARNING",
+              "body": {
+                "kvlistValue": {
+                  "values": [
+                    {
+                      "key": "a",
+                      "value": {
+                        "intValue": "1"
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "timeUnixNano": "1714557604000000000",
+              "severityNumber": 24,
+              "body": {
+                "stringValue": "fatal one"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
