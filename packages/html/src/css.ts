@@ -9,6 +9,8 @@ export const BASE_CSS =
   ".mv-meta{margin:0;color:var(--mv-color-textMuted);font-size:var(--mv-font-sizeSmall)}" +
   ".mv-controls{margin-top:8px}" +
   ".mv-grid{display:grid;grid-template-columns:repeat(var(--mv-columns,1),minmax(0,1fr));gap:var(--mv-space-gap)}" +
+  "@media (max-width:900px){.mv-grid{grid-template-columns:repeat(min(var(--mv-columns,1),2),minmax(0,1fr))}}" +
+  "@media (max-width:560px){.mv-grid{grid-template-columns:minmax(0,1fr)}}" +
   ".mv-panel{background:var(--mv-color-surface);border:1px solid var(--mv-color-border);" +
   "border-radius:var(--mv-radius);padding:var(--mv-space-panelPadding);min-width:0}" +
   ".mv-panel h2{margin:0 0 2px;font-size:var(--mv-font-sizeBase)}" +
