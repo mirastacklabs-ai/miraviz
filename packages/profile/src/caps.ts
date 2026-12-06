@@ -1,5 +1,5 @@
 // contracts §5.4 "4 KB enforcement": build caps and the reduction ladder, shared by all four kinds.
-import { SUMMARY_MAX_BYTES, canonicalJson, type ShapeSummary } from "@miraviz/core";
+import { MiravizError, SUMMARY_MAX_BYTES, canonicalJson, type ShapeSummary } from "@miraviz/core";
 
 export interface Caps {
   file: number;
@@ -84,10 +84,12 @@ export function fit(build: (caps: Readonly<Caps>) => ShapeSummary): ShapeSummary
     step(caps);
     out = build(caps);
   }
-  // The loop ends: with every list at 0 and every string at 8 chars the summary is a few hundred bytes.
-  while (byteLength(canonicalJson(out)) > budget) {
+  // With every list at 0 and every string at 8 chars the summary is a few hundred bytes: ~10 halvings suffice.
+  for (let i = 0; i < 10; i++) {
+    if (byteLength(canonicalJson(out)) <= budget) return out;
     halve(caps);
     out = build(caps);
   }
-  return out;
+  if (byteLength(canonicalJson(out)) <= budget) return out;
+  throw new MiravizError("E_INTERNAL", "summary does not fit in 4 KB");
 }

@@ -1,5 +1,6 @@
 // contracts §5.4: metric summary.
 import {
+  MiravizError,
   formatNumber,
   roundSig,
   sanitizeText,
@@ -12,7 +13,16 @@ import type { Caps } from "./caps.js";
 
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const round1 = (n: number): number => Number(formatNumber(n, 1));
-const iso = (ms: number): string => new Date(ms).toISOString();
+const MAX_MS = 8.64e15; // Date's range
+const iso = (ms: number): string => {
+  if (!Number.isFinite(ms) || Math.abs(ms) > MAX_MS) {
+    throw new MiravizError("E_PARSE", "timestamp is outside the supported range");
+  }
+  return new Date(ms).toISOString();
+};
+/** Label text is sanitized once, up front, at the initial caps (names 64, values 40); the ladder only shortens further. */
+const NAME_CAP = 64;
+const VALUE_CAP = 40;
 
 /** Everything derived from the data, computed once; the caps only decide how much of it is shown. */
 interface Stats {
@@ -25,6 +35,7 @@ interface Stats {
   }>;
   startMs: number;
   endMs: number;
+  empty: boolean;
   maxPoints: number;
   gapsPct: number;
   min: number | null;
@@ -49,11 +60,13 @@ function stats(d: MetricData): Stats {
     if (first) name = n;
     else if (n !== name) uniform = false;
     first = false;
-    for (const k of Object.keys(s.labels)) {
-      if (k === "__name__") continue;
+    for (const raw of Object.keys(s.labels)) {
+      if (raw === "__name__") continue;
+      const k = sanitizeText(raw, NAME_CAP);
+      if (k === "") continue;
       let set = values.get(k);
       if (set === undefined) values.set(k, (set = new Set()));
-      set.add(s.labels[k] as string);
+      set.add(sanitizeText(s.labels[raw] as string, VALUE_CAP));
     }
     if (s.points.length > maxPoints) maxPoints = s.points.length;
     for (const [ts, v] of s.points) {
@@ -67,7 +80,8 @@ function stats(d: MetricData): Stats {
       if (a !== 0 && a < minAbsNonZero) minAbsNonZero = a;
     }
   }
-  if (startMs === Infinity) startMs = endMs = 0;
+  const empty = startMs === Infinity;
+  if (empty) startMs = endMs = 0;
 
   let gapsPct = 0;
   const step = d.meta.step;
@@ -86,7 +100,13 @@ function stats(d: MetricData): Stats {
 
   const labels = [...values.keys()].sort(cmp).map((k) => {
     const set = values.get(k) as Set<string>;
-    const sample = set.size > 50 ? [] : [...set].sort(cmp).slice(0, 3);
+    const sample =
+      set.size > 50
+        ? []
+        : [...set]
+            .filter((v) => v !== "")
+            .sort(cmp)
+            .slice(0, 3);
     const role = k === "le" ? "bucket" : k === "quantile" ? "quantile" : undefined;
     return {
       name: k,
@@ -106,6 +126,7 @@ function stats(d: MetricData): Stats {
     labels,
     startMs,
     endMs,
+    empty,
     maxPoints,
     gapsPct,
     min: min === null ? null : roundSig(min, 12),
@@ -133,6 +154,7 @@ export function metricBuilder(
   source: SummarySource,
 ): (caps: Readonly<Caps>) => MetricSummary {
   const st = stats(d);
+  const range = "source" in source ? source.time : null;
   const type = d.meta.type;
   const unit = d.meta.unit === undefined ? undefined : sanitizeText(d.meta.unit, 32);
 
@@ -152,6 +174,7 @@ export function metricBuilder(
     });
 
     const hints: string[] = [];
+    if (st.empty) hints.push("no data points");
     if (type === "counter") hints.push("counter: use rate");
     if (type === "histogram") hints.push("histogram: use percentile or heatmap");
     [...st.labels]
@@ -164,11 +187,11 @@ export function metricBuilder(
     }
     if (st.gapsPct > 5) hints.push(`${st.gapsPct}% gaps`);
     for (const h of d.truncation.hits) hints.push(`truncated at ${h.limit}=${h.max}`);
-    const uniqueHints = [...new Set(hints)].slice(0, caps.hints);
+    const uniqueHints = [...new Set(hints.map((h) => sanitizeText(h, 120)))].slice(0, caps.hints);
 
     const time: MetricSummary["metric"]["time"] = {
-      start: iso(st.startMs),
-      end: iso(st.endMs),
+      start: st.empty && range !== null ? range.from : iso(st.startMs),
+      end: st.empty && range !== null ? range.to : iso(st.endMs),
       points: st.maxPoints,
       gapsPct: st.gapsPct,
     };
