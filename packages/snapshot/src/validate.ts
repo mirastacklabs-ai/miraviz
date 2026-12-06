@@ -1,6 +1,13 @@
 // contracts §7: structural validation of a parsed snapshot, field by field (types, enums, required keys).
 // Records keyed by untrusted strings (labels, attrs) are rebuilt with nullProtoRecord.
-import { MiravizError, nullProtoRecord, parseJsonStrict } from "@miraviz/core";
+import {
+  MAX_MS,
+  MiravizError,
+  canonicalJson,
+  checkQueryShape,
+  nullProtoRecord,
+  parseJsonStrict,
+} from "@miraviz/core";
 import type {
   AttrValue,
   ConnectorType,
@@ -21,6 +28,7 @@ import type {
 const ID = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
 const HEX = /^[0-9a-f]{1,64}$/;
 const DECIMAL = /^(0|[1-9][0-9]*)$/;
+const QUERY_MAX_BYTES = 65536;
 const ISO_MS = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 
 const CONNECTORS: readonly ConnectorType[] = [
@@ -108,6 +116,12 @@ function int(v: unknown, p: string): number {
   if (!Number.isInteger(n)) fail(p, "must be an integer");
   return n;
 }
+/** Epoch ms: an integer within Date's range (the shared MAX_MS bound). */
+function ts(v: unknown, p: string): number {
+  const n = int(v, p);
+  if (Math.abs(n) > MAX_MS) fail(p, "is outside the supported time range");
+  return n;
+}
 function bool(v: unknown, p: string): boolean {
   if (typeof v !== "boolean") return fail(p, "must be a boolean");
   return v;
@@ -158,7 +172,7 @@ function metricSeries(v: unknown, p: string): MetricSeries {
     const a = arr(pt, pp);
     if (a.length !== 2) fail(pp, "must be [tsMs, value]");
     const value = a[1] === null ? null : num(a[1], at(pp, 1));
-    return [int(a[0], at(pp, 0)), value] as [number, number | null];
+    return [ts(a[0], at(pp, 0)), value] as [number, number | null];
   });
   return { labels: record(o["labels"], at(p, "labels"), labelValue), points };
 }
@@ -166,7 +180,7 @@ function metricSeries(v: unknown, p: string): MetricSeries {
 function logEntry(v: unknown, p: string): LogEntry {
   const o = obj(v, p, ["ts", "labels", "message"], ["level"]);
   return {
-    ts: int(o["ts"], at(p, "ts")),
+    ts: ts(o["ts"], at(p, "ts")),
     ...(o["level"] !== undefined ? { level: str(o["level"], at(p, "level")) } : {}),
     labels: record(o["labels"], at(p, "labels"), labelValue),
     message: str(o["message"], at(p, "message")),
@@ -272,14 +286,58 @@ function data(v: unknown, p: string): SerializedDataset {
 function range(v: unknown, p: string): ResolvedRangeJson | null {
   if (v === null) return null;
   const o = obj(v, p, ["from", "to", "fromMs", "toMs", "stepMs"]);
+  const fromMs = ts(o["fromMs"], at(p, "fromMs"));
+  const toMs = ts(o["toMs"], at(p, "toMs"));
+  if (fromMs >= toMs) fail(p, "fromMs must be less than toMs");
+  const stepMs = int(o["stepMs"], at(p, "stepMs"));
+  if (stepMs < 1) fail(at(p, "stepMs"), "must be at least 1");
   return {
     from: str(o["from"], at(p, "from"), 64, 1),
     to: str(o["to"], at(p, "to"), 64, 1),
-    fromMs: num(o["fromMs"], at(p, "fromMs")),
-    toMs: num(o["toMs"], at(p, "toMs")),
-    stepMs: num(o["stepMs"], at(p, "stepMs")),
+    fromMs,
+    toMs,
+    stepMs,
   };
 }
+
+/** Deep copy of parsed JSON with every object rebuilt as a null-prototype record (`__proto__` stays plain data). */
+function nullProtoClone(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(nullProtoClone);
+  if (typeof v === "object" && v !== null) {
+    const o = v as Obj;
+    return nullProtoRecord(Object.keys(o).map((k): [string, unknown] => [k, nullProtoClone(o[k])]));
+  }
+  return v;
+}
+
+const KIND_OF_CONNECTOR: Record<ConnectorType, string> = {
+  prometheus: "metric",
+  loki: "log",
+  victorialogs: "log",
+  elasticsearch: "log",
+  jaeger: "trace",
+  tempo: "trace",
+  zipkin: "trace",
+  pyroscope: "profile",
+  "pprof-http": "profile",
+};
+const KIND_OF_FORMAT: Record<string, string> = {
+  "prometheus-matrix": "metric",
+  "vm-export": "metric",
+  csv: "metric",
+  "otlp-metrics": "metric",
+  "loki-streams": "log",
+  "es-search": "log",
+  "ndjson-logs": "log",
+  "otlp-logs": "log",
+  "otlp-traces": "trace",
+  jaeger: "trace",
+  "zipkin-v2": "trace",
+  pprof: "profile",
+  collapsed: "profile",
+  speedscope: "profile",
+  cpuprofile: "profile",
+};
 
 function provenance(v: unknown, p: string): SourceProvenance {
   const o = obj(
@@ -291,19 +349,30 @@ function provenance(v: unknown, p: string): SourceProvenance {
   if (o["type"] !== "source") fail(at(p, "type"), 'must be "source"');
   const source = str(o["source"], at(p, "source"), 48, 1);
   if (!ID.test(source)) fail(at(p, "source"), "must be a kebab-case source name");
-  const query = obj(o["query"], at(p, "query"), [], Object.keys((o["query"] ?? {}) as Obj));
+  const connector = oneOf(o["connector"], at(p, "connector"), CONNECTORS);
+  const qp = at(p, "query");
+  const query = obj(o["query"], qp, [], Object.keys((o["query"] ?? {}) as Obj));
+  if (new TextEncoder().encode(canonicalJson(query)).byteLength > QUERY_MAX_BYTES) {
+    fail(qp, `is larger than ${QUERY_MAX_BYTES / 1024} KiB`);
+  }
+  const issue = checkQueryShape(connector, query)[0];
+  if (issue !== undefined) fail(`${qp}${issue.pointer}`, issue.message);
   const fetchedAt = str(o["fetchedAt"], at(p, "fetchedAt"), 32);
   if (!ISO_MS.test(fetchedAt))
     fail(at(p, "fetchedAt"), "must be an ISO-8601 UTC time with milliseconds");
   return {
     type: "source",
     source,
-    connector: oneOf(o["connector"], at(p, "connector"), CONNECTORS),
+    connector,
     ...(o["flavor"] !== undefined ? { flavor: str(o["flavor"], at(p, "flavor"), 64, 1) } : {}),
-    query: query as unknown as QueryObject,
+    query: nullProtoClone(query) as unknown as QueryObject,
     range: range(o["range"], at(p, "range")),
     fetchedAt,
-    format: oneOf(o["format"], at(p, "format"), FORMATS),
+    format: oneOf(
+      o["format"],
+      at(p, "format"),
+      FORMATS.filter((f) => f !== "miraviz-snapshot"),
+    ),
   };
 }
 
@@ -315,12 +384,20 @@ function snapshot(v: unknown): SnapshotFile {
   const sp = obj(o["spec"], "/spec", ["file", "dataId"]);
   const dataId = str(sp["dataId"], "/spec/dataId", 48, 1);
   if (!ID.test(dataId)) fail("/spec/dataId", "must be a kebab-case id");
+  const prov = provenance(o["provenance"], "/provenance");
+  const d = data(o["data"], "/data");
+  if (KIND_OF_CONNECTOR[prov.connector] !== d.kind) {
+    fail("/provenance/connector", `${prov.connector} does not produce ${d.kind} data`);
+  }
+  if (KIND_OF_FORMAT[prov.format] !== d.kind) {
+    fail("/provenance/format", `${prov.format} does not produce ${d.kind} data`);
+  }
   return {
     miravizSnapshot: 1,
     miravizVersion: str(o["miravizVersion"], "/miravizVersion", 64, 1),
     spec: { file: str(sp["file"], "/spec/file", 1024, 1), dataId },
-    provenance: provenance(o["provenance"], "/provenance"),
-    data: data(o["data"], "/data"),
+    provenance: prov,
+    data: d,
   };
 }
 

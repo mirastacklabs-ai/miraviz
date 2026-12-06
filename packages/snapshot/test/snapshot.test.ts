@@ -10,6 +10,8 @@ import {
   truncateSync,
   writeFileSync,
 } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -40,12 +42,22 @@ const prov = {
   fetchedAt: "2026-12-06T00:00:00.000Z",
   format: "prometheus-matrix" as const,
 };
+const PROV_OF: Record<string, object> = {
+  metric: {},
+  log: { connector: "loki", format: "loki-streams", query: { expr: '{a="b"}' } },
+  trace: {
+    connector: "tempo",
+    format: "otlp-traces",
+    query: { traceId: "0af7651916cd43dd8448eb211c80319c" },
+  },
+  profile: { connector: "pyroscope", format: "pprof", query: { query: "x" } },
+};
 const wrap = (data: unknown): SnapshotFile =>
   ({
     miravizSnapshot: 1,
     miravizVersion: "0.0.0",
     spec: { file: "a/x.miraviz.json", dataId: "latency" },
-    provenance: prov,
+    provenance: { ...prov, ...PROV_OF[(data as { kind: string }).kind] },
     data,
   }) as SnapshotFile;
 
@@ -231,6 +243,45 @@ describe("structural validation (E_PARSE)", () => {
       "E_PARSE",
     );
   });
+  it.each<[string, (s: Record<string, any>) => void, string]>([
+    ["query shape", (s) => (s["provenance"].query = { expr: 5 }), "/provenance/query/expr"],
+    ["query unknown field", (s) => (s["provenance"].query.zzz = 1), "/provenance/query/zzz"],
+    [
+      "query > 64 KiB",
+      (s) => {
+        s["provenance"].connector = "elasticsearch";
+        s["provenance"].query = { index: "i", query: { q: "x".repeat(70000) } };
+      },
+      "/provenance/query",
+    ],
+    ["fromMs not int", (s) => (s["provenance"].range.fromMs = 1.5), "/provenance/range/fromMs"],
+    ["fromMs >= toMs", (s) => (s["provenance"].range.toMs = 1000), "/provenance/range"],
+    ["stepMs 0", (s) => (s["provenance"].range.stepMs = 0), "/provenance/range/stepMs"],
+    [
+      "point ts out of range",
+      (s) => (s["data"].series[0].points[0][0] = 9e15),
+      "/data/series/0/points/0/0",
+    ],
+    ["connector vs kind", (s) => (s["provenance"].connector = "loki"), "/provenance/connector"],
+    ["format vs kind", (s) => (s["provenance"].format = "pprof"), "/provenance/format"],
+    [
+      "format miraviz-snapshot",
+      (s) => (s["provenance"].format = "miraviz-snapshot"),
+      "/provenance/format",
+    ],
+  ])("rejects (review): %s", async (_n, f, pointer) => {
+    const d = await code(() => parseSnapshotBytes(mut(f)));
+    expect(d.code).toBe("E_PARSE");
+    expect(d.message).toContain(pointer);
+  });
+  it("rebuilds the query with null prototypes", () => {
+    const text = JSON.stringify(wrap(serializeDataset(metric))).replace(
+      '"query":{"expr":"up"}',
+      '"query":{"expr":"up"}',
+    );
+    const s = parseSnapshotBytes(new TextEncoder().encode(text));
+    expect(Object.getPrototypeOf(s.provenance.query)).toBeNull();
+  });
   it("rejects bad JSON, duplicate keys and invalid UTF-8", async () => {
     expect((await code(() => parseSnapshotBytes(new TextEncoder().encode("{")))).message).toMatch(
       /at 1:/,
@@ -261,22 +312,22 @@ describe("readSnapshot / writeSnapshot", () => {
 
   it("writes canonical JSON atomically (mkdir -p, no temp left) and reads it back", async () => {
     const file = wrap(serializeDataset(trace));
-    await writeSnapshot(target(), file);
+    await writeSnapshot(target(), file, cwd);
     expect(readFileSync(target(), "utf8")).toBe(canonicalJson(file));
     expect(readdirSync(join(target(), ".."))).toEqual(["latency.json"]);
-    const back = await readSnapshot(target());
+    const back = await readSnapshot(target(), cwd);
     expect(deserializeDataset(back.data)).toEqual(trace);
-    expect(back.provenance).toEqual(prov);
+    expect(back.provenance).toEqual(file.provenance);
   });
   it("is byte-deterministic and overwrites", async () => {
-    await writeSnapshot(target(), wrap(serializeDataset(metric)));
+    await writeSnapshot(target(), wrap(serializeDataset(metric)), cwd);
     const a = readFileSync(target());
-    await writeSnapshot(target(), wrap(serializeDataset(log)));
-    await writeSnapshot(target(), wrap(serializeDataset(metric)));
+    await writeSnapshot(target(), wrap(serializeDataset(log)), cwd);
+    await writeSnapshot(target(), wrap(serializeDataset(metric)), cwd);
     expect(Buffer.compare(a, readFileSync(target()))).toBe(0);
   });
   it("a failed write leaves the old file and no temp file", async () => {
-    await writeSnapshot(target(), wrap(serializeDataset(metric)));
+    await writeSnapshot(target(), wrap(serializeDataset(metric)), cwd);
     const before = readFileSync(target());
     const bad = wrap({
       kind: "metric",
@@ -285,7 +336,7 @@ describe("readSnapshot / writeSnapshot", () => {
       truncation: NONE,
       x: 1n,
     });
-    expect((await code(writeSnapshot(target(), bad))).code).toBe("E_INTERNAL");
+    expect((await code(writeSnapshot(target(), bad, cwd))).code).toBe("E_INTERNAL");
     expect(Buffer.compare(before, readFileSync(target()))).toBe(0);
     expect(readdirSync(join(target(), ".."))).toEqual(["latency.json"]);
   });
@@ -293,7 +344,7 @@ describe("readSnapshot / writeSnapshot", () => {
     const outside = mkdtempSync(join(tmpdir(), "miraviz-p8-out-"));
     try {
       symlinkSync(outside, join(cwd, ".miraviz"));
-      expect((await code(writeSnapshot(target(), wrap(serializeDataset(metric))))).code).toBe(
+      expect((await code(writeSnapshot(target(), wrap(serializeDataset(metric)), cwd))).code).toBe(
         "E_PATH",
       );
       expect(readdirSync(outside)).toEqual([]);
@@ -303,32 +354,82 @@ describe("readSnapshot / writeSnapshot", () => {
   });
   it("rejects a dangling symlink and a path outside any .miraviz/snapshots", async () => {
     symlinkSync(join(cwd, "nowhere"), join(cwd, ".miraviz"));
-    expect((await code(writeSnapshot(target(), wrap(serializeDataset(metric))))).code).toBe(
+    expect((await code(writeSnapshot(target(), wrap(serializeDataset(metric)), cwd))).code).toBe(
       "E_PATH",
     );
     expect(
-      (await code(writeSnapshot(join(cwd, "x.json"), wrap(serializeDataset(metric))))).code,
+      (await code(writeSnapshot(join(tmpdir(), "x.json"), wrap(serializeDataset(metric)), cwd)))
+        .code,
     ).toBe("E_PATH");
   });
   it("accepts a symlink that stays inside cwd", async () => {
     mkdirSync(join(cwd, "real"));
     symlinkSync(join(cwd, "real"), join(cwd, ".miraviz"));
-    await writeSnapshot(target(), wrap(serializeDataset(metric)));
+    await writeSnapshot(target(), wrap(serializeDataset(metric)), cwd);
     expect(existsSync(join(cwd, "real/snapshots/a/x/latency.json"))).toBe(true);
   });
-  it("read errors: not found, too large, bad parse", async () => {
-    expect((await code(readSnapshot(join(cwd, "nope.json")))).code).toBe("E_FILE_NOT_FOUND");
+  it("writes files with mode 0600 and no temp left", async () => {
+    await writeSnapshot(target(), wrap(serializeDataset(metric)), cwd);
+    expect(statSync(target()).mode & 0o777).toBe(0o600);
+  });
+  it("writes under cwd, not under the first .miraviz/snapshots pair", async () => {
+    await writeSnapshot("a/b.json", wrap(serializeDataset(metric)), cwd);
+    expect(existsSync(join(cwd, "a/b.json"))).toBe(true);
+  });
+  it("maps fs failures to E_PATH with a relative path", async () => {
+    mkdirSync(join(cwd, "dir"));
+    const d = await code(writeSnapshot("dir", wrap(serializeDataset(metric)), cwd));
+    expect(d.code).toBe("E_PATH");
+    expect(d.message).not.toContain(cwd);
+    writeFileSync(join(cwd, "file"), "x");
+    const e = await code(writeSnapshot("file/sub.json", wrap(serializeDataset(metric)), cwd));
+    expect(e.code).toBe("E_PATH");
+    expect(e.message).not.toContain(cwd);
+    expect(readdirSync(cwd).filter((n) => n.endsWith(".tmp"))).toEqual([]);
+  });
+  it("readSnapshot rejects a symlinked .miraviz pointing outside cwd (E_PATH)", async () => {
+    const outside = mkdtempSync(join(tmpdir(), "miraviz-p8-out-"));
+    try {
+      await writeSnapshot(join(outside, "s.json"), wrap(serializeDataset(metric)), outside);
+      symlinkSync(outside, join(cwd, ".miraviz"));
+      const d = await code(readSnapshot(".miraviz/s.json", cwd));
+      expect(d.code).toBe("E_PATH");
+      expect(d.message).not.toContain(outside);
+      expect((await code(readSnapshot(join(outside, "s.json"), cwd))).code).toBe("E_PATH");
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
+  });
+  it("readSnapshot: a symlink loop is E_PATH; a FIFO is not read", async () => {
+    symlinkSync(join(cwd, "loop"), join(cwd, "loop"));
+    expect((await code(readSnapshot("loop", cwd))).code).toBe("E_PATH");
+    execFileSync("mkfifo", [join(cwd, "fifo")]);
+    expect((await code(readSnapshot("fifo", cwd))).code).toBe("E_FILE_NOT_FOUND");
+  });
+  it("shows cwd-relative paths and the limit derived from MAX_FILE_BYTES", async () => {
     const big = join(cwd, "big.json");
     writeFileSync(big, "");
     truncateSync(big, 500 * 1048576 + 1);
-    expect((await code(readSnapshot(big))).code).toBe("E_FILE_TOO_LARGE");
+    const d = await code(readSnapshot("big.json", cwd));
+    expect(d.message).toContain('"big.json"');
+    expect(d.message).toContain("limit is 500 MiB");
+    const bad = join(cwd, "bad.json");
+    writeFileSync(bad, "{");
+    expect((await code(readSnapshot(bad, cwd))).message).toContain('"bad.json"');
+  });
+  it("read errors: not found, too large, bad parse", async () => {
+    expect((await code(readSnapshot(join(cwd, "nope.json"), cwd))).code).toBe("E_FILE_NOT_FOUND");
+    const big = join(cwd, "big.json");
+    writeFileSync(big, "");
+    truncateSync(big, 500 * 1048576 + 1);
+    expect((await code(readSnapshot(big, cwd))).code).toBe("E_FILE_TOO_LARGE");
     const bad = join(cwd, "bad.json");
     writeFileSync(bad, '{"miravizSnapshot":2}');
-    const d = await code(readSnapshot(bad));
+    const d = await code(readSnapshot(bad, cwd));
     expect(d.code).toBe("E_PARSE");
     expect(d.message).toContain("is not valid miraviz-snapshot");
     writeFileSync(bad, "{");
-    expect((await code(readSnapshot(bad))).code).toBe("E_PARSE");
-    expect((await code(readSnapshot(cwd))).code).toBe("E_FILE_NOT_FOUND");
+    expect((await code(readSnapshot(bad, cwd))).code).toBe("E_PARSE");
+    expect((await code(readSnapshot(cwd, cwd))).code).toBe("E_FILE_NOT_FOUND");
   });
 });

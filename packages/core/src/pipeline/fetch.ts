@@ -1,5 +1,6 @@
 // Owning task: P8 (fetch command: connectors to snapshots). Contracts §5.10 "fetch", §7, §9.
-import { readFile } from "node:fs/promises";
+import { constants } from "node:fs";
+import { open } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import type {
   ConnectorType,
@@ -22,6 +23,7 @@ import type {
 import { MiravizError, isFetchError, isMiravizError } from "../errors.js";
 import { ERROR_CODES } from "../registry.js";
 import { sanitizeText } from "../helpers/text.js";
+import { serializeDataset } from "../serialize.js";
 import { SOURCES_FILE } from "../sources/index.js";
 import { didYouMean, didYouMeanText } from "../spec/did-you-mean.js";
 import { parseSpec } from "../spec/parse-spec.js";
@@ -40,17 +42,6 @@ const FETCH_SUGGESTION: Record<string, string> = {
   F_LIMIT: "aggregate in the query (sum by, rate), narrow the range, or pin a larger step",
 };
 
-/** Dataset → its on-disk form. The inverse and the validated reader live in `@miraviz/snapshot`, which core may
- *  not import (§1.2): only trace spans differ (bigint nanoseconds → decimal strings). */
-function serialize(d: Dataset): SerializedDataset {
-  if (d.kind !== "trace") return d;
-  return {
-    kind: "trace",
-    spans: d.spans.map((s) => ({ ...s, startNs: s.startNs.toString(), endNs: s.endNs.toString() })),
-    truncation: d.truncation,
-  };
-}
-
 function countOf(d: Dataset): number {
   switch (d.kind) {
     case "metric":
@@ -64,14 +55,34 @@ function countOf(d: Dataset): number {
   }
 }
 
+const GITIGNORE_MAX_BYTES = 1_048_576;
+
+/** True when `.gitignore` is a regular file with a line naming `.miraviz`. Bounded read; a FIFO, device,
+ *  directory or unreadable file counts as "not ignored" (the warning is still emitted). */
 async function gitignored(cwd: string): Promise<boolean> {
-  let text: string;
   try {
-    text = (await readFile(join(cwd, ".gitignore"), "utf8")).slice(0, 1_048_576);
+    const fh = await open(
+      join(cwd, ".gitignore"),
+      constants.O_RDONLY | ((constants as { O_NONBLOCK?: number }).O_NONBLOCK ?? 0),
+    );
+    try {
+      const st = await fh.stat();
+      if (!st.isFile()) return false;
+      const buf = Buffer.alloc(Math.min(st.size, GITIGNORE_MAX_BYTES));
+      let n = 0;
+      while (n < buf.length) {
+        const { bytesRead } = await fh.read(buf, n, buf.length - n, n);
+        if (bytesRead === 0) break;
+        n += bytesRead;
+      }
+      const text = new TextDecoder("utf-8").decode(buf.subarray(0, n));
+      return text.split(/\r?\n/).some((l) => GITIGNORE_LINES.has(l.trim()));
+    } finally {
+      await fh.close().catch(() => undefined);
+    }
   } catch {
     return false;
   }
-  return text.split(/\r?\n/).some((l) => GITIGNORE_LINES.has(l.trim()));
 }
 
 interface Planned {
@@ -154,13 +165,15 @@ function plan(spec: Spec, sources: SourcesConfig, opts: FetchOptions, specFile: 
       ]);
     }
     if (!("source" in e))
-      throw usage(`data entry "${id}" is a file entry; only source entries can be fetched`);
+      throw usage(
+        `data entry "${sanitizeText(id, 48)}" is a file entry; only source entries can be fetched`,
+      );
   }
   const overrides = opts.sourceOverrides ?? {};
   for (const id of Object.keys(overrides).sort()) {
     const e = Object.hasOwn(spec.data, id) ? spec.data[id] : undefined;
     if (e === undefined || !("source" in e)) {
-      throw usage(`--source ${id}: no source data entry with that id`);
+      throw usage(`--source ${sanitizeText(id, 48)}: no source data entry with that id`);
     }
   }
   const out: Planned[] = [];
@@ -231,16 +244,18 @@ export async function fetch(
       },
     );
   }
-  const issues = referenceIssues(spec, sources, specFile);
+  if ((opts.from === undefined) !== (opts.to === undefined)) {
+    throw usage("--from and --to must be given together");
+  }
+  // D-37: --from and --to together define the range, so the spec needs no `time`.
+  const flagRange = opts.from !== undefined && opts.to !== undefined;
+  const issues = referenceIssues(spec, sources, specFile, flagRange);
   if (issues.length > 0) throw new MiravizError(issues);
 
   // 2. selection and overrides (nothing is fetched if any of it is wrong).
   const planned = plan(spec, sources, opts, specFile);
 
   // 3. range, resolved once (pprof-http entries take none).
-  if ((opts.from === undefined) !== (opts.to === undefined)) {
-    throw usage("--from and --to must be given together");
-  }
   const nowMs = deps.clock.nowMs();
   const fetchedAt = new Date(nowMs).toISOString();
   const resolved = planned.some((p) => p.def.type !== "pprof-http")
@@ -286,11 +301,11 @@ export async function fetch(
             fetchedAt,
             format: result.format,
           },
-          data: serialize(result.dataset),
+          data: serializeDataset(result.dataset),
         };
         const target = deps.snapshots.path(cwd, resolve(cwd, specPath), p.id);
         await checkWriteTarget(cwd, target);
-        await deps.snapshots.write(target, file);
+        await deps.snapshots.write(target, file, cwd);
         return {
           ...base,
           ok: true,
@@ -306,7 +321,8 @@ export async function fetch(
   );
 
   const diagnostics: Diagnostic[] = [];
-  if (!(await gitignored(cwd))) {
+  // D-36: only when something was written.
+  if (entries.some((e) => e.ok) && !(await gitignored(cwd))) {
     const info = ERROR_CODES.W_SNAPSHOTS_NOT_IGNORED;
     diagnostics.push({
       code: "W_SNAPSHOTS_NOT_IGNORED",

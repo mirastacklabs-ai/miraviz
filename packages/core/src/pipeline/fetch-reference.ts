@@ -102,8 +102,14 @@ function panelIssues(spec: Spec, file: string): Diagnostic[] {
   return out;
 }
 
-/** Errors from the checks above, in pointer order. `sources` is required (fetch needs it). */
-export function referenceIssues(spec: Spec, sources: SourcesConfig, file: string): Diagnostic[] {
+/** Errors from the checks above, in pointer order. `sources` is required (fetch needs it). `rangeGiven`: the
+ *  caller supplies the whole range (`fetch --from --to`, D-37), so a missing `time` is not an error. */
+export function referenceIssues(
+  spec: Spec,
+  sources: SourcesConfig,
+  file: string,
+  rangeGiven = false,
+): Diagnostic[] {
   const out: Diagnostic[] = panelIssues(spec, file);
   let timeRanged = false;
   for (const id of Object.keys(spec.data)) {
@@ -138,7 +144,7 @@ export function referenceIssues(spec: Spec, sources: SourcesConfig, file: string
       );
     }
   }
-  if (timeRanged && spec.time === undefined) {
+  if (timeRanged && spec.time === undefined && !rangeGiven) {
     out.push(
       diag(
         "E_TIME",

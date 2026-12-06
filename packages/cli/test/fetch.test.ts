@@ -8,6 +8,8 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -202,7 +204,7 @@ describe("fetch: success", () => {
     expect(r.out).toBe(
       '{"diagnostics":[],"entries":[{"connector":"prometheus","count":1,"dataId":"latency","file":".miraviz/snapshots/s/latency.json","kind":"metric","ok":true,"source":"prom","truncation":{"hits":[],"truncated":false}}],"ok":true}\n',
     );
-    const snap = await readSnapshot(join(cwd, snapFile));
+    const snap = await readSnapshot(join(cwd, snapFile), cwd);
     expect(snap).toMatchObject({
       miravizSnapshot: 1,
       spec: { file: "s.miraviz.json", dataId: "latency" },
@@ -278,7 +280,7 @@ describe("fetch: success", () => {
     // pprof-http is timeless: no range sent, none recorded
     expect(r.calls.reqs.find((c) => c.source === "pprof")?.range).toBeNull();
     expect(
-      (await readSnapshot(join(cwd, ".miraviz/snapshots/s/pf.json"))).provenance.range,
+      (await readSnapshot(join(cwd, ".miraviz/snapshots/s/pf.json"), cwd)).provenance.range,
     ).toBeNull();
   });
 
@@ -309,7 +311,7 @@ describe("fetch: success", () => {
       toMs: Date.parse("2026-12-06T06:00:00Z"),
       stepMs: 30_000,
     });
-    const snap = await readSnapshot(join(cwd, snapFile));
+    const snap = await readSnapshot(join(cwd, snapFile), cwd);
     expect(snap.provenance.range).toMatchObject({
       from: "2026-12-06T00:00:00Z",
       to: "2026-12-06T06:00:00Z",
@@ -336,7 +338,7 @@ describe("fetch: success", () => {
     ]);
     expect(r.code).toBe(0);
     expect(r.json.entries.map((e: any) => e.dataId)).toEqual(["latency"]);
-    expect((await readSnapshot(join(cwd, snapFile))).provenance.source).toBe("prom-two");
+    expect((await readSnapshot(join(cwd, snapFile), cwd)).provenance.source).toBe("prom-two");
     expect(existsSync(join(cwd, ".miraviz/snapshots/s/errors.json"))).toBe(false);
     expect(r.calls.reqs).toHaveLength(1);
   });
@@ -386,6 +388,84 @@ describe("fetch: W_SNAPSHOTS_NOT_IGNORED", () => {
       ]);
     },
   );
+});
+
+describe("fetch: review fixes", () => {
+  const noTime = (): void => {
+    const s = spec();
+    delete s["time"];
+    setup(s);
+  };
+  it("D-37: --from and --to together satisfy the missing spec time", async () => {
+    noTime();
+    const r = await exec(["fetch", "s.miraviz.json", "--from", "now-2h", "--to", "now", "--json"]);
+    expect(r.code).toBe(0);
+    const snap = await readSnapshot(join(cwd, snapFile), cwd);
+    expect(snap.provenance.range).toMatchObject({ from: "now-2h", to: "now", stepMs: 10000 });
+  });
+  it("D-37: E_TIME without flags; one flag alone is E_USAGE", async () => {
+    noTime();
+    expect(diagCodes((await exec(["fetch", "s.miraviz.json", "--json"])).json)).toContain("E_TIME");
+    const r = await exec(["fetch", "s.miraviz.json", "--from", "now-1h", "--json"]);
+    expect(r.code).toBe(2);
+  });
+  it("snapshot files are written with mode 0600 (D-34)", async () => {
+    setup();
+    await exec(["fetch", "s.miraviz.json", "--json"]);
+    expect(statSync(join(cwd, snapFile)).mode & 0o777).toBe(0o600);
+  });
+  it("--source __proto__=x is an unknown data id (E_USAGE), not a crash", async () => {
+    setup();
+    const r = await exec(["fetch", "s.miraviz.json", "--source", "__proto__=prom", "--json"]);
+    expect(r.code).toBe(2);
+    expect(diagCodes(r.json)).toEqual(["E_USAGE"]);
+  });
+  it("usage messages sanitize user-supplied ids", async () => {
+    setup();
+    const r = await exec(["fetch", "s.miraviz.json", "--source", "bad\u001b[31mid=prom", "--json"]);
+    expect(r.out).not.toContain("\u001b");
+  });
+  it("D-36: no warning when nothing was written (all entries failed, or none to fetch)", async () => {
+    setup();
+    rmSync(join(cwd, ".gitignore"));
+    const failed = await exec(["fetch", "s.miraviz.json", "--json"], {
+      h: () => {
+        throw new FetchError("F_UNREACHABLE", "down");
+      },
+    });
+    expect(failed.json.diagnostics).toEqual([]);
+    expect(diagCodes(failed.json)).toEqual(["F_UNREACHABLE"]);
+    setup(
+      spec({
+        data: { archive: { file: "latency.json" } },
+        panels: [
+          { id: "p1", title: "P", intent: "trend", data: "archive", chart: "line", rationale: "r" },
+        ],
+      }),
+    );
+    rmSync(join(cwd, ".gitignore"));
+    expect((await exec(["fetch", "s.miraviz.json", "--json"])).json.diagnostics).toEqual([]);
+  });
+  it("a .gitignore that is a directory or a FIFO is not read, and still warns", async () => {
+    setup();
+    rmSync(join(cwd, ".gitignore"));
+    mkdirSync(join(cwd, ".gitignore"));
+    expect(diagCodes((await exec(["fetch", "s.miraviz.json", "--json"])).json)).toEqual([
+      "W_SNAPSHOTS_NOT_IGNORED",
+    ]);
+    rmSync(join(cwd, ".gitignore"), { recursive: true });
+    execFileSync("mkfifo", [join(cwd, ".gitignore")]);
+    expect(diagCodes((await exec(["fetch", "s.miraviz.json", "--json"])).json)).toEqual([
+      "W_SNAPSHOTS_NOT_IGNORED",
+    ]);
+  });
+  it("only the first 1 MiB of .gitignore is read", async () => {
+    setup();
+    put(".gitignore", `${"#".repeat(1_048_576)}\n.miraviz/\n`);
+    expect(diagCodes((await exec(["fetch", "s.miraviz.json", "--json"])).json)).toEqual([
+      "W_SNAPSHOTS_NOT_IGNORED",
+    ]);
+  });
 });
 
 describe("fetch: usage and spec errors (nothing fetched)", () => {

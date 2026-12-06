@@ -1,21 +1,7 @@
 // contracts §7: spans carry bigint nanoseconds in memory and decimal strings on disk.
+// serializeDataset lives in @miraviz/core (D-35) and is re-exported from the package index.
 import { MiravizError } from "@miraviz/core";
-import type {
-  Dataset,
-  DeserializeDatasetFn,
-  SerializeDatasetFn,
-  SerializedDataset,
-  Span,
-} from "@miraviz/core";
-
-export const serializeDataset: SerializeDatasetFn = (d: Dataset): SerializedDataset => {
-  if (d.kind !== "trace") return d;
-  return {
-    kind: "trace",
-    spans: d.spans.map((s) => ({ ...s, startNs: s.startNs.toString(), endNs: s.endNs.toString() })),
-    truncation: d.truncation,
-  };
-};
+import type { Dataset, DeserializeDatasetFn, SerializedDataset, Span } from "@miraviz/core";
 
 const DECIMAL = /^(0|[1-9][0-9]*)$/;
 

@@ -39,7 +39,8 @@ interface Parsed {
 function parseArgs(args: string[]): Parsed {
   let spec: string | undefined;
   const dataIds: string[] = [];
-  const overrides: Record<string, string> = {};
+  // Null prototype: a user-supplied id such as `__proto__` is plain data (then rejected as an unknown data id).
+  const overrides: Record<string, string> = Object.create(null) as Record<string, string>;
   let from: string | undefined;
   let to: string | undefined;
   for (let i = 0; i < args.length; i++) {
@@ -61,16 +62,17 @@ function parseArgs(args: string[]): Parsed {
       i++;
     }
     if (value === undefined || value === "" || (eq === -1 && value.startsWith("--"))) {
-      throw usageError(`${name} needs a value`);
+      throw usageError(`${sanitizeText(name, 16)} needs a value`);
     }
     if (name === "--data") dataIds.push(value);
     else if (name === "--from" || name === "--to") {
-      if ((name === "--from" ? from : to) !== undefined) throw usageError(`${name} given twice`);
+      if ((name === "--from" ? from : to) !== undefined)
+        throw usageError(`${sanitizeText(name, 16)} given twice`);
       try {
         parseTimeExpr(value, SYNTAX_NOW);
       } catch (e) {
         const m = e instanceof MiravizError ? e.message : "invalid time";
-        throw usageError(`${name} ${sanitizeText(value, 64)}: ${m}`);
+        throw usageError(`${sanitizeText(name, 16)} ${sanitizeText(value, 64)}: ${m}`);
       }
       if (name === "--from") from = value;
       else to = value;

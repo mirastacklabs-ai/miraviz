@@ -14,6 +14,15 @@ beforeEach(() => {
 afterEach(() => rmSync(cwd, { recursive: true, force: true }));
 
 const NONE = { truncated: false, hits: [] };
+const PROV_OF: Record<string, object> = {
+  metric: {},
+  log: { connector: "loki", format: "loki-streams", query: { expr: '{a="b"}' } },
+  trace: {
+    connector: "tempo",
+    format: "otlp-traces",
+    query: { traceId: "0af7651916cd43dd8448eb211c80319c" },
+  },
+};
 const snap = (data: unknown): SnapshotFile => ({
   miravizSnapshot: 1,
   miravizVersion: "0.0.0",
@@ -26,6 +35,7 @@ const snap = (data: unknown): SnapshotFile => ({
     range: { from: "now-1h", to: "now", fromMs: 1, toMs: 2, stepMs: 1000 },
     fetchedAt: "2026-12-06T00:00:00.000Z",
     format: "prometheus-matrix",
+    ...PROV_OF[(data as { kind: string }).kind],
   },
   data: data as SnapshotFile["data"],
 });
@@ -79,6 +89,21 @@ describe("miraviz-snapshot adapter (slot 1)", () => {
       detectFormat(head('{"status":"success","data":{"resultType":"matrix","result":[]}}')),
     ).toBe("prometheus-matrix");
     expect(detectFormat(head('{"data":{"kind":"metric"}}'))).not.toBe("miraviz-snapshot");
+  });
+  it("D-33: a cut-off head whose first key is data with a kind marker is a snapshot guess; a wrong guess is E_PARSE", async () => {
+    const foreign = `{"data":{"kind":"metric","pad":[${"1,".repeat(40000)}1]},"other":true}`;
+    expect(foreign.length).toBeGreaterThan(65536);
+    expect(detectFormat({ head: new TextEncoder().encode(foreign.slice(0, 65536)) })).toBe(
+      "miraviz-snapshot",
+    );
+    expect((await rejects(parseStream("miraviz-snapshot", stream(foreign), opts()))).code).toBe(
+      "E_PARSE",
+    );
+    // a large prometheus response also starts with `data` but holds no kind marker
+    const prom = `{"data":{"result":[${"{},".repeat(30000)}{}],"resultType":"matrix"},"status":"success"}`;
+    expect(detectFormat({ head: new TextEncoder().encode(prom.slice(0, 65536)) })).not.toBe(
+      "miraviz-snapshot",
+    );
   });
   it("parseStream returns the dataset with format miraviz-snapshot", async () => {
     const r = await parseStream("miraviz-snapshot", stream(canonicalJson(snap(metric))), opts());
