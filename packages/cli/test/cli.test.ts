@@ -59,7 +59,7 @@ describe("cli skeleton", () => {
   });
 
   it("unimplemented command exits 3", async () => {
-    const r = await exec(["validate", "spec.json"]);
+    const r = await exec(["render", "spec.json"]);
     expect(r.code).toBe(3);
     expect(r.err).toContain("not implemented yet");
   });

@@ -1,4 +1,4 @@
-// Diagnostic ordering of contracts §5.6, for the diagnostics this module emits. P2 owns the public `sortDiagnostics`.
+// Pointer ordering of contracts §5.6; `sortDiagnostics` (validator/run.ts) builds on it.
 
 const unescapeToken = (t: string): string => t.replaceAll("~1", "/").replaceAll("~0", "~");
 const isNumeric = (s: string): boolean => /^(?:0|[1-9][0-9]*)$/.test(s);
