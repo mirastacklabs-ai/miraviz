@@ -347,3 +347,28 @@ export function traceNotFound(source: ResolvedSource, traceId: string): FetchErr
 export function searchResult(dataset: TraceData, format: FormatId): ConnectorResult {
   return { dataset, format, truncation: dataset.truncation };
 }
+
+// ---------- profile connectors (pyroscope, pprof-http) ----------
+
+/** Parses a pprof response body (gzip or raw; the format is given, never detected). The decompressed size is held to
+ *  `maxResponseBytes` by the adapter (zip-bomb guard: E_FILE_TOO_LARGE -> F_LIMIT); the compressed size was already
+ *  capped by the HTTP client. Profile caps are applied by the adapter and flagged in `truncation`. */
+export async function parsePprofBody(
+  source: ResolvedSource,
+  body: Uint8Array,
+  limits: FetchLimits,
+): Promise<ConnectorResult> {
+  try {
+    const parsed = await parseStream("pprof", once(body), {
+      limits,
+      maxBytes: limits.maxResponseBytes,
+    });
+    return {
+      dataset: parsed.dataset,
+      format: parsed.format,
+      truncation: parsed.dataset.truncation,
+    };
+  } catch (e) {
+    throw wrapAdapterError(source, e);
+  }
+}

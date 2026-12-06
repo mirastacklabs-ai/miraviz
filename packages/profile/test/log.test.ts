@@ -301,6 +301,7 @@ describe("review fixes (Q01-Q07)", () => {
     expect((ok.source as { time: { from: string } }).time.from).toBe("2026-01-01T00:00:00.000Z");
     const bad = sum(log([]), snap(hostile.slice(0, 64), hostile));
     const json = canonicalJson(bad);
+    // eslint-disable-next-line no-control-regex -- asserting that raw ESC never reaches the output
     expect(json).not.toMatch(/\\u00|\\n|\u001b/);
     expect(bad.log.time.start.length).toBeLessThanOrEqual(40);
   });
