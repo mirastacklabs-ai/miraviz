@@ -245,6 +245,7 @@ async function validateExample(body: string): Promise<string[]> {
       { cwd: dir },
     );
     const doc = JSON.parse(out) as { diagnostics: Array<{ code: string; severity: string }> };
+    if (existsSync(join(ROOT, ".sk2debug"))) console.log(out);
     return doc.diagnostics.filter((d) => d.severity === "error").map((d) => d.code);
   } finally {
     rmSync(dir, { recursive: true, force: true });
