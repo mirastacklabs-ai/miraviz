@@ -36,6 +36,27 @@ const TIME_AXIS_CHARTS: ReadonlySet<Chart> = new Set<Chart>([
 /** SVG waterfalls show at most this many span rows (§5.7); tables at most `TABLE_SVG_ROWS`. */
 const WATERFALL_SVG_ROWS = 500;
 const TABLE_SVG_ROWS = 50;
+/** Flame panels are at most this many rows tall (D-61): same cap as `FLAME_MAX_DEPTH` (128) in
+ *  @miraviz/render-flame (PR3; not imported until it is on main), so a deep profile cannot build a huge SVG. */
+export const FLAME_MAX_ROWS = 128;
+
+/** Raw SVG from the echarts stage must be inert: no scripts, event attributes or external references (§11). */
+const UNSAFE_SVG = [
+  /<\s*script/i,
+  /<\s*foreignObject/i,
+  // Inside a tag only: escaped label text such as "one=1" or "url(x)" is harmless.
+  /<[a-z][^>]*\son[a-z]+\s*=/i,
+  /<[a-z][^>]*[\s:]href\s*=\s*["']?\s*(?!#)/i,
+  /<[a-z][^>]*url\(\s*["']?\s*(?!#)/i,
+];
+function checkRawSvg(svg: string): string {
+  if (UNSAFE_SVG.some((re) => re.test(svg))) {
+    throw new MiravizError("E_INTERNAL", "chart SVG failed the safety check", {
+      suggestion: "please report this with the spec",
+    });
+  }
+  return svg;
+}
 
 export type PanelStages = Pick<PipelineDeps, "echarts" | "flame" | "trace" | "html">;
 
@@ -121,7 +142,13 @@ export function buildPanel(
   theme: ThemeTokens,
   panel: Panel,
   inputs: readonly PanelInput[],
-  opts: { target: "html" | "svg"; panelIndex: number; bodyWidth: number },
+  opts: {
+    target: "html" | "svg";
+    panelIndex: number;
+    bodyWidth: number;
+    /** Log-table row cap; default `SNAPSHOT_LOG_TABLE_MAX_ROWS` (live mode passes its own). */
+    logMaxRows?: number;
+  },
 ): BuiltPanel {
   const { target, panelIndex, bodyWidth } = opts;
   const widget = widgetOf(panel.chart);
@@ -159,7 +186,7 @@ export function buildPanel(
         size,
       });
     }
-    if (wantSvg) body = { raw: stages.echarts.renderSvg(option, size, panelIndex) };
+    if (wantSvg) body = { raw: checkRawSvg(stages.echarts.renderSvg(option, size, panelIndex)) };
   } else if (widget === "flame") {
     const d = inputs[0]?.data;
     if (d === undefined || (d.kind !== "profile" && d.kind !== "profile-diff")) {
@@ -169,7 +196,7 @@ export function buildPanel(
     }
     const tree = stages.flame.build(d);
     widgetData = stages.flame.widgetData(tree);
-    height = (tree.maxDepth + 1) * theme.size.flameRowHeight;
+    height = (Math.min(tree.maxDepth, FLAME_MAX_ROWS - 1) + 1) * theme.size.flameRowHeight;
     if (wantSvg) body = stages.flame.svg(tree, theme, bodyWidth);
   } else if (widget === "waterfall") {
     const w = stages.trace.waterfall(single(panel, inputs, "trace") as TraceData);
@@ -182,7 +209,7 @@ export function buildPanel(
     if (panel.intent === "log-table") {
       const log: LogData = single(panel, inputs, "log");
       table = stages.html.logTable(log, {
-        maxRows: SNAPSHOT_LOG_TABLE_MAX_ROWS,
+        maxRows: opts.logMaxRows ?? SNAPSHOT_LOG_TABLE_MAX_ROWS,
         messageMax: SNAPSHOT_LOG_MESSAGE_MAX,
       });
       if (table.truncated) {

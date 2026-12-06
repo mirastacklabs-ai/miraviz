@@ -1,9 +1,8 @@
 // Owning task: P3 (render: validate, load, transforms, downsample, payload, outputs). Contracts §5.10 "render".
 // Never touches the network and never calls the clock.
-import { mkdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { lstat, mkdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import type {
-  Dataset,
   Diagnostic,
   PageConfig,
   PageData,
@@ -14,14 +13,14 @@ import type {
   RenderResult,
 } from "../contracts/index.js";
 import { MiravizError } from "../errors.js";
-import { parseSpec } from "../spec/parse-spec.js";
+import { sanitizeText } from "../helpers/text.js";
+import { sortDiagnostics } from "../validator/run.js";
 import { composeSvg, serializeSvg } from "../svg/index.js";
 import { buildPanel, type PanelInput } from "./panel-payload.js";
-import { checkWriteTarget, inside, readUnderCwd, relPosix } from "./paths.js";
-import { headerRange, headerSources, loadEntries, metaLine } from "./render-load.js";
-import { validate } from "./validate.js";
+import { checkWriteTarget, inside, relPosix } from "./paths.js";
+import { headerRange, headerSources, metaLine } from "./render-load.js";
+import { validateDetailed } from "./validate.js";
 
-const SPEC_MAX_BYTES = 262144;
 /** Output cap per file (contracts §5.10). */
 const OUTPUT_MAX_BYTES = 25 * 1024 * 1024;
 const FORMAT_ORDER = ["html", "svg", "png"] as const;
@@ -38,10 +37,20 @@ function specNameOf(specPath: string): string {
 }
 
 function pathError(shown: string, detail: string): MiravizError {
-  return new MiravizError("E_PATH", `output path "${shown}" ${detail}`, {
+  return new MiravizError("E_PATH", `output path "${sanitizeText(shown, 200)}" ${detail}`, {
     suggestion: "pick a directory with --out",
   });
 }
+
+let tempCounter = 0;
+/** A unique temp name next to the target (never a predictable one that could be planted as a symlink). */
+const tempName = (abs: string): string =>
+  join(dirname(abs), `.${basename(abs)}.${process.pid}-${tempCounter++}.tmp`);
+
+const internal = (): MiravizError =>
+  new MiravizError("E_INTERNAL", "internal error", {
+    suggestion: "please report this with the spec",
+  });
 
 export async function render(
   deps: PipelineDeps,
@@ -50,20 +59,16 @@ export async function render(
 ): Promise<RenderResult> {
   const { cwd } = deps;
 
-  // 1. validate (all phases); any error aborts with no output.
-  const validated = await validate(deps, specPath);
-  const errors = validated.diagnostics.filter((d) => d.severity === "error");
-  if (!validated.valid || errors.length > 0)
-    throw new MiravizError(errors.length > 0 ? errors : validated.diagnostics);
-  const warnings: Diagnostic[] = validated.diagnostics.filter((d) => d.severity === "warning");
-
-  // 2. spec and output location.
-  const { text, rel: specFile } = await readUnderCwd(cwd, specPath, SPEC_MAX_BYTES);
-  const parsed = parseSpec(text, specFile);
-  if (parsed.spec === undefined) throw new MiravizError(parsed.diagnostics);
-  const spec = parsed.spec;
+  // 1. validate (all phases, shared loader); any error aborts with no output.
+  const validated = await validateDetailed(deps, specPath);
+  const errors = validated.all.filter((d) => d.severity === "error");
+  if (errors.length > 0) throw new MiravizError(errors);
+  const { spec, loaded, panels, specFile } = validated;
+  if (spec === undefined || loaded === undefined || panels === undefined) throw internal();
+  const warnings: Diagnostic[] = validated.all.filter((d) => d.severity === "warning");
   const specAbs = resolve(cwd, specPath);
 
+  // 2. output location.
   const formats = FORMAT_ORDER.filter((f) =>
     opts.formats.length === 0 ? f === "html" : opts.formats.includes(f),
   );
@@ -81,37 +86,29 @@ export async function render(
   const targets = formats.map((format) => ({ format, abs: join(outDir, `${name}.${format}`) }));
   if (opts.outDir === undefined) for (const t of targets) await checkWriteTarget(cwd, t.abs);
 
-  // 3. load, transform, downsample.
+  // 3. downsample (the transforms ran in validate).
   const themeName = opts.theme ?? spec.theme ?? "light";
   const theme = deps.themes[themeName];
-  const entries = await loadEntries(deps, spec, specAbs, specFile);
-  const datasets: Record<string, Dataset> = Object.create(null) as Record<string, Dataset>;
-  for (const e of entries) datasets[e.id] = e.loaded.dataset;
-  const byId = new Map(entries.map((e) => [e.id, e]));
-
   const panelInputs: PanelInput[][] = spec.panels.map((panel, pi) => {
-    const ids = typeof panel.data === "string" ? [panel.data] : panel.data;
-    return ids.map((id) => {
-      const entry = byId.get(id) as NonNullable<ReturnType<typeof byId.get>>;
-      const ctx = {
-        entries: datasets,
-        ...(entry.range !== null ? { range: entry.range } : {}),
-      };
-      const outcome = deps.transform.apply(entry.loaded.dataset, panel.transform ?? [], ctx);
+    const inputs = panels[pi]?.inputs ?? [];
+    return inputs.map((input) => {
+      const outcome = input.outcome;
+      if (outcome === null) throw internal();
       if (!outcome.ok) {
+        // validate reports E_TRANSFORM_KIND; any other transform failure still aborts, with the full pointer.
         throw new MiravizError([
           { ...outcome.error, pointer: `/panels/${pi}/transform${outcome.error.pointer}` },
         ]);
       }
       const data: PanelDataset = deps.transform.downsample(outcome.output, panel.chart);
-      return { dataId: id, data, range: entry.range };
+      return { dataId: input.dataId, data, range: loaded.ranges[input.dataId] ?? null };
     });
   });
 
   // 4. page-level pieces.
   const columns = spec.layout?.columns ?? 1;
-  const sources = headerSources(spec, entries);
-  const { range, rangeText } = headerRange(entries);
+  const sources = headerSources(spec, loaded);
+  const { range, rangeText } = headerRange(loaded);
   const gap = theme.space.gap;
   const pad = theme.space.panelPadding;
   const width = theme.size.pageWidth;
@@ -120,6 +117,11 @@ export async function render(
   // 5. build outputs in memory (nothing is written unless all succeed and fit the cap).
   const files: Array<{ format: "html" | "svg" | "png"; abs: string; bytes: Uint8Array }> = [];
   const enc = new TextEncoder();
+  const panelWarnings = new Map<string, Diagnostic>();
+  const collect = (p: PanelPayload): void => {
+    for (const w of p.data.warnings)
+      if (!panelWarnings.has(w.pointer)) panelWarnings.set(w.pointer, w);
+  };
   let svg: string | undefined;
   const svgText = (): string => {
     if (svg === undefined) {
@@ -130,6 +132,7 @@ export async function render(
           bodyWidth,
         }),
       );
+      for (const b of built) collect(b.payload);
       svg = serializeSvg(
         composeSvg({
           width,
@@ -161,6 +164,7 @@ export async function render(
             bodyWidth,
           }).payload,
       );
+      for (const p of payloads) collect(p);
       const config: PageConfig = {
         v: 1,
         mode: "snapshot",
@@ -200,7 +204,9 @@ export async function render(
     }
   }
 
-  // 6. write (temp file + rename, so a symlink at the target is replaced, never followed).
+  // 6. write (D-63): every output to an exclusive temp file first, then rename them together. Any failure removes
+  //    the temps; an existing output is replaced only once all temps exist (a symlink at a target is replaced,
+  //    never followed).
   if (opts.outDir !== undefined) {
     try {
       await mkdir(outDir, { recursive: true });
@@ -208,18 +214,51 @@ export async function render(
       throw pathError(opts.outDir, "cannot be created");
     }
   }
-  const outputs: RenderResult["outputs"] = [];
   for (const f of files) {
-    const tmp = join(dirname(f.abs), `.${basename(f.abs)}.tmp`);
-    try {
-      await writeFile(tmp, f.bytes);
-      await rename(tmp, f.abs);
-    } catch {
-      await rm(tmp, { force: true }).catch(() => undefined);
-      throw pathError(relPosix(cwd, f.abs), "cannot be written");
-    }
-    const shown = inside(resolve(cwd), f.abs) ? relPosix(cwd, f.abs) : f.abs.split("\\").join("/");
-    outputs.push({ format: f.format, file: shown, bytes: f.bytes.length });
+    // A directory at a target would fail the rename after other outputs were replaced: refuse it up front.
+    const st = await lstat(f.abs).catch(() => undefined);
+    if (st?.isDirectory()) throw pathError(relPosixOrAbs(cwd, f.abs), "is a directory");
   }
-  return { outputs, diagnostics: warnings };
+  const temps: Array<{ tmp: string; abs: string }> = [];
+  try {
+    for (const f of files) {
+      const tmp = tempName(f.abs);
+      temps.push({ tmp, abs: f.abs });
+      try {
+        if (opts.outDir === undefined) await checkWriteTarget(cwd, tmp);
+        await rm(tmp, { force: true });
+        await writeFile(tmp, f.bytes, { flag: "wx" });
+      } catch (e) {
+        if (e instanceof MiravizError) throw e;
+        throw pathError(relPosixOrAbs(cwd, f.abs), "cannot be written");
+      }
+    }
+    for (const t of temps) {
+      try {
+        await rename(t.tmp, t.abs);
+      } catch {
+        throw pathError(relPosixOrAbs(cwd, t.abs), "cannot be written");
+      }
+    }
+  } catch (e) {
+    await Promise.all(temps.map((t) => rm(t.tmp, { force: true }).catch(() => undefined)));
+    throw e;
+  }
+  const outputs: RenderResult["outputs"] = files.map((f) => ({
+    format: f.format,
+    file: relPosixOrAbs(cwd, f.abs),
+    bytes: f.bytes.length,
+  }));
+
+  // D-64: panel W_TRUNCATED warnings join the result (one per dataId; entries validate already reported are kept once).
+  const have = new Set(warnings.map((w) => `${w.code}\0${w.pointer}`));
+  for (const w of panelWarnings.values()) {
+    if (!have.has(`${w.code}\0${w.pointer}`)) warnings.push({ ...w, file: specFile });
+  }
+  return { outputs, diagnostics: sortDiagnostics(warnings) };
+}
+
+/** Relative inside cwd, else absolute (POSIX separators). */
+function relPosixOrAbs(cwd: string, abs: string): string {
+  return inside(resolve(cwd), abs) ? relPosix(cwd, abs) : abs.split("\\").join("/");
 }

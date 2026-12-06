@@ -27,6 +27,7 @@ const usageError = (detail: string): MiravizError =>
   new MiravizError("E_USAGE", detail, { suggestion: "run miraviz render --help" });
 
 interface Parsed {
+  help: boolean;
   spec: string;
   opts: RenderOptions;
 }
@@ -36,13 +37,19 @@ function parseArgs(args: string[]): Parsed {
   const formats = new Set<"html" | "svg" | "png">();
   let theme: "light" | "dark" | undefined;
   let outDir: string | undefined;
+  let help = false;
   for (let i = 0; i < args.length; i++) {
     const a = args[i] as string;
-    if (!a.startsWith("--")) {
+    if (a === "--help" || a === "-h") {
+      help = true;
+      continue;
+    }
+    if (!a.startsWith("-")) {
       if (spec !== undefined) throw usageError("render takes exactly one spec path");
       spec = a;
       continue;
     }
+    if (!a.startsWith("--")) throw usageError(`unknown flag '${sanitizeText(a, 64)}'`);
     const eq = a.indexOf("=");
     const name = eq === -1 ? a : a.slice(0, eq);
     if (name === "--html" || name === "--svg" || name === "--png") {
@@ -73,8 +80,10 @@ function parseArgs(args: string[]): Parsed {
       outDir = value;
     }
   }
+  if (help) return { help, spec: "", opts: { formats: [] } };
   if (spec === undefined) throw usageError("render needs a spec path");
   return {
+    help,
     spec,
     opts: {
       // D-03: no format flag means HTML only.
@@ -100,11 +109,11 @@ export async function renderCommand(
   deps: Deps,
 ): Promise<number> {
   try {
-    if (args.includes("--help") || args.includes("-h")) {
+    const { help, spec, opts } = parseArgs(args);
+    if (help) {
       io.out(`Usage: miraviz ${RENDER_USAGE}\n`);
       return 0;
     }
-    const { spec, opts } = parseArgs(args);
     const cwd = deps.cwd ?? process.cwd();
     const result = await createPipeline(createDeps(cwd, deps)).render(spec, opts);
     let diagnostics = result.diagnostics.slice(0, MAX_DIAGNOSTICS);

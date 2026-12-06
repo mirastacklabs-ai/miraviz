@@ -1562,7 +1562,11 @@ Pipeline behaviour:
 - **render:** runs validate (all phases) first. Any error → `MiravizError` and no output. Then for each panel: load →
   transforms → downsample → build the payload (§6). It never resolves `now`, never calls connectors and never touches
   the network. Outputs go to `outDir ?? dirname(spec)` as `<specName>.html|.svg|.png`, overwriting.
-  Default `formats` = `['html']` (D-03).
+  Default `formats` = `['html']` (D-03). `validate` and `render` share one entry loader (D-65); `render` uses the data
+  and transform outcomes `validate` produced. `--out` may be anywhere and is created if missing; without it every
+  target must resolve under cwd (D-62). All outputs are written as exclusive temp files, then renamed together; a
+  failure removes the temps and writes nothing (D-63). `RenderResult.diagnostics` = validate's warnings plus panel
+  `W_TRUNCATED` warnings, one per dataId, sorted (D-64). Widget heights, notices and the flame row cap: D-61.
 - Output cap: each output file ≤ 25 MiB, else `E_OUTPUT_TOO_LARGE` and nothing is written.
 - **fetch:** validates the parse, schema and reference phases first. Then fetches every selected source entry
   (default: all) with `range` resolved once from `--from/--to` or `spec.time` (pprof-http: `null`). `--data <id>`
@@ -1771,7 +1775,7 @@ export declare function writeSnapshot(path: string, s: SnapshotFile, cwd: string
 ```
 - Snapshots never contain secrets: `provenance` has the source **name** only, never the URL, headers or env values.
 - A snapshot is found by path (spec path + data id). Its `spec.file` and `spec.dataId` must match the spec being
-  validated or rendered, else the entry counts as not fetched (`E_NO_SNAPSHOT`). `render` and `validate` use the
+  validated or rendered, else `E_NO_SNAPSHOT` "snapshot was fetched for a different spec or entry" (D-65). Only a missing file (ENOENT) counts as not fetched; other read failures are `E_PATH`. `render` and `validate` use the
   snapshot for every source entry. `profile <snapshot>` reports `SummarySource` with the provenance.
 
 ---

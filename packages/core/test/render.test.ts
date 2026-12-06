@@ -7,10 +7,11 @@ import {
   symlinkSync,
   writeFileSync,
   existsSync,
+  readdirSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { themes } from "@miraviz/themes";
 import {
   MiravizError,
@@ -19,27 +20,16 @@ import {
   type Dataset,
   type LoadedData,
   type PipelineDeps,
-  type ValidateResult,
+  type SnapshotFile,
 } from "../src/index.js";
-import { validate } from "../src/pipeline/validate.js";
+import { sourcesConfig } from "./validator/helpers.js";
 
-vi.mock("../src/pipeline/validate.js", () => ({ validate: vi.fn() }));
-
-const OK: ValidateResult = {
-  valid: true,
-  errorCount: 0,
-  warningCount: 0,
-  diagnostics: [],
-  truncated: false,
-};
 const NONE = { truncated: false, hits: [] };
 const HOSTILE = `<img src=x onerror=alert(1)></script>&amp;"'`;
 
 let cwd: string;
 beforeEach(() => {
   cwd = mkdtempSync(join(tmpdir(), "miraviz-p3-"));
-  vi.mocked(validate).mockReset();
-  vi.mocked(validate).mockResolvedValue(OK);
 });
 afterEach(() => rmSync(cwd, { recursive: true, force: true }));
 
@@ -125,11 +115,7 @@ function makeDeps(over: Partial<PipelineDeps> = {}): { deps: PipelineDeps; calls
       },
       downsample: (d) => d,
     },
-    profile: {
-      summarize: () => {
-        throw new Error("unused");
-      },
-    },
+    profile: { summarize: (d: Dataset) => ({ truncated: d.truncation.truncated }) as never },
     echarts: {
       buildOption: (input) => {
         calls.buildOption.push({ target: input.target, size: input.size });
@@ -166,6 +152,31 @@ function makeDeps(over: Partial<PipelineDeps> = {}): { deps: PipelineDeps; calls
   };
   return { deps, calls };
 }
+
+const truncatedFile = async () => ({
+  dataset: {
+    ...metric(),
+    truncation: { truncated: true, hits: [{ limit: "maxSeries", max: 500 }] },
+  },
+  provenance: { type: "file", file: "m.json", format: "prometheus-matrix" },
+});
+
+const snapshotFile = (file: string, dataId: string): SnapshotFile =>
+  ({
+    miravizSnapshot: 1,
+    miravizVersion: "0",
+    spec: { file, dataId },
+    provenance: {
+      type: "source",
+      source: "prom",
+      connector: "prometheus",
+      query: { expr: "up" },
+      range: { from: "now-1h", to: "now", fromMs: 0, toMs: 7_200_000, stepMs: 1000 },
+      fetchedAt: "2026-01-01T00:00:00.000Z",
+      format: "prometheus-matrix",
+    },
+    data: metric(),
+  }) as unknown as SnapshotFile;
 
 function writeSpec(
   panels: number,
@@ -358,35 +369,52 @@ describe("render", () => {
 
   it("validate errors abort with no output; warnings are returned", async () => {
     const { deps } = makeDeps();
-    const spec = writeSpec(1);
-    const err = { code: "E_SCHEMA", severity: "error", pointer: "/x", message: "bad" } as const;
-    vi.mocked(validate).mockResolvedValueOnce({
-      ...OK,
-      valid: false,
-      errorCount: 1,
-      diagnostics: [err],
+    const bad = writeSpec(1, {
+      panels: [
+        { id: "p0", title: "P", intent: "trend", data: "nope", chart: "line", rationale: "r" },
+      ],
     });
-    await expect(createPipeline(deps).render(spec, { formats: ["html"] })).rejects.toMatchObject({
-      diagnostics: [err],
+    await expect(createPipeline(deps).render(bad, { formats: ["html"] })).rejects.toMatchObject({
+      diagnostics: [{ code: "E_UNKNOWN_DATA_REF" }],
     });
     expect(existsSync(join(cwd, "demo.html"))).toBe(false);
-    const warn = {
-      code: "W_GAPS",
-      severity: "warning",
-      pointer: "/panels/0/data",
-      message: "gaps",
-    } as const;
-    vi.mocked(validate).mockResolvedValueOnce({ ...OK, warningCount: 1, diagnostics: [warn] });
-    const r = await createPipeline(deps).render(spec, { formats: ["html"] });
-    expect(r.diagnostics).toEqual([warn]);
+    (deps.adapters as any).parseFile = truncatedFile;
+    const r = await createPipeline(deps).render(writeSpec(1), { formats: ["html"] });
+    expect(r.diagnostics.map((d) => [d.code, d.pointer])).toEqual([["W_TRUNCATED", "/data/m"]]);
+  });
+
+  it("D-64: panel truncation warnings join the result once per dataId, sorted", async () => {
+    const cut = { truncated: true, hits: [{ limit: "maxSeries", max: 1 }] };
+    const { deps } = makeDeps({
+      transform: {
+        apply: (input: Dataset) => ({ ok: true, output: input, steps: [] }),
+        shapeOf: () => {
+          throw new Error("unused");
+        },
+        // truncation that only the downsample adds: validate cannot see it
+        downsample: (d: any) => ({ ...d, truncation: cut }),
+      },
+    });
+    writeSpec(2, { data: { m: { file: "m.json" }, a: { file: "m.json" } } });
+    const spec = JSON.parse(read("demo.miraviz.json"));
+    spec.panels[1].data = "a";
+    writeFileSync(join(cwd, "demo.miraviz.json"), JSON.stringify(spec));
+    const r = await createPipeline(deps).render("demo.miraviz.json", { formats: ["html", "svg"] });
+    expect(r.diagnostics.map((d) => [d.code, d.pointer])).toEqual([
+      ["W_TRUNCATED", "/data/a"],
+      ["W_TRUNCATED", "/data/m"],
+    ]);
   });
 
   it("a source entry without a snapshot is E_NO_SNAPSHOT", async () => {
     const { deps } = makeDeps({
-      adapters: {
-        parseFile: async () => {
+      loadSources: () => sourcesConfig(),
+      snapshots: {
+        path: (c, _s, id) => join(c, ".miraviz", "snapshots", `${id}.json`),
+        read: async () => {
           throw new MiravizError("E_FILE_NOT_FOUND", "nope");
         },
+        write: async () => undefined,
       },
     });
     const spec = writeSpec(1, {
@@ -394,29 +422,23 @@ describe("render", () => {
       time: { from: "now-1h", to: "now" },
     });
     await expect(createPipeline(deps).render(spec, { formats: ["html"] })).rejects.toMatchObject({
-      diagnostics: [{ code: "E_NO_SNAPSHOT", pointer: "/data/m" }],
+      diagnostics: [
+        {
+          code: "E_NO_SNAPSHOT",
+          pointer: "/data/m",
+          suggestion: "run miraviz fetch demo.miraviz.json --data m",
+        },
+      ],
     });
   });
 
   it("source entries load their snapshot; header shows '<source> (<connector>)' and the provenance range", async () => {
-    const seen: string[] = [];
     const { deps } = makeDeps({
-      adapters: {
-        parseFile: async (path: string) => {
-          seen.push(path);
-          return {
-            dataset: metric(),
-            provenance: {
-              type: "source",
-              source: "prom",
-              connector: "prometheus",
-              query: { expr: "up" } as any,
-              range: { from: "now-1h", to: "now", fromMs: 0, toMs: 7_200_000, stepMs: 1000 },
-              fetchedAt: "2026-01-01T00:00:00.000Z",
-              format: "prometheus-matrix",
-            },
-          };
-        },
+      loadSources: () => sourcesConfig(),
+      snapshots: {
+        path: (c, _s, id) => join(c, ".miraviz", "snapshots", `${id}.json`),
+        read: async () => snapshotFile("demo.miraviz.json", "m"),
+        write: async () => undefined,
       },
     });
     const spec = writeSpec(1, {
@@ -424,7 +446,6 @@ describe("render", () => {
       time: { from: "now-1h", to: "now" },
     });
     await createPipeline(deps).render(spec, { formats: ["html"] });
-    expect(seen).toEqual([join(cwd, ".miraviz", "snapshots", "m.json")]);
     const page = JSON.parse(read("demo.html").slice(15));
     expect(page.config.header.sources).toEqual(["prom (prometheus)"]);
     expect(page.config.header.range).toEqual({
@@ -449,7 +470,13 @@ describe("render", () => {
     });
     const spec = writeSpec(1);
     await expect(createPipeline(deps).render(spec, { formats: ["html"] })).rejects.toMatchObject({
-      diagnostics: [{ code: "E_TRANSFORM_KIND", pointer: "/panels/0/transform/1/op" }],
+      diagnostics: [
+        {
+          code: "E_TRANSFORM_KIND",
+          pointer: "/panels/0/transform/1/op",
+          file: "demo.miraviz.json",
+        },
+      ],
     });
   });
 
@@ -464,12 +491,11 @@ describe("render", () => {
     expect([read("demo.html"), read("demo.svg")]).toEqual(a);
   });
 
-  it("never touches the network, the sources config or the clock", async () => {
+  it("never touches the network or the clock", async () => {
     const { deps, calls } = makeDeps();
     await createPipeline(deps).render(writeSpec(1), { formats: ["html", "svg"] });
     expect(calls.clock).toBe(0);
     expect(calls.connectors).toBe(0);
-    expect(calls.loadSources).toBe(0);
   });
 
   it("escapes hostile titles and labels in the SVG", async () => {
@@ -573,5 +599,171 @@ describe("render", () => {
     expect(d.notices).toEqual(["data truncated at maxSeries=500"]);
     expect(d.truncation).toEqual({ truncated: true, hits: [{ limit: "maxSeries", max: 500 }] });
     expect(d.warnings[0]).toMatchObject({ code: "W_TRUNCATED", pointer: "/data/m" });
+  });
+});
+
+describe("render: writing (D-63)", () => {
+  it("does not write through a planted temp symlink and leaves no temp files", async () => {
+    const { deps } = makeDeps();
+    const outside = mkdtempSync(join(tmpdir(), "miraviz-p3-tmp-"));
+    try {
+      writeFileSync(join(outside, "victim"), "ORIGINAL");
+      symlinkSync(join(outside, "victim"), join(cwd, ".demo.html.tmp"));
+      symlinkSync(join(outside, "victim"), join(cwd, `.demo.html.${process.pid}-0.tmp`));
+      await createPipeline(deps).render(writeSpec(1), { formats: ["html"] });
+      expect(readFileSync(join(outside, "victim"), "utf8")).toBe("ORIGINAL");
+      expect(existsSync(join(cwd, "demo.html"))).toBe(true);
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
+  it("a failure leaves existing outputs untouched and no temp files", async () => {
+    const { deps } = makeDeps();
+    const spec = writeSpec(1);
+    writeFileSync(join(cwd, "demo.html"), "OLD");
+    mkdirSync(join(cwd, "demo.svg"));
+    await expect(
+      createPipeline(deps).render(spec, { formats: ["html", "svg"] }),
+    ).rejects.toMatchObject({ diagnostics: [{ code: "E_PATH" }] });
+    expect(read("demo.html")).toBe("OLD");
+    expect(readdirSync(cwd).filter((f) => f.endsWith(".tmp"))).toEqual([]);
+  });
+
+  it("sanitizes paths in error messages", async () => {
+    const { deps } = makeDeps();
+    writeFileSync(join(cwd, "bad\u001b[31mfile"), "x");
+    const e = await createPipeline(deps)
+      .render(writeSpec(1), { formats: ["html"], outDir: "bad\u001b[31mfile" })
+      .catch((x: MiravizError) => x);
+    expect((e as MiravizError).diagnostics[0]?.message).not.toContain("\u001b");
+  });
+});
+
+describe("render: shared entry loader", () => {
+  const withSnapshot = (read: () => Promise<unknown>) =>
+    makeDeps({
+      loadSources: () => sourcesConfig(),
+      snapshots: {
+        path: (c, _s, id) => join(c, ".miraviz", "snapshots", `${id}.json`),
+        read: read as never,
+        write: async () => undefined,
+      },
+    }).deps;
+  const sourceSpec = (): string =>
+    writeSpec(1, {
+      data: { m: { source: "prom", query: { expr: "up" } } },
+      time: { from: "now-1h", to: "now" },
+    });
+
+  it("a malformed snapshot gives the same code in validate and render", async () => {
+    const deps = withSnapshot(async () => {
+      throw new MiravizError("E_PARSE", "bad snapshot", { pointer: "/data/series" });
+    });
+    const spec = sourceSpec();
+    const v = await createPipeline(deps).validate(spec);
+    const r = await createPipeline(deps)
+      .render(spec, { formats: ["html"] })
+      .catch((x: MiravizError) => x);
+    expect(v.diagnostics[0]).toMatchObject({ code: "E_PARSE", pointer: "/data/m" });
+    expect(v.diagnostics[0]?.message).toContain("(at /data/series)");
+    expect((r as MiravizError).diagnostics[0]).toEqual(v.diagnostics[0]);
+  });
+
+  it("D-65: a snapshot of another spec or entry is E_NO_SNAPSHOT in both", async () => {
+    const deps = withSnapshot(async () => snapshotFile("other.miraviz.json", "m"));
+    const spec = sourceSpec();
+    const want = {
+      code: "E_NO_SNAPSHOT",
+      pointer: "/data/m",
+      message: "snapshot was fetched for a different spec or entry",
+      suggestion: "run miraviz fetch demo.miraviz.json --data m",
+    };
+    expect((await createPipeline(deps).validate(spec)).diagnostics[0]).toMatchObject(want);
+    await expect(createPipeline(deps).render(spec, { formats: ["html"] })).rejects.toMatchObject({
+      diagnostics: [want],
+    });
+  });
+
+  it("a snapshot that exists but cannot be read is E_PATH, not 'not fetched'", async () => {
+    const deps = withSnapshot(async () => {
+      throw new MiravizError("E_FILE_NOT_FOUND", "unreadable");
+    });
+    mkdirSync(join(cwd, ".miraviz", "snapshots"), { recursive: true });
+    writeFileSync(join(cwd, ".miraviz", "snapshots", "m.json"), "x");
+    const v = await createPipeline(deps).validate(sourceSpec());
+    expect(v.diagnostics[0]).toMatchObject({ code: "E_PATH", pointer: "/data/m" });
+  });
+});
+
+describe("render: guards", () => {
+  it("an extent outside Date's range gives header range null, not a RangeError", async () => {
+    const { deps } = makeDeps();
+    (deps.adapters as any).parseFile = async () => ({
+      dataset: {
+        ...metric(),
+        series: [
+          {
+            labels: {},
+            points: [
+              [9e15, 1],
+              [9.1e15, 2],
+            ],
+          },
+        ],
+      },
+      provenance: { type: "file", file: "m.json", format: "prometheus-matrix" },
+    });
+    await createPipeline(deps).render(writeSpec(1), { formats: ["html"] });
+    const page = JSON.parse(read("demo.html").slice(15));
+    expect(page.config.header.range).toBeNull();
+    expect(page.config.header.rangeText).toBe("");
+  });
+
+  it("raw chart SVG with a script, event attribute or external reference is E_INTERNAL", async () => {
+    for (const bad of [
+      "<svg><script>alert(1)</script></svg>",
+      '<svg><rect onclick="x()"/></svg>',
+      '<svg><image href="https://evil/x.png"/></svg>',
+      '<svg><rect style="fill:url(https://evil/x)"/></svg>',
+    ]) {
+      const { deps } = makeDeps({
+        echarts: { buildOption: () => ({ series: [] }), renderSvg: () => bad } as never,
+      });
+      await expect(
+        createPipeline(deps).render(writeSpec(1), { formats: ["svg"] }),
+      ).rejects.toMatchObject({ diagnostics: [{ code: "E_INTERNAL" }] });
+    }
+    // escaped text that merely looks like attributes is fine
+    const { deps } = makeDeps({
+      echarts: {
+        buildOption: () => ({ series: [] }),
+        renderSvg: () =>
+          '<svg><text>one=1 href=x url(y) &lt;script&gt;</text><rect fill="url(#g)"/></svg>',
+      } as never,
+    });
+    await createPipeline(deps).render(writeSpec(1), { formats: ["svg"] });
+  });
+
+  it("a deep flame graph is capped to FLAME_MAX_ROWS rows of height", async () => {
+    const { deps } = makeDeps({
+      flame: {
+        build: () => ({ maxDepth: 100000 }),
+        widgetData: () => ({}),
+        svg: () => ({ raw: "<g/>" }),
+      } as any,
+    });
+    (deps.adapters as any).parseFile = async () => ({
+      dataset: { kind: "profile", samples: [], unit: "count", truncation: NONE },
+      provenance: { type: "file", file: "m.json", format: "pprof" },
+    });
+    const spec = writeSpec(1, {
+      panels: [
+        { id: "f", title: "F", intent: "flame", data: "m", chart: "flamegraph", rationale: "r" },
+      ],
+    });
+    await createPipeline(deps).render(spec, { formats: ["html"] });
+    const page = JSON.parse(read("demo.html").slice(15));
+    expect(page.config.panels[0].height).toBe(128 * themes.light.size.flameRowHeight);
   });
 });
