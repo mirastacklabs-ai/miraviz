@@ -81,6 +81,13 @@ describe("miraviz init --from <data-file>", () => {
       "flamegraph",
       undefined,
     ],
+    [
+      "log",
+      () => cpSync(join(FIX, "app-logs.ndjson"), join(cwd, "data/in.ndjson")),
+      "log-volume",
+      "bar",
+      [{ op: "group_by_level" }],
+    ],
   ];
   it.each(cases)(
     "%s: picks the panel and the result validates",
@@ -108,23 +115,6 @@ describe("miraviz init --from <data-file>", () => {
       expect(v.code).toBe(0);
     },
   );
-
-  it("log data: group_by_level + a stacked bar (the log summary stage is LG2, so it is faked here)", async () => {
-    put("data/in.ndjson", JSON.stringify({ timestamp: "2026-01-01T00:00:00Z", message: "m" }));
-    let out = "";
-    const fake = { kind: "log" } as never;
-    const code = await run(
-      ["init", "s.miraviz.json", "--from", "data/in.ndjson", "--json"],
-      { out: (s) => (out += s), err: () => undefined },
-      { cwd, stages: { profile: { summarize: () => fake } } },
-    );
-    expect(code, out).toBe(0);
-    expect(readSpec("s.miraviz.json").panels[0]).toMatchObject({
-      intent: "log-volume",
-      chart: "bar",
-      transform: [{ op: "group_by_level" }],
-    });
-  });
 
   it("a file name that is not an Id falls back to data", async () => {
     cpSync(join(FIX, "errors.json"), join(cwd, "data/9 Weird.json"));
