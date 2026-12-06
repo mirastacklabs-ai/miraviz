@@ -7,7 +7,14 @@ export const BASE_CSS =
   ".mv-header h1{margin:0 0 4px;font-size:var(--mv-font-sizeTitle)}" +
   ".mv-ask{margin:0 0 4px}" +
   ".mv-meta{margin:0;color:var(--mv-color-textMuted);font-size:var(--mv-font-sizeSmall)}" +
-  ".mv-controls{margin-top:8px}" +
+  ".mv-controls{margin-top:8px;display:flex;flex-wrap:wrap;gap:6px;align-items:center}" +
+  ".mv-controls input{width:15em}" +
+  ".mv-preset.mv-active{font-weight:700}" +
+  ".mv-hidden{display:none}" +
+  ".mv-status{color:var(--mv-color-textMuted);font-size:var(--mv-font-sizeSmall)}" +
+  ".mv-panel-controls{display:flex;gap:8px;align-items:center;margin-bottom:4px}" +
+  ".mv-truncated{color:var(--mv-color-warning);font-size:var(--mv-font-sizeSmall)}" +
+  ".mv-truncated:empty{display:none}" +
   ".mv-grid{display:grid;grid-template-columns:repeat(var(--mv-columns,1),minmax(0,1fr));gap:var(--mv-space-gap)}" +
   ".mv-panel{background:var(--mv-color-surface);border:1px solid var(--mv-color-border);" +
   "border-radius:var(--mv-radius);padding:var(--mv-space-panelPadding);min-width:0}" +

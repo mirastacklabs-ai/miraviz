@@ -310,16 +310,17 @@ function nullProtoClone(v: unknown): unknown {
   return v;
 }
 
-const KIND_OF_CONNECTOR: Record<ConnectorType, string> = {
-  prometheus: "metric",
-  loki: "log",
-  victorialogs: "log",
-  elasticsearch: "log",
-  jaeger: "trace",
-  tempo: "trace",
-  zipkin: "trace",
-  pyroscope: "profile",
-  "pprof-http": "profile",
+/** D-86: loki and victorialogs hold log data (log queries) or metric data (LogQL/LogsQL metric queries, D-50). */
+const KINDS_OF_CONNECTOR: Record<ConnectorType, readonly string[]> = {
+  prometheus: ["metric"],
+  loki: ["log", "metric"],
+  victorialogs: ["log", "metric"],
+  elasticsearch: ["log"],
+  jaeger: ["trace"],
+  tempo: ["trace"],
+  zipkin: ["trace"],
+  pyroscope: ["profile"],
+  "pprof-http": ["profile"],
 };
 const KIND_OF_FORMAT: Record<string, string> = {
   "prometheus-matrix": "metric",
@@ -386,7 +387,7 @@ function snapshot(v: unknown): SnapshotFile {
   if (!ID.test(dataId)) fail("/spec/dataId", "must be a kebab-case id");
   const prov = provenance(o["provenance"], "/provenance");
   const d = data(o["data"], "/data");
-  if (KIND_OF_CONNECTOR[prov.connector] !== d.kind) {
+  if (!KINDS_OF_CONNECTOR[prov.connector].includes(d.kind)) {
     fail("/provenance/connector", `${prov.connector} does not produce ${d.kind} data`);
   }
   if (KIND_OF_FORMAT[prov.format] !== d.kind) {

@@ -472,3 +472,37 @@ describe("path, limits and slots", () => {
     h.fake.assertDone();
   });
 });
+
+describe("HttpRequest.extraTimeoutMs and trailingSlash (PR4)", () => {
+  it("extraTimeoutMs extends the timeout for that request only", async () => {
+    const x = harness(
+      [
+        {
+          request: { method: "GET", path: "/x" },
+          response: { status: 200, body: "ok", delayMs: 300 },
+        },
+      ],
+      { limits: { timeoutMs: 50 } },
+    );
+    const res = await x.http.request({ method: "GET", path: ["x"], extraTimeoutMs: 1000 }, sig());
+    expect(res.status).toBe(200);
+    const y = harness(
+      [
+        {
+          request: { method: "GET", path: "/x" },
+          response: { status: 200, body: "ok", delayMs: 300 },
+        },
+      ],
+      { limits: { timeoutMs: 50 } },
+    );
+    expect((await failure(y.http.request({ method: "GET", path: ["x"] }, sig()))).code).toBe(
+      "F_TIMEOUT",
+    );
+  });
+
+  it("trailingSlash appends a final slash to the path", async () => {
+    const x = harness([{ request: { method: "GET", path: "/a/b/" }, response: { body: "ok" } }]);
+    await x.http.request({ method: "GET", path: ["a", "b"], trailingSlash: true }, sig());
+    x.fake.assertDone();
+  });
+});
