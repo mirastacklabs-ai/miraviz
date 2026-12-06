@@ -39,3 +39,53 @@ export function unitOf(
 export function notImplemented(chart: string): never {
   throw new MiravizError("E_INTERNAL", `chart ${chart} is not implemented`);
 }
+
+/** Estimated glyph width as a fraction of the font size (same rule as the SVG text fitting, §5.7). */
+export const CHAR_WIDTH = 0.6;
+const TIME_LABEL_CHARS = { s: 19, min: 11, day: 10 } as const;
+/** Width taken by the y-axis labels inside the grid (a conservative estimate for "1.5 GiB"-sized labels). */
+const Y_LABELS = 36;
+/** Minimum clear space between two neighbouring x labels, in px. */
+const LABEL_GAP = 12;
+
+/** The tick steps (ms) ECharts' time scale can produce: 1/2/5/10/15/20/30 s and min, 1/2/4/6/12 h, 1/2/4/7/16 d,
+ *  1/2/3/6 months (30 d) and 1 year. Its approximate step `span / splitNumber` yields step `S` whenever it lies in
+ *  the band just above `S` (e.g. 4 h for (3.5 h, 6 h]); 1.1 x S is inside the band of every step listed. */
+const S = 1e3;
+const M = 60 * S;
+const H = 60 * M;
+const D = 24 * H;
+const NICE_STEPS_MS = [
+  ...[1, 2, 5, 10, 15, 20, 30].map((n) => n * S),
+  ...[1, 2, 5, 10, 15, 20, 30].map((n) => n * M),
+  ...[1, 2, 4, 6, 12].map((n) => n * H),
+  ...[1, 2, 4, 7, 16].map((n) => n * D),
+  ...[1, 2, 3, 6].map((n) => n * 30 * D),
+  365 * D,
+];
+const BAND = 1.1;
+
+/** Time x-axis label layout for a chart `width` px wide (M7b; pure and deterministic).
+ *  `splitNumber` is `spanMs / (1.1 x step)` for the smallest nice step whose labels (estimated with `CHAR_WIDTH`) keep
+ *  `LABEL_GAP` px apart, so ECharts lands exactly on that step; `left`/`right` are the grid margins that leave the first and
+ *  last labels (centred on their tick) room beyond the plot. `hideOverlap` is the backstop (and, since the HTML page
+ *  resizes with the window, the only width adaptation there). */
+export function timeAxisLabelLayout(
+  precision: keyof typeof TIME_LABEL_CHARS,
+  width: number,
+  fontSize: number,
+  spanMs: number,
+): { splitNumber: number; left: number; right: number } {
+  const w = TIME_LABEL_CHARS[precision] * CHAR_WIDTH * fontSize;
+  const left = Math.max(8, Math.ceil(w / 2) - 6);
+  const right = Math.max(16, Math.ceil(w / 2));
+  const avail = Math.max(w + LABEL_GAP, width - left - right - Y_LABELS);
+  const minStep = (spanMs * (w + LABEL_GAP)) / avail;
+  const step =
+    NICE_STEPS_MS.find((n) => n >= minStep) ?? NICE_STEPS_MS[NICE_STEPS_MS.length - 1] ?? minStep;
+  return {
+    splitNumber: spanMs > 0 ? spanMs / (step * BAND) : 1,
+    left,
+    right,
+  };
+}
