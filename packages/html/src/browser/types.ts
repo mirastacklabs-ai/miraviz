@@ -6,6 +6,8 @@ export interface El {
   className: string;
   disabled?: boolean;
   value?: string;
+  type?: string;
+  placeholder?: string;
   style: { height?: string };
   appendChild(child: El): El;
   insertBefore(child: El, ref: El | null): El;
@@ -18,6 +20,7 @@ export interface El {
 export interface Doc {
   getElementById(id: string): El | null;
   createElement(tag: string): El;
+  hidden?: boolean;
 }
 
 export interface Win {
@@ -36,6 +39,8 @@ export interface EchartsInstance {
   setOption(option: unknown): void;
   resize(): void;
   dispose(): void;
+  on?(event: string, handler: (params: unknown) => void): void;
+  getOption?(): unknown;
 }
 
 export interface EchartsApi {
@@ -45,5 +50,15 @@ export interface EchartsApi {
 
 export type FetchFn = (
   url: string,
-  init: { method: "POST"; headers: Record<string, string>; body: string },
-) => Promise<{ ok: boolean; json(): Promise<unknown> }>;
+  init: {
+    method: "POST";
+    headers: Record<string, string>;
+    body: string;
+    signal?: unknown;
+  },
+) => Promise<{ ok: boolean; status?: number; json(): Promise<unknown> }>;
+
+export interface Timers {
+  setInterval(fn: () => void, ms: number): unknown;
+  clearInterval(handle: unknown): void;
+}

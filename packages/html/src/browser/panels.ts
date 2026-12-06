@@ -12,6 +12,8 @@ export interface Env {
   echarts: EchartsApi | undefined;
   config: PageConfig;
   charts: Map<string, EchartsInstance>;
+  /** Called after a chart is created (the live page listens for zoom events). */
+  onChart?: (id: string, chart: EchartsInstance) => void;
 }
 
 export function readJson<T>(doc: Doc, id: string): T {
@@ -90,6 +92,7 @@ export function renderPanel(env: Env, cfg: PanelConfig, data: PanelData): void {
         chart.group = TIME_GROUP;
         env.echarts.connect(TIME_GROUP);
       }
+      env.onChart?.(cfg.id, chart);
     } else {
       const widget = env.win.miravizWidgets?.[cfg.widget];
       if (widget === undefined) throw new Error(`${cfg.widget} widget unavailable`);

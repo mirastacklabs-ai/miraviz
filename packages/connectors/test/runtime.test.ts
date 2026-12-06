@@ -77,7 +77,7 @@ const caught = (p: Promise<unknown>): Promise<FetchError> =>
   );
 
 describe("registry", () => {
-  it("holds only the implemented connectors (PR4 adds its own)", () => {
+  it("holds every connector type", () => {
     expect(Object.keys(CONNECTORS)).toEqual([
       "prometheus",
       "loki",
@@ -86,6 +86,8 @@ describe("registry", () => {
       "jaeger",
       "tempo",
       "zipkin",
+      "pyroscope",
+      "pprof-http",
     ]);
     expect(Object.isFrozen(CONNECTORS)).toBe(true);
   });

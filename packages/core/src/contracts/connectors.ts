@@ -26,6 +26,10 @@ export interface HttpRequest {
   headers?: Record<string, string>;
   /** Per-request ceiling on the decoded body (F_LIMIT past it); the effective cap is min(this, source maxResponseBytes). */
   maxBytes?: number;
+  /** Added to the source's `timeoutMs` for this request only (pprof-http cpu capture: timeout = timeoutMs + seconds x 1000). */
+  extraTimeoutMs?: number;
+  /** Appends a final "/" to the URL path (the Go pprof index lives at /debug/pprof/, which redirects without it). */
+  trailingSlash?: boolean;
 }
 export interface HttpResponse {
   status: number;

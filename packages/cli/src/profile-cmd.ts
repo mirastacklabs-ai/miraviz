@@ -52,6 +52,26 @@ export function humanLines(s: ShapeSummary): string[] {
       );
     });
   }
+  if (s.kind === "log") {
+    const l = s.log;
+    lines.push(
+      `log.count: ${l.count}`,
+      `log.time.start: ${l.time.start}`,
+      `log.time.end: ${l.time.end}`,
+    );
+    l.levels.forEach((v, i) => lines.push(`log.levels[${i}]: ${v.level} ${v.count}`));
+    if (l.labelsOmitted !== undefined) lines.push(`log.labelsOmitted: ${l.labelsOmitted}`);
+    l.labels.forEach((x, i) => {
+      const extra = [
+        x.highCardinality ? "highCardinality" : "",
+        x.sample !== undefined ? `sample=${JSON.stringify(x.sample)}` : "",
+      ].filter((e) => e !== "");
+      lines.push(
+        `log.labels[${i}]: ${x.name} cardinality=${x.cardinality}${extra.map((e) => ` ${e}`).join("")}`,
+      );
+    });
+    l.templates.forEach((t, i) => lines.push(`log.templates[${i}]: ${t.count} ${t.template}`));
+  }
   if (s.kind === "trace") {
     const t = s.trace;
     lines.push(

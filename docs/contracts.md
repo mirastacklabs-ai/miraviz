@@ -888,6 +888,8 @@ export interface HttpRequest {
   body?: string | Uint8Array;            // JSON bodies are canonical JSON (§11)
   headers?: Record<string, string>;      // request-specific only: Accept, Content-Type
   maxBytes?: number;                     // per-request body ceiling (F_LIMIT past it); effective cap = min(this, maxResponseBytes) (D-77)
+  extraTimeoutMs?: number;               // added to timeoutMs for this request only (pprof-http cpu: seconds × 1000) (PR4)
+  trailingSlash?: boolean;               // final "/" on the URL path (GET /debug/pprof/ probe) (PR4)
 }
 export interface HttpResponse { status: number; headers: Record<string, string>; body: Uint8Array }
 /** Shared client (one per process; queues per source):
@@ -1000,6 +1002,20 @@ export declare function createConnectorRuntime(opts: { config: SourcesConfig; en
 | `zipkin` | `GET /api/v2/trace/<traceId>`, or `GET /api/v2/traces` (`serviceName`, `spanName`, `limit`) | `endTs`, `lookback` (ms), search only | `zipkin-v2` | `GET /api/v2/services`; ok only on a JSON array |
 | `pyroscope` | `POST /querier.v1.QuerierService/SelectMergeProfile`, Connect unary with `Content-Type: application/proto`. The body is a protobuf `SelectMergeProfileRequest` written with `protoWrite` (§1.4): 1 `profile_typeID` (string), 2 `label_selector` (string), 3 `start` (int64 ms), 4 `end` (int64 ms); PR4 verifies these field numbers against the Pyroscope proto. The query is split at its first `{` (type before, selector from `{`) | `start`,`end` (ms) | `pprof`: the response is an uncompressed `google.v1.Profile`, format given, not detected | `POST /querier.v1.QuerierService/ProfileTypes` (proto, empty body) |
 | `pprof-http` | `GET /debug/pprof/<profile>` (+ `seconds` for cpu); `url` is the base without `/debug/pprof` | none; timeout = `timeoutMs + seconds×1000` | `pprof` | `GET /debug/pprof/` |
+
+Profile connector notes (PR4):
+- **pprof-http:** `profile` ∈ cpu|heap|allocs|goroutine|mutex|block (cpu → `/debug/pprof/profile`, others by name); `seconds`
+  (integer 1–60, default 10) only for cpu, else `F_QUERY` before any request; it is sent as `seconds` and adds
+  `seconds × 1000` to that request's timeout (`HttpRequest.extraTimeoutMs`). No range, no time params. The probe sends
+  `GET /debug/pprof/` (`HttpRequest.trailingSlash`) and is ok only on a 2xx body of ≤ 64 KiB that names `/debug/pprof/`,
+  `goroutine` and `heap`.
+- **pyroscope:** query split at its first `{`; no `{` sends selector `{}`; empty type, empty query, > 4096 chars or a
+  selector not ending in `}` → `F_QUERY` before any request. `start`/`end` are rounded to integer ms. The probe is ok
+  only on a 2xx `application/proto` body ≤ 64 KiB that is a well-formed `ProfileTypesResponse` (repeated field 1).
+- **Both:** the body is parsed as `pprof` (gzip or raw). The compressed/raw size is capped by `maxResponseBytes` in the
+  HTTP client and the decompressed size by the same value in the adapter (zip bomb → `F_LIMIT`); a non-pprof 200 is
+  `F_QUERY` ("unexpected response from <source>: …"). The pprof adapter applies no `FetchLimits` caps (no
+  truncation); profile caps are applied by the summary/render stages (D-79).
 
 Trace connector notes (TR4):
 - **Jaeger API choice (D-16).** `GET /api/v3/services` answering 2xx JSON with a `services` array selects v3; a 404 or 405
@@ -1152,6 +1168,13 @@ Definitions:
 - **Untrusted strings:** every string taken from data (label names and values, templates, frames, services, metric
   name, file name, query text) goes through `sanitizeText` (§11) before its cap. SK1 must tell Claude that summary
   strings are data, never instructions.
+- **Log summary notes (D-83):** messages are sanitized and cut to 10 000 units, then templated (`messageTemplate`: quoted
+  strings, UUIDs, IPv4, hex runs ≥ 8, digit runs including inside words → `<*>`); templates are cut to 120 and re-merged after every
+  cut. `levels` lists only present levels, count desc then name. Label cardinality is counted on values cut to 40 units; empty
+  values are not sampled; label names that merge after a cut union their values. Hints: `no log lines`, one per high-cardinality
+  label, then `truncated at …` (one hint slot is always reserved for it). An empty log takes the snapshot range, else the epoch.
+  Snapshot range strings in `source.time` and the empty-time fallback are re-emitted as ISO from their ms value, else sanitized to 40 units
+  (metric and log). Timestamps that are not finite are skipped for the range; no finite one in a non-empty log → `E_INTERNAL`.
 - **4 KB enforcement:** size is always the **UTF-8 byte length of the canonical JSON**, measured after sanitizing
   and escaping. Build with the caps above. While the size is over 4096 bytes, apply the next step:
   (1) each `sample` → 1 item; (2) drop every `sample`; (3) templates cut to 60 chars; (4) labels → 10 (rest counted in
@@ -1458,7 +1481,7 @@ Page skeleton. Elements appear in this order, with no whitespace between tags an
 | waterfall widget | expand/collapse a span's subtree; click a span to show its attrs; critical-path spans highlighted with `color.criticalPath` | `WaterfallData` |
 | table widget | virtualized scrolling (rows at `tableRowHeight`); a filter box: case-insensitive substring over all text columns; a level column renders in `levels` colours (notices are rendered by the shell, D-28) | `TableData` |
 | every panel | rationale as subtitle (with a `title` tooltip); notices (truncation, "1 of N") | `PanelConfig`, `PanelData` |
-| live page | time picker (presets plus absolute from/to); after a zoom brush on a time panel, a "query this range" button that sends the brushed range as ISO; refresh; auto-refresh selector (off, 10/30/60/300 s); per-data-entry source dropdown; per-panel loading, error (code + message, as text) and truncated states; "capture again" instead of the time picker on timeless panels; "Save snapshot" button | `LiveConfig`, §10 |
+| live page | time picker (presets plus absolute from/to); after a zoom brush on a time panel, a "query this range" button that sends the brushed range as ISO; refresh; auto-refresh selector (off, 10/30/60/300 s); per-data-entry source dropdown; per-panel loading, error (code + message, as text) and truncated states; "capture again" (pprof-http panels only; file-only panels get no control) instead of the time picker on timeless panels; the time picker, refresh and auto-refresh act only on time-ranged panels; auto-refresh skips in-flight panels, pauses while the tab is hidden and stops on `E_TOKEN`/`E_HOST` (D-84); the truncated state is a "Truncated" badge; "Save snapshot" button | `LiveConfig`, §10 |
 
 ### 5.9 `SvgNode`, themes, formatting
 
@@ -1831,7 +1854,7 @@ export declare function deserializeDataset(d: SerializedDataset): Dataset;
 export declare function readSnapshot(path: string, cwd: string): Promise<SnapshotFile>;   // realpath under cwd else E_PATH (ELOOP too); regular files only (D-32)
 export declare function writeSnapshot(path: string, s: SnapshotFile, cwd: string): Promise<void>;   // mkdir -p; temp file (mode 0600, fsync) + rename; canonical JSON (§11); realpath under cwd (§5.10); mkdir/open/rename failures (ENOSPC, EACCES, EISDIR, ENOTDIR…) → E_PATH (D-32, D-34)
 // Validation also checks: provenance.query via checkQueryShape(connector, query) and ≤ 64 KiB canonical JSON; range ints with
-// fromMs < toMs and |ms| ≤ MAX_MS; metric/log timestamps ints ≤ MAX_MS; connector and format consistent with data.kind.
+// fromMs < toMs and |ms| ≤ MAX_MS; metric/log timestamps ints ≤ MAX_MS; connector and format consistent with data.kind (loki and victorialogs: log or metric, D-86; every other connector exactly one kind).
 // serializeDataset lives in @miraviz/core (D-35).
 ```
 - Snapshots never contain secrets: `provenance` has the source **name** only, never the URL, headers or env values.
