@@ -21,6 +21,8 @@ export function checkEntryStates(
       for (const d of state.diagnostics) {
         out.push({
           ...d,
+          pointer: sanitizeText(d.pointer, 300),
+          ...(d.file !== undefined ? { file: sanitizeText(d.file, 128) } : {}),
           message: sanitizeText(d.message, 300),
           ...(d.suggestion !== undefined ? { suggestion: sanitizeText(d.suggestion, 300) } : {}),
         });

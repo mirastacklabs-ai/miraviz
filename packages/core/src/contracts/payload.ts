@@ -62,6 +62,10 @@ export interface FlameWidgetData {
   /** Pre-order DFS, children by name. Non-diff: [nameIdx, depth, total, self].
    *  Diff: [nameIdx, depth, total, self, baselineTotal, baselineSelf]. Root ("all") is depth 0. */
   nodes: number[][];
+  /** Frames dropped by the depth/frame caps (absent when 0). */
+  omitted?: number;
+  /** Diff only: frames present only in the baseline, not drawn (absent when 0). */
+  baselineOnly?: number;
 }
 export interface WaterfallSpan {
   id: string;

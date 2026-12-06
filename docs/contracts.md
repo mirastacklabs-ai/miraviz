@@ -1349,6 +1349,13 @@ Rules:
   then one row `+N more spans`. When `traceCount > 1` the widget head and an SVG header row read "trace 1 of N".
   Span names, attribute keys and span/trace ids are cut to 256 UTF-16 units, surrogate-safe (D-67); an empty
   service is shown as `(unknown)` (D-66). Duplicate spanIds resolve by a total order, not input order (D-66).
+- Flame caps (D-71, D-72): at most `FLAME_MAX_DEPTH` = 128 rows and `FLAME_MAX_FRAMES` = 10 000 frames, applied
+  breadth-first (by depth, then x order) to the SVG and to the widget data alike; `renderFlameSvg` returns a nested
+  `<svg>` of per-frame `<g><title><rect><text>`. Colours: FNV-1a 32-bit over UTF-8, mod the flame palette; diff fill
+  mixes neutral toward positive (more in target) or negative by `|Δshare|/0.1` clamped; label ink by luminance
+  (threshold 140); the root is always full width. The widget draws at most 5 000 elements. Dropped frames show a
+  `+N frames not drawn` row/note; diff frames only in the baseline are not drawn and show `N frames only in baseline
+  (not drawn)`. Tooltip names are cut to 200 code points. The diff denominator is `root.total`.
 
 ### 5.8 HTML (`@miraviz/html`)
 
@@ -1587,7 +1594,11 @@ Pipeline behaviour:
 - **render:** runs validate (all phases) first. Any error → `MiravizError` and no output. Then for each panel: load →
   transforms → downsample → build the payload (§6). It never resolves `now`, never calls connectors and never touches
   the network. Outputs go to `outDir ?? dirname(spec)` as `<specName>.html|.svg|.png`, overwriting.
-  Default `formats` = `['html']` (D-03).
+  Default `formats` = `['html']` (D-03). `validate` and `render` share one entry loader (D-65); `render` uses the data
+  and transform outcomes `validate` produced. `--out` may be anywhere and is created if missing; without it every
+  target must resolve under cwd (D-62). All outputs are written as exclusive temp files, then renamed together; a
+  failure removes the temps and writes nothing (D-63). `RenderResult.diagnostics` = validate's warnings plus panel
+  `W_TRUNCATED` warnings, one per dataId, sorted (D-64). Widget heights, notices and the flame row cap: D-61.
 - Output cap: each output file ≤ 25 MiB, else `E_OUTPUT_TOO_LARGE` and nothing is written.
 - **fetch:** validates the parse, schema and reference phases first. Then fetches every selected source entry
   (default: all) with `range` resolved once from `--from/--to` or `spec.time` (pprof-http: `null`). `--data <id>`
@@ -1694,6 +1705,8 @@ export interface FlameWidgetData {
   /** Pre-order DFS, children by name. Non-diff: [nameIdx, depth, total, self].
    *  Diff: [nameIdx, depth, total, self, baselineTotal, baselineSelf]. Root ("all") is depth 0. */
   nodes: number[][];
+  omitted?: number;                        // frames dropped by the depth/frame caps (D-72); absent when 0
+  baselineOnly?: number;                   // diff: frames only in the baseline, not drawn (D-72); absent when 0
 }
 export interface WaterfallSpan {
   id: string;                              // spanId
@@ -1796,7 +1809,7 @@ export declare function writeSnapshot(path: string, s: SnapshotFile, cwd: string
 ```
 - Snapshots never contain secrets: `provenance` has the source **name** only, never the URL, headers or env values.
 - A snapshot is found by path (spec path + data id). Its `spec.file` and `spec.dataId` must match the spec being
-  validated or rendered, else the entry counts as not fetched (`E_NO_SNAPSHOT`). `render` and `validate` use the
+  validated or rendered, else `E_NO_SNAPSHOT` "snapshot was fetched for a different spec or entry" (D-65). Only a missing file (ENOENT) counts as not fetched; other read failures are `E_PATH`. `render` and `validate` use the
   snapshot for every source entry. `profile <snapshot>` reports `SummarySource` with the provenance.
 
 ---
