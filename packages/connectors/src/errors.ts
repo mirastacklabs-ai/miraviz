@@ -61,6 +61,13 @@ export function backendMessage(body: Uint8Array | string): string {
           return typeof type === "string" ? `${type}: ${reason}` : reason;
       }
       if (typeof j["message"] === "string") return j["message"];
+      // Jaeger legacy API: {"data":null,"errors":[{"code":404,"msg":"trace not found"}]}
+      const errs = j["errors"];
+      if (Array.isArray(errs) && typeof errs[0] === "object" && errs[0] !== null) {
+        const first = errs[0] as Record<string, unknown>;
+        const m = first["msg"] ?? first["message"];
+        if (typeof m === "string") return m;
+      }
     } catch {
       /* fall through to raw text */
     }

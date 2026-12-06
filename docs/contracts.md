@@ -887,6 +887,7 @@ export interface HttpRequest {
   params?: Record<string, string>;       // query string, keys in sorted order, URLSearchParams-encoded
   body?: string | Uint8Array;            // JSON bodies are canonical JSON (§11)
   headers?: Record<string, string>;      // request-specific only: Accept, Content-Type
+  maxBytes?: number;                     // per-request body ceiling (F_LIMIT past it); effective cap = min(this, maxResponseBytes) (D-77)
 }
 export interface HttpResponse { status: number; headers: Record<string, string>; body: Uint8Array }
 /** Shared client (one per process; queues per source):
@@ -994,11 +995,35 @@ export declare function createConnectorRuntime(opts: { config: SourcesConfig; en
 | `loki` | `GET /loki/api/v1/query_range` (`query`, `limit`, `direction=backward`) | `start`,`end` (ns), `step` (s) | `loki-streams`, or `prometheus-matrix` for metric queries (by `resultType`) | `GET /loki/api/v1/labels` |
 | `victorialogs` | expr matching `\|\s*stats\b` → `GET /select/logsql/stats_query_range` (`query`, `step`); else `GET /select/logsql/query` (`query`, `limit`) | `start`,`end` (RFC 3339) | `prometheus-matrix` / `ndjson-logs` | `GET /health` |
 | `elasticsearch` | `POST /<index>/_search` (path segments `[index, "_search"]`; `index` matches the §3.5 pattern, re-checked by the connector), body `{query:{bool:{filter:[<query>,{range:{<timeField>:{gte,lte,format:"epoch_millis"}}}]}}, sort:[{<timeField>:"desc"},{"_doc":"asc"}], size:≤10000, search_after}` (range inclusive on both ends; the query DSL goes to `_search` only) | range filter on `timeField` | `es-search` with `fieldMap` from `timeField` + `fields` | `GET /` |
-| `jaeger` | `GET /api/traces/<traceId>`, or `GET /api/traces` (`service`, `operation`, `tags` as JSON, `minDuration`, `limit`) | `start`,`end` (µs), search only | `jaeger` | `GET /api/services` |
-| `tempo` | `GET /api/traces/<traceId>` (`Accept: application/json`), or `GET /api/search` (`q`, `limit`) + per-id fetch | `start`,`end` (s), search only | `otlp-traces` | `GET /api/echo` |
-| `zipkin` | `GET /api/v2/trace/<traceId>`, or `GET /api/v2/traces` (`serviceName`, `spanName`, `limit`) | `endTs`, `lookback` (ms), search only | `zipkin-v2` | `GET /api/v2/services` |
+| `jaeger` | API picked once per source by `GET /api/v3/services` (D-16, notes below). **v3**: `GET /api/v3/traces/<traceId>`, or `GET /api/v3/traces` (`query.service_name`, `query.operation_name`, `query.attributes` as JSON, `query.duration_min`, `query.num_traces`). **Legacy**: `GET /api/traces/<traceId>`, or `GET /api/traces` (`service`, `operation`, `tags` as JSON, `minDuration`, `limit`) | search only. v3: `query.start_time_min`,`query.start_time_max` (RFC 3339, ms). Legacy: `start`,`end` (µs) | v3: `otlp-traces`; legacy: `jaeger` | `GET /api/v3/services` (`services` array), else on 404/405 `GET /api/services` (`data` array or null); strict |
+| `tempo` | `GET /api/traces/<traceId>` (`Accept: application/json`), or `GET /api/search` (`q`, `limit`) + per-id fetch | `start`,`end` (integer s, start rounded down, end up), search only | `otlp-traces` | `GET /api/echo`; ok only on body `echo` |
+| `zipkin` | `GET /api/v2/trace/<traceId>`, or `GET /api/v2/traces` (`serviceName`, `spanName`, `limit`) | `endTs`, `lookback` (ms), search only | `zipkin-v2` | `GET /api/v2/services`; ok only on a JSON array |
 | `pyroscope` | `POST /querier.v1.QuerierService/SelectMergeProfile`, Connect unary with `Content-Type: application/proto`. The body is a protobuf `SelectMergeProfileRequest` written with `protoWrite` (§1.4): 1 `profile_typeID` (string), 2 `label_selector` (string), 3 `start` (int64 ms), 4 `end` (int64 ms); PR4 verifies these field numbers against the Pyroscope proto. The query is split at its first `{` (type before, selector from `{`) | `start`,`end` (ms) | `pprof`: the response is an uncompressed `google.v1.Profile`, format given, not detected | `POST /querier.v1.QuerierService/ProfileTypes` (proto, empty body) |
 | `pprof-http` | `GET /debug/pprof/<profile>` (+ `seconds` for cpu); `url` is the base without `/debug/pprof` | none; timeout = `timeoutMs + seconds×1000` | `pprof` | `GET /debug/pprof/` |
+
+Trace connector notes (TR4):
+- **Jaeger API choice (D-16).** `GET /api/v3/services` answering 2xx JSON with a `services` array selects v3; a 404 or 405
+  (VictoriaTraces, Jaeger that dropped the legacy API) selects legacy; any other 2xx body is `F_QUERY`; any other failure (auth, timeout,
+  unreachable, 5xx) is that `F_*` error (superseded in detail by the strict rule below, D-77). The choice is cached per resolved source. v3 responses are NDJSON `{"result":…}`
+  (D-21). The probe checks the v3 services document, else the legacy one, strictly.
+- **Trace-by-id** needs no range. A trace with no spans, or a 404, is `F_QUERY` ("not found"). **Search** requires a valid
+  range and a non-empty required field (`service`, `traceql`, `serviceName`), else `F_QUERY` before any request; `traceId`
+  must match the §3.5 pattern.
+- **Limits and order (D-78).** A search asks the backend for `limit + 1` traces (limit = effective `maxTracesPerSearch`).
+  The connector parses with the adapter's trace/span cuts lifted, orders traces by earliest span start then `traceId` and spans
+  by start, end, `spanId` (fixed key order), then keeps the first `limit` traces (more existed: flags `maxTracesPerSearch`) and
+  the first `maxSpansPerTrace` spans of each (flags `maxSpansPerTrace`). Tempo sorts the search ids, fetches `limit + 1` of them
+  in batches of `maxConcurrency` and cuts after sorting. The sum of Tempo's per-id bodies is capped by `maxResponseBytes`
+  (D-56): each request of a batch gets an equal share of the remaining budget as `HttpRequest.maxBytes`; a trace over its share
+  stops fetching and flags `maxTracesPerSearch`. A per-id 404 inside a search skips that id and flags `maxTracesPerSearch`; a
+  fatal error aborts the batch's siblings. Search ids are lowercased and deduplicated.
+- **Jaeger API choice, strict (D-77).** v3 is chosen only on a 200 `{"services":[…]}` (any size), legacy only on 404/405; any
+  other 200 is `F_QUERY` (fixed message) and not cached; the probe is shared by parallel first fetches. A blank by-id body is
+  `F_QUERY` "trace not found" for every trace connector. v3: any `{"error":…}` line is `F_QUERY`. Legacy `errors` are fatal
+  only when `data` is null or empty. `minDuration` converts integer `d`/`w` to hours, other forms pass through. Zipkin rejects
+  spec `tags`/`minDuration` (`F_QUERY`); Jaeger tag values must be strings. Range values beyond ±8.64e15 ms are `F_QUERY`.
+- A 200 legacy body `{"data":null,"errors":[{"msg":…}]}` and a v3 `{"error":{"message":…}}` line are backend errors
+  (`F_QUERY`, `F_LIMIT` on a size refusal). `errors[0].msg` is also read from error responses.
 
 Prometheus notes (D-45, D-46, D-47): an empty/non-string `expr`, a missing range, non-finite or negative `from`/`to`,
 `to <= from` or `step < 1 ms` give `F_QUERY` before any request; all params go in the form body; `flavor` changes no
