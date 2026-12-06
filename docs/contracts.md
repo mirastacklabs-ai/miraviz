@@ -1666,7 +1666,10 @@ Pipeline behaviour:
   Otherwise, if it names a configured source → a `SourceEntry` whose query has the shape's required keys set to
   `""` / `0`, which Claude must fill (the starter is intentionally invalid). Otherwise `E_FILE_NOT_FOUND`. Without
   `from`: a skeleton with one file entry `"data.json"` and one `trend`/`line` panel. Title, ask and rationale get
-  fixed placeholder sentences; `time` = `now-1h`..`now` when the source needs it.
+  fixed placeholder sentences; `time` = `now-1h`..`now` when the source needs it. Offline (D-95): a source only supplies
+  its connector type; per type: prometheus `trend`/`line`; loki, victorialogs, elasticsearch `log-volume`/`bar` +
+  `group_by_level`; jaeger, tempo, zipkin `trace-list`/`scatter`; pyroscope, pprof-http `flame`/`flamegraph`. `from` is
+  tried as a data file first, then as a source name. Parent directories of the spec are created.
 
 ### 5.11 Live server entry (`@miraviz/server`)
 
@@ -1986,13 +1989,16 @@ General:
 | `examples list` (X1) | `--json` | `{ ok: true, examples: Array<{ name, title, kind, intent, chart }> }` (sorted by name) | 0 |
 | `examples show <name>` (X1) | `--json` | `{ ok: true, name, title, description, spec: Spec, files: string[] }` | 0; 2 (`E_USAGE` if `name` does not match `Id`; `E_FILE_NOT_FOUND` if unknown) |
 | `examples copy <name>` (X1) | `--json` | `{ ok: true, dir, files: string[] }`: copies the spec and data into `<cwd>/<name>/` | 0; 2 (`E_USAGE`, `E_FILE_EXISTS`) |
-| `serve <file.html>` (X1) | `--json` | `{ ok: true, file }`: opens the file in the default browser; no server, no network. Spawned with an argv array and **no shell**, always with the absolute path (so it never starts with `-`): macOS `open <abs>`, Linux `xdg-open <abs>`, Windows `rundll32 url.dll,FileProtocolHandler <file:// URL>` | 0; 2 |
+| `serve <file.html>` (X1) | `--json` | `{ ok: true, file }`: opens the file in the default browser; no server, no network. Spawned with an argv array and **no shell**, always with the absolute path (so it never starts with `-`): macOS `/usr/bin/open <abs>`, Linux `xdg-open <abs>`, Windows `%SystemRoot%\System32\rundll32.exe url.dll,FileProtocolHandler <file:// URL>` (absolute opener paths, D-103) | 0; 2 |
 | `serve --live <spec>` | `--port <n>` (1024–65535, default random), `--no-open`, `--json` | one line `{ ok: true, url, port }` (url = `http://127.0.0.1:<port>/?token=<token>`), then runs until SIGINT/SIGTERM | 0 on signal; 1 spec errors (parse/schema/reference); 2 config/port in use (`E_USAGE`) |
 
 Notes:
 - Examples (X1) ship read-only in `plugin/examples/<name>/` (`spec.miraviz.json` + data + `README`), located relative
   to the CLI bundle. These bundled assets are exempt from the cwd read rule. The release build copies the repo-root
-  `examples/` into `plugin/examples/`; X1 owns that build step.
+  `examples/` into `plugin/examples/`; X1 owns that build step (tsup `onSuccess`, D-96). `examples list` derives `kind`
+  from the first panel's intent; `show.description` is the spec's `ask`; output is cut at 16 KiB (D-96).
+- `serve <file.html>` (D-97): the path must resolve under cwd (`E_PATH`), be a regular file (`E_FILE_NOT_FOUND`) ending
+  in `.html` (else `E_USAGE`). `--help` with `--json` prints `{ ok: true, usage: string[] }` and exits 0.
 - Human output of `profile` is the same summary as `key: value` lines (≤ 4096 bytes).
 
 ---
