@@ -20,6 +20,20 @@ describe("launcher e2e", () => {
     }
   });
 
+  it("the bundle ships its raster assets (wasm, fonts, OFL texts)", () => {
+    const assets = resolve(__dirname, "../../plugin/bin/assets");
+    for (const f of [
+      "resvg.wasm",
+      "fonts/Inter-Regular.ttf",
+      "fonts/Inter-Bold.ttf",
+      "fonts/JetBrainsMono-Regular.ttf",
+      "fonts/OFL-Inter.txt",
+      "fonts/OFL-JetBrainsMono.txt",
+    ]) {
+      expect(existsSync(join(assets, f)), f).toBe(true);
+    }
+  });
+
   it("--version runs the built bundle", () => {
     const r = launch(["--version"]);
     expect(r.code).toBe(0);

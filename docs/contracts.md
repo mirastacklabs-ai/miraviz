@@ -1634,6 +1634,12 @@ export declare function rasterize(svg: string, opts?: { scale?: number /* defaul
 ```
 Uses `@resvg/resvg-wasm` with bundled Inter (Regular, Bold) and JetBrains Mono (Regular). System fonts are off, so
 output is deterministic. CJK glyphs render as boxes (D-04).
+Pixel cap (D-81): the intrinsic size × `scale` must be ≤ 16 384 px per side and ≤ 64 Mpx, checked before rendering;
+otherwise `rasterize` rejects with an `Error` whose `code` is `"E_OUTPUT_TOO_LARGE"` and the render stage reports that
+diagnostic. Every other failure is an `Error` with a fixed message (`raster: cannot initialise resvg`,
+`raster: cannot render the SVG`, `raster: scale must be in (0, 8]`) that surfaces as `E_INTERNAL`. Only `data:image/`
+`<image>` elements are rendered; others are removed. No italic or mono-bold faces are bundled (nearest face is used,
+D-82). Assets (wasm, fonts, OFL texts) live in `plugin/bin/assets/` next to the bundle.
 
 ---
 

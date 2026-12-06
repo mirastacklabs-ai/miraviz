@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { cpSync, mkdtempSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { rasterize } from "../src/index.js";
+import { createRasterizer, rasterize } from "../src/index.js";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const golden = (f: string): string => readFileSync(join(ROOT, "tests", "golden", f), "utf8");
@@ -11,6 +12,15 @@ const sha = (b: Uint8Array): string => createHash("sha256").update(b).digest("he
 const dims = (b: Uint8Array): [number, number] => {
   const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
   return [v.getUint32(16), v.getUint32(20)];
+};
+const chunks = (b: Uint8Array): string[] => {
+  const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  const out: string[] = [];
+  for (let o = 8; o < b.length;) {
+    out.push(Buffer.from(b.subarray(o + 4, o + 8)).toString("latin1"));
+    o += 12 + v.getUint32(o);
+  }
+  return out;
 };
 const SIG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
@@ -36,6 +46,20 @@ describe("rasterize", () => {
     expect(sha(a)).toBe(sha(b));
     const text = Buffer.from(a).toString("latin1");
     expect(text).not.toMatch(/tIME|tEXt|zTXt|iTXt/);
+    expect(chunks(a)).not.toEqual(expect.arrayContaining(["tIME"]));
+    for (const c of chunks(a))
+      expect([
+        "IHDR",
+        "PLTE",
+        "IDAT",
+        "IEND",
+        "pHYs",
+        "sRGB",
+        "gAMA",
+        "cHRM",
+        "bKGD",
+        "tRNS",
+      ]).toContain(c);
   });
 
   it("matches the golden PNG hash (bundled fonts only)", async () => {
@@ -75,6 +99,66 @@ describe("rasterize", () => {
       await rasterize('<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>');
     } finally {
       globalThis.fetch = real;
+    }
+  });
+
+  it("refuses an oversize image before rendering (E_OUTPUT_TOO_LARGE marker)", async () => {
+    const mk = (w: number, h: number): string =>
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"/>`;
+    for (const [w, h, scale] of [
+      [40000, 40000, 2],
+      [9000, 10, 2],
+      [8192, 8192, 2],
+      [7000, 7000, 2],
+    ] as const) {
+      await expect(rasterize(mk(w, h), { scale }), `${w}x${h}@${scale}`).rejects.toMatchObject({
+        code: "E_OUTPUT_TOO_LARGE",
+      });
+    }
+    // exactly at the per-side cap and under the pixel cap is fine
+    expect(dims(await rasterize(mk(8192, 4), { scale: 2 }))).toEqual([16384, 8]);
+  });
+
+  it("errors have fixed messages (no paths, no raw resvg text)", async () => {
+    const e = (await rasterize("not svg").catch((x: unknown) => x)) as Error;
+    expect(e).toBeInstanceOf(Error);
+    expect(e.message).toBe("raster: cannot render the SVG");
+    expect((e as { code?: string }).code).toBeUndefined();
+  });
+
+  it("file and network images are inert; data images still render", async () => {
+    const base = (inner: string): string =>
+      `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="20" height="20"><rect width="20" height="20" fill="#fff"/>${inner}</svg>`;
+    const plain = sha(await rasterize(base("")));
+    for (const inner of [
+      '<image href="file:///etc/passwd" width="20" height="20"/>',
+      '<image xlink:href="http://127.0.0.1:1/x.png" width="20" height="20"></image>',
+      "<image href='/etc/passwd' width='20' height='20'/>",
+    ]) {
+      expect(sha(await rasterize(base(inner))), inner).toBe(plain);
+    }
+    const px =
+      "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    expect(sha(await rasterize(base(`<image href="${px}" width="20" height="20"/>`)))).not.toBe(
+      plain,
+    );
+  });
+
+  it("missing fonts fail with a fixed error and recover once restored", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "miraviz-assets-"));
+    try {
+      const r = createRasterizer(dir);
+      const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>';
+      const e = (await r(svg).catch((x: unknown) => x)) as Error;
+      expect(e.message).toBe("raster: cannot initialise resvg");
+      expect(e.message).not.toContain(dir);
+      mkdirSync(join(dir, "fonts"));
+      cpSync(join(ROOT, "packages", "raster", "assets", "fonts"), join(dir, "fonts"), {
+        recursive: true,
+      });
+      expect(dims(await r(svg))).toEqual([8, 8]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });
