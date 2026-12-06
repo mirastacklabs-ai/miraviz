@@ -1,0 +1,128 @@
+import { describe, expect, it } from "vitest";
+import { speedscopeAdapter } from "../src/formats/speedscope.js";
+import { OPTS, chunks } from "./helpers.js";
+
+const SCHEMA = "https://www.speedscope.app/file-format-schema.json";
+const frames = [{ name: "main" }, { name: "work" }, { name: "leaf" }];
+const doc = (profiles: unknown[], shared: unknown = { frames }) =>
+  JSON.stringify({ $schema: SCHEMA, shared, profiles });
+const parse = (t: string, opts = OPTS) => speedscopeAdapter.parse(chunks(t, 11), opts);
+const code = (p: Promise<unknown>) =>
+  p.then(
+    () => "ok",
+    (e: { diagnostics: Array<{ code: string }> }) => e.diagnostics[0]?.code,
+  );
+const samplesOf = async (t: string) =>
+  (await parse(t)).dataset as { samples: unknown[]; unit: string };
+
+describe("speedscope adapter", () => {
+  it("sampled profile with weights, first profile only, unit scaling", async () => {
+    const t = doc([
+      {
+        type: "sampled",
+        name: "a",
+        unit: "milliseconds",
+        startValue: 0,
+        endValue: 9,
+        samples: [[0, 1], [0, 1, 2], [0]],
+        weights: [2, 3, 0],
+      },
+      { type: "sampled", name: "b", unit: "bytes", samples: [[2]], weights: [1] },
+    ]);
+    const d = await samplesOf(t);
+    expect(d.unit).toBe("cpu-ns");
+    expect(d.samples).toEqual([
+      { stack: ["main", "work"], value: 2e6 },
+      { stack: ["main", "work", "leaf"], value: 3e6 },
+    ]);
+  });
+  it("bytes and unitless profiles", async () => {
+    const mk = (unit: string) => doc([{ type: "sampled", unit, samples: [[0]], weights: [4] }]);
+    expect(await samplesOf(mk("bytes"))).toMatchObject({
+      unit: "bytes",
+      samples: [{ stack: ["main"], value: 4 }],
+    });
+    expect(await samplesOf(mk("none"))).toMatchObject({ unit: "count" });
+  });
+  it("sampled without weights counts 1 each", async () => {
+    const d = await samplesOf(doc([{ type: "sampled", unit: "none", samples: [[0], [1]] }]));
+    expect(d.samples).toEqual([
+      { stack: ["main"], value: 1 },
+      { stack: ["work"], value: 1 },
+    ]);
+  });
+  it("evented profile becomes self-time per stack", async () => {
+    const events = [
+      { type: "O", at: 0, frame: 0 },
+      { type: "O", at: 2, frame: 1 },
+      { type: "C", at: 5, frame: 1 },
+      { type: "O", at: 6, frame: 1 },
+      { type: "C", at: 8, frame: 1 },
+      { type: "C", at: 10, frame: 0 },
+    ];
+    const d = await samplesOf(
+      doc([{ type: "evented", unit: "microseconds", startValue: 0, endValue: 10, events }]),
+    );
+    expect(d.samples).toEqual([
+      { stack: ["main"], value: 2e3 + 1e3 + 2e3 },
+      { stack: ["main", "work"], value: 3e3 + 2e3 },
+    ]);
+  });
+  it("evented profile open at endValue is closed there", async () => {
+    const d = await samplesOf(
+      doc([
+        { type: "evented", unit: "seconds", endValue: 4, events: [{ type: "O", at: 1, frame: 0 }] },
+      ]),
+    );
+    expect(d.samples).toEqual([{ stack: ["main"], value: 3e9 }]);
+  });
+  it("accepts profiles before shared frames", async () => {
+    const t = JSON.stringify({
+      profiles: [{ type: "sampled", unit: "none", samples: [[1]], weights: [1] }],
+      shared: { frames },
+    });
+    expect((await samplesOf(t)).samples).toEqual([{ stack: ["work"], value: 1 }]);
+  });
+  it("is deterministic across chunking", async () => {
+    const t = doc([{ type: "sampled", unit: "none", samples: [[0, 1]], weights: [1] }]);
+    expect(JSON.stringify(await parse(t))).toBe(
+      JSON.stringify(await speedscopeAdapter.parse(chunks(t, 1), OPTS)),
+    );
+  });
+  it.each([
+    ["not json"],
+    [doc([])],
+    [JSON.stringify({ $schema: SCHEMA, profiles: [{ type: "sampled", samples: [] }] })],
+    [doc([{ type: "weird", unit: "none" }])],
+    [doc([{ type: "sampled", unit: "none", samples: [[7]], weights: [1] }])],
+    [doc([{ type: "sampled", unit: "none", samples: [[0]], weights: [1, 2] }])],
+    [doc([{ type: "evented", unit: "none", events: [{ type: "C", at: 0, frame: 0 }] }])],
+    [
+      doc([
+        {
+          type: "evented",
+          unit: "none",
+          events: [
+            { type: "O", at: 3, frame: 0 },
+            { type: "C", at: 1, frame: 0 },
+          ],
+        },
+      ]),
+    ],
+    [doc([{ type: "sampled", unit: "none", samples: [[0]] }], { frames: [{ nom: "x" }] })],
+  ])("E_PARSE on malformed input %#", async (t) => {
+    expect(await code(parse(t))).toBe("E_PARSE");
+  });
+  it("E_FILE_TOO_LARGE over the byte cap", async () => {
+    const t = doc([{ type: "sampled", unit: "none", samples: [[0]], weights: [1] }]);
+    expect(await code(parse(t, { ...OPTS, maxBytes: 20 }))).toBe("E_FILE_TOO_LARGE");
+  });
+  it("detects by $schema", () => {
+    const h = (t: string) => ({ head: new TextEncoder().encode(t) });
+    expect(speedscopeAdapter.detect(h(doc([])))).toBe(true);
+    expect(speedscopeAdapter.detect(h('{"$schema": "https://example.com/other.json"}'))).toBe(
+      false,
+    );
+    expect(speedscopeAdapter.detect(h('{"nodes":[]}'))).toBe(false);
+  });
+});

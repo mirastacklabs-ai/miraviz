@@ -1,0 +1,102 @@
+import { describe, expect, it } from "vitest";
+import { cpuprofileAdapter } from "../src/formats/cpuprofile.js";
+import { OPTS, chunks } from "./helpers.js";
+
+const nodes = [
+  { id: 1, callFrame: { functionName: "(root)" }, children: [2] },
+  { id: 2, callFrame: { functionName: "main" }, children: [3, 4] },
+  { id: 3, callFrame: { functionName: "" } },
+  { id: 4, callFrame: { functionName: "work" } },
+];
+const prof = (o: Record<string, unknown> = {}) =>
+  JSON.stringify({
+    nodes,
+    startTime: 0,
+    endTime: 100,
+    samples: [3, 4, 3, 2],
+    timeDeltas: [10, 20, 30, 40],
+    ...o,
+  });
+const parse = (t: string, opts = OPTS) => cpuprofileAdapter.parse(chunks(t, 9), opts);
+const code = (p: Promise<unknown>) =>
+  p.then(
+    () => "ok",
+    (e: { diagnostics: Array<{ code: string }> }) => e.diagnostics[0]?.code,
+  );
+
+describe("cpuprofile adapter", () => {
+  it("builds stacks from the parent chain, sums per node, µs to ns", async () => {
+    const r = await parse(prof());
+    expect(r).toEqual({
+      format: "cpuprofile",
+      dataset: {
+        kind: "profile",
+        unit: "cpu-ns",
+        truncation: { truncated: false, hits: [] },
+        samples: [
+          { stack: ["(root)", "main", "(anonymous)"], value: 40000 },
+          { stack: ["(root)", "main", "work"], value: 20000 },
+          { stack: ["(root)", "main"], value: 40000 },
+        ],
+      },
+    });
+  });
+  it("uses an explicit parent field and tolerates sample arrays before nodes", async () => {
+    const t = JSON.stringify({
+      samples: [2],
+      timeDeltas: [5],
+      nodes: [
+        { id: 1, callFrame: { functionName: "a" } },
+        { id: 2, parent: 1, callFrame: { functionName: "b" } },
+      ],
+    });
+    expect((await parse(t)).dataset).toMatchObject({
+      samples: [{ stack: ["a", "b"], value: 5000 }],
+    });
+  });
+  it("skips non-positive deltas", async () => {
+    const r = await parse(prof({ samples: [3, 4], timeDeltas: [0, -5] }));
+    expect((r.dataset as { samples: unknown[] }).samples).toEqual([]);
+  });
+  it("is deterministic across chunking", async () => {
+    const t = prof();
+    expect(JSON.stringify(await parse(t))).toBe(
+      JSON.stringify(await cpuprofileAdapter.parse(chunks(t, 1), OPTS)),
+    );
+  });
+  it.each([
+    ["not json"],
+    [JSON.stringify({ samples: [], timeDeltas: [] })],
+    [prof({ samples: [3], timeDeltas: [1, 2] })],
+    [prof({ samples: [99], timeDeltas: [1] })],
+    [
+      prof({
+        nodes: [
+          { id: 1, callFrame: {}, children: [2] },
+          { id: 2, callFrame: {}, children: [1] },
+        ],
+        samples: [1],
+        timeDeltas: [1],
+      }),
+    ],
+    [prof({ nodes: [{ callFrame: {} }] })],
+    [prof({ samples: ["x"], timeDeltas: [1] })],
+  ])("E_PARSE on malformed input %#", async (t) => {
+    expect(await code(parse(t))).toBe("E_PARSE");
+  });
+  it("E_FILE_TOO_LARGE over the byte cap", async () => {
+    expect(await code(parse(prof(), { ...OPTS, maxBytes: 50 }))).toBe("E_FILE_TOO_LARGE");
+  });
+  it("detects per §5.1.1 row 11", () => {
+    const h = (t: string) => ({ head: new TextEncoder().encode(t) });
+    expect(cpuprofileAdapter.detect(h(prof()))).toBe(true);
+    expect(cpuprofileAdapter.detect(h('{"nodes":[]}'))).toBe(false);
+    expect(cpuprofileAdapter.detect(h("a;b 1"))).toBe(false);
+    const big = JSON.stringify({
+      nodes: [{ id: 1, callFrame: { functionName: "x".repeat(70000) } }],
+    });
+    expect(
+      cpuprofileAdapter.detect({ head: new TextEncoder().encode(big).subarray(0, 65536) }),
+    ).toBe(true);
+  });
+});
