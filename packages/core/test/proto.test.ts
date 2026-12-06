@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { protoReader, protoWrite, type ProtoField } from "../src/index.js";
-
 function readAll(buf: Uint8Array): ProtoField[] {
   const r = protoReader(buf);
   const out: ProtoField[] = [];
@@ -117,6 +116,59 @@ describe("protoWrite / protoReader", () => {
     ]) {
       expect(() => readAll(Uint8Array.from(bad))).toThrowError(/invalid protobuf/);
     }
+  });
+
+  it("throws on a truncated fixed64 and on lengths that overrun the buffer", () => {
+    expect(() => readAll(Uint8Array.from([0x09, 1, 2, 3]))).toThrowError(/invalid protobuf/);
+    // length 2^32-1, then 2^63 (a 10-byte varint), with almost no payload
+    expect(() => readAll(Uint8Array.from([0x0a, 0xff, 0xff, 0xff, 0xff, 0x0f]))).toThrowError(
+      /overruns/,
+    );
+    expect(() =>
+      readAll(Uint8Array.from([0x0a, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x01])),
+    ).toThrowError(/overruns/);
+  });
+
+  it("allows pos to be set to 0..length and rejects anything else", () => {
+    const buf = protoWrite([
+      { field: 1, value: 1n },
+      { field: 2, value: 2n },
+    ]);
+    const r = protoReader(buf);
+    r.next();
+    expect(r.pos).toBe(2);
+    r.pos = buf.length;
+    expect(r.next()).toBeNull();
+    r.pos = 0;
+    expect(r.next()).toMatchObject({ field: 1, value: 1n });
+    expect(() => {
+      r.pos = buf.length + 1;
+    }).toThrow(RangeError);
+    expect(() => {
+      r.pos = -1;
+    }).toThrow(RangeError);
+    expect(() => {
+      r.pos = 1.5;
+    }).toThrow(RangeError);
+  });
+
+  it("writes 64-bit values and refuses wider ones instead of truncating", () => {
+    const max = (1n << 64n) - 1n;
+    expect(readAll(protoWrite([{ field: 1, value: max }]))[0]?.value).toBe(max);
+    expect([...protoWrite([{ field: 1, value: -1n }])]).toEqual([
+      0x08, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x01,
+    ]);
+    expect(() => protoWrite([{ field: 1, value: 1n << 64n }])).toThrow(RangeError);
+    expect(() => protoWrite([{ field: 1, value: (1n << 64n) + 5n }])).toThrow(RangeError);
+    expect(() => protoWrite([{ field: 1, value: -(1n << 63n) - 1n }])).toThrow(RangeError);
+    expect(readAll(protoWrite([{ field: 1, value: -(1n << 63n) }]))).toHaveLength(1);
+  });
+
+  it("accepts exactly [-2^63, 2^64-1] and nothing outside", () => {
+    for (const ok of [(1n << 64n) - 1n, -(1n << 63n)])
+      expect(() => protoWrite([{ field: 1, value: ok }])).not.toThrow();
+    for (const bad of [1n << 64n, -(1n << 63n) - 1n])
+      expect(() => protoWrite([{ field: 1, value: bad }])).toThrow(RangeError);
   });
 
   it("rejects invalid field numbers when writing", () => {

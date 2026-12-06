@@ -17,6 +17,12 @@ describe("parseDuration", () => {
     ["1w", 604_800_000],
     ["3650d", 3650 * 86_400_000],
   ])("%s", (d, ms) => expect(parseDuration(d)).toBe(ms));
+  it("accepts exactly 3650 d in any unit and rejects one unit more", () => {
+    expect(parseDuration("87600h")).toBe(3650 * 86_400_000);
+    expect(() => parseDuration("87601h")).toThrowError(/duration/);
+    expect(parseDuration("5256000m")).toBe(3650 * 86_400_000);
+    expect(() => parseDuration("5256001m")).toThrowError(/duration/);
+  });
   it.each([
     "",
     "0s",
@@ -70,6 +76,23 @@ describe("parseTimeExpr", () => {
     expect(parseTimeExpr("1970-01-01T00:00Z", null)).toBe(0);
     expect(parseTimeExpr("2100-01-01T00:00Z", null)).toBe(4102444800000);
   });
+  it("applies the 1970..2100 bounds to the instant, after the zone offset", () => {
+    expect(() => parseTimeExpr("1970-01-01T00:00+01:00", null)).toThrow(/1970/);
+    expect(parseTimeExpr("1970-01-01T01:00+01:00", null)).toBe(0);
+    expect(parseTimeExpr("2100-01-01T00:00+00:00", null)).toBe(4102444800000);
+    expect(parseTimeExpr("2100-01-01T01:00+01:00", null)).toBe(4102444800000);
+    expect(() => parseTimeExpr("2099-12-31T23:59-01:00", null)).toThrow(/1970/);
+    expect(parseTimeExpr("2099-12-31T23:59-00:01", null)).toBe(4102444800000);
+  });
+  it("rejects more than 9 fraction digits", () => {
+    expect(parseTimeExpr("2026-12-06T12:00:00.123456789Z", null)).toBe(now + 123);
+    expect(() => parseTimeExpr("2026-12-06T12:00:00.1234567890Z", null)).toThrow();
+  });
+  it("rejects a non-finite clock", () => {
+    expect(() => parseTimeExpr("now", Number.NaN)).toThrow();
+    expect(() => parseTimeExpr("now-1h", Number.NaN)).toThrow();
+    expect(() => parseTimeExpr("now", Infinity)).toThrow();
+  });
   it("bounds relative results", () => {
     expect(() => parseTimeExpr("now-3650d", Date.UTC(1975, 0, 1))).toThrow();
     expect(() => parseTimeExpr("now", 4102444800001)).toThrow();
@@ -105,6 +128,11 @@ describe("fnv1a32", () => {
   it("hashes UTF-16 code units", () => {
     expect(fnv1a32("é")).not.toBe(fnv1a32("e"));
   });
+  it("pins the exact hash of non-ASCII input (one code unit vs a surrogate pair)", () => {
+    // "é" is the single unit 0xE9; "😀" is the pair 0xD83D 0xDE00 (hashed unit by unit, not as UTF-8)
+    expect(fnv1a32("é")).toBe(0x6c0b6c44);
+    expect(fnv1a32("😀")).toBe(0xcb31c4b8);
+  });
 });
 
 describe("escapeJsonForScript", () => {
@@ -113,5 +141,10 @@ describe("escapeJsonForScript", () => {
       '{"a":"\\u003c/script\\u003e\\u003c!--\\u0026\\u2028\\u2029"}',
     );
     expect(escapeJsonForScript('{"a":1}')).toBe('{"a":1}');
+  });
+  it("replaces every occurrence, not just the first", () => {
+    expect(escapeJsonForScript("<<>>&&\u2028\u2028\u2029\u2029")).toBe(
+      "\\u003c\\u003c\\u003e\\u003e\\u0026\\u0026\\u2028\\u2028\\u2029\\u2029",
+    );
   });
 });

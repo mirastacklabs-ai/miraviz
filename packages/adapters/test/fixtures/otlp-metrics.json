@@ -1,0 +1,34 @@
+{
+  "resourceMetrics": [
+    {
+      "resource": {
+        "attributes": [{ "key": "service.name", "value": { "stringValue": "checkout" } }]
+      },
+      "scopeMetrics": [
+        {
+          "scope": { "name": "lib", "version": "1.0" },
+          "metrics": [
+            {
+              "name": "queue.depth",
+              "unit": "1",
+              "gauge": {
+                "dataPoints": [
+                  {
+                    "timeUnixNano": "1700000000000000000",
+                    "asInt": "4",
+                    "attributes": [{ "key": "queue", "value": { "stringValue": "a" } }]
+                  },
+                  {
+                    "timeUnixNano": "1700000015000000000",
+                    "asDouble": 5.5,
+                    "attributes": [{ "key": "queue", "value": { "stringValue": "a" } }]
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

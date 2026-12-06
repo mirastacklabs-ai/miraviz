@@ -19,6 +19,9 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - run: pnpm schema:types
+      - name: Generated spec types are up to date
+        run: git diff --exit-code -- packages/core/src/contracts/spec.generated.ts
       - run: pnpm lint
       - run: pnpm exec prettier --check .
       - run: pnpm typecheck

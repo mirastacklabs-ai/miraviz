@@ -14,13 +14,15 @@
     "lint": "eslint .",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "format": "prettier --write .",
-    "golden:update": "pnpm build && GOLDEN_UPDATE=1 vitest run"
+    "golden:update": "pnpm build && GOLDEN_UPDATE=1 vitest run",
+    "schema:types": "node scripts/schema-types.mjs"
   },
   "devDependencies": {
     "@changesets/cli": "^2.27.10",
     "@eslint/js": "^9.17.0",
     "@types/node": "^22.10.0",
     "eslint": "^9.17.0",
+    "json-schema-to-typescript": "^15",
     "prettier": "^3.4.2",
     "tsup": "^8.3.5",
     "typescript": "^5.7.2",

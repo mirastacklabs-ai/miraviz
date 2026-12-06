@@ -65,6 +65,8 @@ function attrString(name: string, value: string | number, isRootSvg: boolean): s
   }
   if (typeof value !== "string") fail(`attribute "${name}" must be a string or number`);
   if (lower === "style" && value.includes("\\")) fail('"style" must not contain a backslash');
+  if (lower === "style" && value.toLowerCase().includes("url("))
+    fail('"style" must not contain url(');
   checkUrls(name, value);
   return `${name}="${escapeAttr(value)}"`;
 }

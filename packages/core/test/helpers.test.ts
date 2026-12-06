@@ -34,6 +34,31 @@ describe("normalizeLevel", () => {
   it("treats absent as unknown", () => {
     expect(normalizeLevel(undefined)).toBe("unknown");
   });
+  // §3.7 table, every raw value
+  const TABLE: Record<string, string[]> = {
+    trace: ["trace"],
+    debug: ["debug", "dbug", "dbg"],
+    info: ["info", "information", "informational", "notice"],
+    warn: ["warn", "warning"],
+    error: ["error", "err", "eror"],
+    fatal: ["fatal", "crit", "critical", "panic", "alert", "emerg", "emergency"],
+  };
+  it.each(Object.entries(TABLE).flatMap(([lvl, raws]) => raws.map((r) => [r, lvl] as const)))(
+    "table: %s -> %s (any case)",
+    (raw, lvl) => {
+      expect(normalizeLevel(raw)).toBe(lvl);
+      expect(normalizeLevel(raw.toUpperCase())).toBe(lvl);
+    },
+  );
+  it("trims surrounding whitespace", () => {
+    expect(normalizeLevel(" INFO ")).toBe("info");
+  });
+  it.each(["constructor", "__proto__", "toString", "hasOwnProperty", "valueOf"])(
+    "does not resolve the inherited property %s",
+    (raw) => {
+      expect(normalizeLevel(raw)).toBe("unknown");
+    },
+  );
 });
 
 describe("labelKey", () => {
@@ -78,6 +103,33 @@ describe("seriesName (§3.6)", () => {
     expect(seriesNames([series({ svc: "a", pod: "p" })], "pod")).toEqual(["p"]);
     expect(seriesNames([series({ __name__: "up" })])).toEqual(["up"]);
   });
+  it("D-17: a label absent on some series counts as a distinct value", () => {
+    expect(seriesNames([series({ a: "1" }), series({ a: "1", b: "x" })])).toEqual([
+      '{a="1"}',
+      '{a="1",b="x"}',
+    ]);
+    expect(seriesNames([series({ b: "x" }), series({})])).toEqual(['{b="x"}', "{}"]);
+    // the A5b collision case: env and job both differ
+    const names = seriesNames([
+      series({ job: "a" }),
+      series({ job: "a", env: "p" }),
+      series({ job: "b", env: "q" }),
+    ]);
+    expect(names).toEqual(['{job="a"}', '{env="p",job="a"}', '{env="q",job="b"}']);
+    expect(new Set(names).size).toBe(3);
+  });
+  it("D-17: a color label absent on any series names every series by labelKey", () => {
+    expect(seriesNames([series({ svc: "a", x: "1" }), series({ x: "2" })], "svc")).toEqual([
+      '{svc="a",x="1"}',
+      '{x="2"}',
+    ]);
+  });
+  it("falls through when the color label is absent from the labels", () => {
+    expect(seriesName({ svc: "a" }, { color: "zzz", varying: ["svc"] })).toBe("a");
+  });
+  it("returns an empty name when the single varying label is absent", () => {
+    expect(seriesName({}, { varying: ["svc"] })).toBe("");
+  });
 });
 
 describe("niceCeil", () => {
@@ -99,8 +151,20 @@ describe("niceCeil", () => {
     [1000, 1000],
     [1001, 2000],
     [99999, 100000],
+    [2.5, 2.5],
+    [25, 25],
+    [0.2, 0.2],
+    [0.25, 0.25],
+    [0.001, 0.001],
+    [0.7, 1],
+    [1e-7, 1e-7],
   ])("niceCeil(%s) = %s", (n, want) => {
     expect(niceCeil(n)).toBe(want);
+  });
+  it("maps non-finite input to 1 (the doc: any n <= 0 or non-finite -> 1)", () => {
+    expect(niceCeil(Number.NaN)).toBe(1);
+    expect(niceCeil(Infinity)).toBe(1);
+    expect(niceCeil(-Infinity)).toBe(1);
   });
 });
 
@@ -129,6 +193,35 @@ describe("sanitizeText (§11)", () => {
   it("does not leave half a surrogate pair", () => {
     const out = sanitizeText("ab😀cd", 4);
     expect(out).toBe("ab…");
+  });
+  it("drops an unterminated OSC or CSI sequence to the end of the text", () => {
+    expect(sanitizeText("a\x1b]0;titleb", 100)).toBe("a");
+    expect(sanitizeText("a\x1b[31", 100)).toBe("a");
+  });
+  it("handles max 0, 1 and 2", () => {
+    expect(sanitizeText("abc", 0)).toBe("");
+    expect(sanitizeText("abc", 1)).toBe("…");
+    expect(sanitizeText("😀😀", 2)).toBe("…");
+    expect(sanitizeText("abc", 2)).toBe("a…");
+    expect(sanitizeText("", 0)).toBe("");
+  });
+  it("removes every bidi control U+202A-U+202E and U+2066-U+2069", () => {
+    const all = [0x202a, 0x202b, 0x202c, 0x202d, 0x202e, 0x2066, 0x2067, 0x2068, 0x2069];
+    for (const cp of all) {
+      expect(sanitizeText(`a${String.fromCodePoint(cp)}b`, 100), cp.toString(16)).toBe("ab");
+    }
+  });
+  it("never ends in a lone high surrogate, whatever the cut position", () => {
+    const text = "x😀y😀z😀";
+    for (let max = 1; max <= text.length; max++) {
+      const out = sanitizeText(text, max);
+      expect(out.length, `max ${max}`).toBeLessThanOrEqual(max);
+      const body = out.endsWith("…") ? out.slice(0, -1) : out;
+      const last = body.charCodeAt(body.length - 1);
+      expect(last >= 0xd800 && last <= 0xdbff, `max ${max}`).toBe(false);
+    }
+    // odd max: the unit before the ellipsis is a high surrogate, which is dropped
+    expect(sanitizeText("a😀b", 3)).toBe("a…");
   });
 });
 

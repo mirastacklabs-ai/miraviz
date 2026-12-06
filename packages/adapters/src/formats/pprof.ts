@@ -2,14 +2,8 @@ import { Readable } from "node:stream";
 import { gunzipSync, constants, createGunzip } from "node:zlib";
 import { MiravizError, protoReader } from "@miraviz/core";
 import type { Adapter, ProfileSample } from "@miraviz/core";
-import {
-  MAX_STACK_DEPTH,
-  NO_TRUNCATION,
-  addSafe,
-  capBytes,
-  scaled,
-  unitInfo,
-} from "./profile-common.js";
+import { MAX_STACK_DEPTH, NO_TRUNCATION, addSafe, scaled, unitInfo } from "./profile-common.js";
+import { countBytes } from "../util/bytes.js";
 
 /** detect() inflates at most about this much of the head. */
 const DETECT_OUTPUT_BYTES = 1024 * 1024;
@@ -280,7 +274,7 @@ export const pprofAdapter: Adapter = {
     // decompressed size are held to maxBytes. The whole decompressed profile is one record (contracts §5.1).
     const parts: Array<Uint8Array | undefined> = [];
     let size = 0;
-    for await (const chunk of capBytes(input, opts.maxBytes)) {
+    for await (const chunk of countBytes(input, opts.maxBytes)) {
       parts.push(chunk);
       size += chunk.byteLength;
     }

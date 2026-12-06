@@ -1,6 +1,7 @@
 import { MiravizError } from "@miraviz/core";
 import type { Adapter, ProfileSample } from "@miraviz/core";
-import { NO_TRUNCATION, addSafe, capBytes, headText } from "./profile-common.js";
+import { countBytes } from "../util/bytes.js";
+import { NO_TRUNCATION, addSafe, headText } from "./profile-common.js";
 
 const MAX_LINE_BYTES = 1024 * 1024;
 const LINE = /^(\S.*) (\d+)$/;
@@ -74,7 +75,7 @@ export const collapsedAdapter: Adapter = {
     };
 
     try {
-      for await (const chunk of capBytes(input, opts.maxBytes)) {
+      for await (const chunk of countBytes(input, opts.maxBytes)) {
         feed(decoder.decode(chunk, { stream: true }));
       }
       feed(decoder.decode());

@@ -1,23 +1,9 @@
-// Private helpers shared by the profile adapters (PR1). The byte cap here is local; MT1's shared wrapper may subsume it.
+// Helpers shared by the profile adapters (PR1). The byte cap is MT1's shared `countBytes`.
 import { MiravizError } from "@miraviz/core";
 import type { ProfileUnit, Truncation } from "@miraviz/core";
+import { countBytes } from "../util/bytes.js";
 
 export const NO_TRUNCATION: Truncation = { truncated: false, hits: [] };
-
-/** Yields the input unchanged, throwing E_FILE_TOO_LARGE once cumulative bytes exceed `maxBytes`. */
-export async function* capBytes(
-  input: AsyncIterable<Uint8Array>,
-  maxBytes: number,
-): AsyncGenerator<Uint8Array> {
-  let total = 0;
-  for await (const chunk of input) {
-    total += chunk.byteLength;
-    if (total > maxBytes) {
-      throw new MiravizError("E_FILE_TOO_LARGE", `input exceeds the limit of ${maxBytes} bytes`);
-    }
-    yield chunk;
-  }
-}
 
 /** Concatenates the (capped) input into one buffer. */
 export async function collect(
@@ -26,7 +12,7 @@ export async function collect(
 ): Promise<Uint8Array> {
   const parts: Uint8Array[] = [];
   let total = 0;
-  for await (const chunk of capBytes(input, maxBytes)) {
+  for await (const chunk of countBytes(input, maxBytes)) {
     parts.push(chunk);
     total += chunk.byteLength;
   }
