@@ -50,10 +50,11 @@ export function seriesName(
   if (ctx.varying.length === 1) {
     return labels[ctx.varying[0] as string] ?? "";
   }
-  const rest: Labels = {};
-  for (const k of Object.keys(labels).sort()) {
-    if (k !== "__name__") rest[k] = labels[k] as string;
-  }
+  const rest = nullProtoRecord(
+    Object.keys(labels)
+      .filter((k) => k !== "__name__")
+      .map((k): [string, string] => [k, labels[k] as string]),
+  );
   if (Object.keys(rest).length === 0) return ctx.metricName ?? labels["__name__"] ?? "{}";
   return labelKey(rest);
 }
@@ -97,10 +98,10 @@ export function niceCeil(n: number): number {
 /* eslint-disable no-control-regex */
 const OSC = /\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?/g;
 const CSI = /\x1b\[[0-?]*[ -/]*[@-~]?/g;
-const ESC_ANY = /\x1b[\s\S]?/g;
+const ESC_ANY = /\x1b[\s\S]?/gu;
 const CONTROLS = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/g;
 /* eslint-enable no-control-regex */
-const BIDI = /[‪-‮⁦-⁩]/g;
+const BIDI = /[\u202a-\u202e\u2066-\u2069]/g;
 
 /** §11 "Untrusted text": strip ESC sequences, controls and bidi overrides, collapse whitespace, cut to `max`. */
 export function sanitizeText(s: string, max: number): string {

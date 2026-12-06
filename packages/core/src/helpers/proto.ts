@@ -1,18 +1,9 @@
 // contracts §1.4: minimal protobuf wire-format reader/writer (PR1 pprof, PR4 Pyroscope request).
 import { MiravizError } from "../errors.js";
 
-/** Varint (0), fixed64 (1) and fixed32 (5) fields are `bigint` (fixed values are unsigned, little-endian);
- *  length-delimited (2) fields are a `Uint8Array` view into the input. */
-export interface ProtoField {
-  field: number;
-  wireType: 0 | 1 | 2 | 5;
-  value: bigint | Uint8Array;
-}
-export interface ProtoReader {
-  next(): ProtoField | null;
-  /** Offset of the next unread byte. */
-  pos: number;
-}
+import type { ProtoField, ProtoReader } from "../contracts/helpers.js";
+
+export type { ProtoField, ProtoReader } from "../contracts/helpers.js";
 
 function bad(detail: string): MiravizError {
   return new MiravizError("E_PARSE", `invalid protobuf: ${detail}`);
@@ -27,6 +18,7 @@ export function protoReader(buf: Uint8Array): ProtoReader {
     for (let n = 0; n < 10; n++) {
       if (pos >= buf.length) throw bad("truncated varint");
       const b = buf[pos++] as number;
+      if (n === 9 && b > 1) throw bad("varint does not fit in 64 bits");
       result |= BigInt(b & 0x7f) << shift;
       if ((b & 0x80) === 0) return result;
       shift += 7n;
@@ -45,12 +37,18 @@ export function protoReader(buf: Uint8Array): ProtoReader {
     get pos(): number {
       return pos;
     },
+    set pos(v: number) {
+      if (!Number.isInteger(v) || v < 0 || v > buf.length)
+        throw new RangeError("protoReader: pos out of range");
+      pos = v;
+    },
     next(): ProtoField | null {
       if (pos >= buf.length) return null;
       const key = varint();
       const wireType = Number(key & 7n);
-      const field = Number(key >> 3n);
-      if (field < 1) throw bad("field number 0");
+      const fieldBig = key >> 3n;
+      if (fieldBig < 1n || fieldBig > 536870911n) throw bad("field number out of range");
+      const field = Number(fieldBig);
       switch (wireType) {
         case 0:
           return { field, wireType: 0, value: varint() };

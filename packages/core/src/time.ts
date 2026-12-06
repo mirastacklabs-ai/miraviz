@@ -22,15 +22,15 @@ function bad(detail: string): MiravizError {
 /** Duration → milliseconds. Throws E_TIME on a bad pattern or more than 3650 d. */
 export function parseDuration(d: string): number {
   const m = DURATION.exec(d);
-  if (!m) throw bad(`invalid duration "${d}"`);
+  if (!m) throw bad("invalid duration");
   const ms = Number(m[1]) * (UNIT_MS[m[2] as string] as number);
-  if (ms > MAX_DURATION_MS) throw bad(`duration "${d}" is longer than 3650 d`);
+  if (ms > MAX_DURATION_MS) throw bad("duration is longer than 3650 d");
   return ms;
 }
 
 function parseIso(t: string): number {
   const m = ISO.exec(t);
-  if (!m) throw bad(`invalid time "${t}"`);
+  if (!m) throw bad("invalid time");
   const [y, mo, d, h, mi] = [m[1], m[2], m[3], m[4], m[5]].map(Number) as [
     number,
     number,
@@ -50,13 +50,13 @@ function parseIso(t: string): number {
     dt.getUTCHours() === h &&
     dt.getUTCMinutes() === mi &&
     dt.getUTCSeconds() === s;
-  if (!real) throw bad(`"${t}" is not a real calendar date and time`);
+  if (!real) throw bad("time is not a real calendar date and time");
   let offset = 0;
   const z = m[8] as string;
   if (z !== "Z") {
     const oh = Number(z.slice(1, 3));
     const om = Number(z.slice(4, 6));
-    if (oh > 23 || om > 59) throw bad(`invalid zone offset in "${t}"`);
+    if (oh > 23 || om > 59) throw bad("invalid zone offset in time");
     offset = (oh * 60 + om) * 60_000 * (z[0] === "-" ? -1 : 1);
   }
   return dt.getTime() - offset;
@@ -67,13 +67,13 @@ function parseIso(t: string): number {
 export function parseTimeExpr(t: string, nowMs: number | null): number {
   let ms: number;
   if (t === "now" || t.startsWith("now-")) {
-    if (nowMs === null) throw bad(`relative time "${t}" needs a clock`);
+    if (nowMs === null) throw bad("relative time needs a clock");
     ms = t === "now" ? nowMs : nowMs - parseDuration(t.slice(4));
   } else {
     ms = parseIso(t);
   }
   if (!Number.isFinite(ms) || ms < 0 || ms > MAX_TIME_MS) {
-    throw bad(`time "${t}" is outside 1970..2100`);
+    throw bad("time is outside 1970..2100");
   }
   return ms;
 }

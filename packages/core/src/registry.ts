@@ -1,5 +1,6 @@
-// contracts §8: error code registry. Where the table lists alternative templates (`/`), the first is stored;
-// emitters that need the alternative supply their own message. Templates use {placeholders} filled by the emitter.
+// contracts §8: error code registry. Where the table lists alternative templates (`/`), the first is stored
+// (a prose alternative such as "did-you-mean" leaves `suggestion` unset); emitters that need another supply
+// their own text. Templates use {placeholders} filled by the emitter.
 import type { CodeInfo, Diagnostic, DiagnosticCode } from "./contracts/diagnostics.js";
 
 type Exit = CodeInfo["exit"];
@@ -141,7 +142,7 @@ const ENTRIES: CodeInfo[] = [
     '"{path}" is not valid {format}: {detail}',
     "check the export; re-export from the source",
   ),
-  err("E_SOURCES_CONFIG", 2, 422, "miraviz.sources.json: {detail}", "see the sources reference"),
+  err("E_SOURCES_CONFIG", 2, 422, "miraviz.sources.json: {detail}"),
   err(
     "E_OUTPUT_TOO_LARGE",
     2,

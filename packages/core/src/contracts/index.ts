@@ -13,5 +13,6 @@ export type * from "./render.js";
 export type * from "./payload.js";
 export type * from "./snapshot.js";
 export type * from "./server.js";
+export type * from "./helpers.js";
 export type * from "./pipeline.js";
 export type * from "./fn.js";

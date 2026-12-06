@@ -1,8 +1,10 @@
 // contracts §5.9: multi-panel grid composition into one SVG (plan §10.2).
 import type { ThemeTokens } from "@miraviz/themes";
 import type { SvgElement, SvgNode } from "../contracts/render.js";
+import { formatNumber } from "../format.js";
 
 const HEADER_HEIGHT = 72;
+const f = (n: number): string => formatNumber(n, 2);
 const CHAR_WIDTH = 0.6; // estimated glyph width as a fraction of the font size (§5.7)
 
 function fitText(text: string, maxPx: number, fontSize: number): string {
@@ -11,7 +13,7 @@ function fitText(text: string, maxPx: number, fontSize: number): string {
   return max < 1 ? "" : `${text.slice(0, max - 1)}…`;
 }
 
-const URL_REF = /url\(\s*#([^)\s]+)\s*\)/g;
+const URL_REF = /url\(\s*(['"]?)#([^)\s'"]+)\1\s*\)/g;
 
 /** Rewrites every `id="X"` in a panel body's SvgElement nodes to `p<panelIndex>-e<n>` (n counts first
  *  occurrences in document order from 0) and every `url(#X)` reference to match. SvgRaw nodes are untouched. */
@@ -33,7 +35,9 @@ function namespaceIds(body: SvgNode, panelIndex: number): SvgNode {
       for (const [k, v] of Object.entries(n.attrs)) {
         if (k === "id") attrs[k] = map.get(String(v)) as string;
         else if (typeof v === "string") {
-          attrs[k] = v.replace(URL_REF, (m, x: string) => (map.has(x) ? `url(#${map.get(x)})` : m));
+          attrs[k] = v.replace(URL_REF, (m, _q: string, x: string) =>
+            map.has(x) ? `url(#${map.get(x)})` : m,
+          );
         } else attrs[k] = v;
       }
       out.attrs = attrs;
@@ -117,7 +121,7 @@ export function composeSvg(input: {
     const textW = cellW - 2 * pad;
     children.push({
       tag: "g",
-      attrs: { transform: `translate(${x},${rowY[row]})` },
+      attrs: { transform: `translate(${f(x)},${f(rowY[row] as number)})` },
       children: [
         {
           tag: "rect",
@@ -146,7 +150,7 @@ export function composeSvg(input: {
         }),
         {
           tag: "g",
-          attrs: { transform: `translate(${pad},${titleBlock})` },
+          attrs: { transform: `translate(${f(pad)},${f(titleBlock)})` },
           children: [namespaceIds(p.body, i)],
         },
       ],
@@ -158,7 +162,7 @@ export function composeSvg(input: {
     attrs: {
       width,
       height,
-      viewBox: `0 0 ${width} ${height}`,
+      viewBox: `0 0 ${f(width)} ${f(height)}`,
       "font-family": font.sans,
     },
     children,

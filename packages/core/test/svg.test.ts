@@ -50,7 +50,7 @@ describe("serializeSvg", () => {
       { tag: "rect", attrs: { onLoad: "x()" } },
       { tag: "rect", attrs: { href: "#a" } },
       { tag: "rect", attrs: { "xlink:href": "#a" } },
-      { tag: "rect", attrs: { style: "fill:URL(#a)" } },
+      { tag: "rect", attrs: { style: "fill:URL(http://x/a)" } },
       { tag: "rect", attrs: { "1bad": "x" } },
       { tag: "rect", attrs: { 'a"b': "x" } },
       { tag: "script" as never },

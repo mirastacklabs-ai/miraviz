@@ -4,7 +4,16 @@ import type { ThemeName, ThemeTokens } from "./types.js";
 
 export type { NormalizedLevel, ThemeName, ThemeTokens } from "./types.js";
 
-export const themes: Readonly<Record<ThemeName, ThemeTokens>> = Object.freeze({
+function deepFreeze<T>(v: T): T {
+  if (v !== null && typeof v === "object" && !Object.isFrozen(v)) {
+    Object.freeze(v);
+    for (const x of Object.values(v)) deepFreeze(x);
+  }
+  return v;
+}
+
+/** Deep-frozen: the token sets are shared by every renderer. */
+export const themes: Readonly<Record<ThemeName, ThemeTokens>> = deepFreeze({
   light: light as ThemeTokens,
   dark: dark as ThemeTokens,
 });

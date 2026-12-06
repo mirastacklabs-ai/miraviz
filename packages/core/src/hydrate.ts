@@ -56,6 +56,10 @@ function replacement(kind: string, arg: string | undefined): unknown {
   }
 }
 
+/** Keys whose values are data or data-derived text (series `data`, category and legend `data`, series `name`).
+ *  They are never hydrated: a data value equal to "$mv:time" must stay a string (untrusted data, contracts §5.8). */
+const DATA_KEYS: ReadonlySet<string> = new Set(["data", "name"]);
+
 function walk(v: unknown): unknown {
   if (typeof v === "string") {
     const m = PLACEHOLDER.exec(v);
@@ -64,13 +68,22 @@ function walk(v: unknown): unknown {
   if (Array.isArray(v)) return v.map(walk);
   if (v !== null && typeof v === "object") {
     const out: Record<string, unknown> = {};
-    for (const [k, x] of Object.entries(v)) out[k] = walk(x);
+    for (const [k, x] of Object.entries(v)) {
+      // defineProperty, so a "__proto__" key becomes an own property instead of setting the prototype
+      Object.defineProperty(out, k, {
+        value: DATA_KEYS.has(k) ? x : walk(x),
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
+    }
     return out;
   }
   return v;
 }
 
-/** Returns a copy of the option with every `$mv:value|time|tooltip[:arg]` string replaced by a function. */
+/** Returns a copy of the option with every `$mv:value|time|tooltip[:arg]` string replaced by a function,
+ *  except under `data` and `name` keys (see DATA_KEYS). */
 export function hydrateOption(o: EChartsOptionJson): unknown {
   return walk(o);
 }

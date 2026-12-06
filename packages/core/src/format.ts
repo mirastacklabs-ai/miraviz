@@ -1,16 +1,23 @@
 // Browser-safe (no Node APIs). contracts §5.9 formatting, §11 numbers and timestamps.
 
+/** §11: `Number(n.toPrecision(digits))`; `-0` → 0. NaN and ±Infinity throw (the model uses null). */
+export function roundSig(n: number, digits: number): number {
+  if (!Number.isFinite(n)) throw new RangeError(`roundSig: not a finite number: ${n}`);
+  return Number(n.toPrecision(digits)) + 0;
+}
+
 /** §11: round half away from zero to `decimals`, trim trailing zeros and a trailing ".", `-0` → "0",
  *  never exponent notation. */
 export function formatNumber(n: number, decimals: number): string {
   if (!Number.isFinite(n)) throw new RangeError(`formatNumber: not a finite number: ${n}`);
   const abs = Math.abs(n);
-  const str = String(abs);
   let fixed: string;
-  if (str.includes("e")) {
+  if (abs >= 1e15) {
+    fixed = BigInt(Math.round(abs)).toString();
+  } else if (String(abs).includes("e")) {
     fixed = abs.toFixed(decimals);
   } else {
-    const rounded = Math.round(Number(`${str}e${decimals}`));
+    const rounded = Math.round(Number(`${abs}e${decimals}`));
     fixed = Number(`${rounded}e-${decimals}`).toFixed(decimals);
   }
   let out = fixed.includes(".") ? fixed.replace(/0+$/, "").replace(/\.$/, "") : fixed;
@@ -59,6 +66,17 @@ function canon(v: unknown): string | undefined {
 
 const round3 = (x: number): number => Number(x.toPrecision(3));
 
+/** 3 significant digits as plain fixed-point text (never exponent notation). */
+function fmt3(x: number): string {
+  const n = round3(x);
+  const text = String(n);
+  if (!text.includes("e")) return text;
+  const abs = Math.abs(n);
+  if (abs >= 1) return BigInt(n).toString();
+  const decimals = Math.min(100, 2 - Math.floor(Math.log10(abs)));
+  return n.toFixed(decimals).replace(/0+$/, "").replace(/\.$/, "");
+}
+
 interface Step {
   suffix: string;
   /** Ratio to the next step up (Infinity for the last). */
@@ -72,7 +90,7 @@ function scaled(abs: number, steps: Step[]): string {
     v /= (steps[i] as Step).next;
     i++;
   }
-  return `${round3(v)}${(steps[i] as Step).suffix}`;
+  return `${fmt3(v)}${(steps[i] as Step).suffix}`;
 }
 
 const TIME_STEPS: Step[] = [
@@ -130,9 +148,9 @@ export function formatValue(v: number | null, unit?: string): string {
       case "bits/s":
         return scaled(abs, BIT_STEPS);
       case "percent":
-        return `${round3(abs)}%`;
+        return `${fmt3(abs)}%`;
       case "ratio":
-        return `${round3(abs * 100)}%`;
+        return `${fmt3(abs * 100)}%`;
       case undefined:
       case "":
       case "count":

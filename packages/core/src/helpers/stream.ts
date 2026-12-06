@@ -1,13 +1,11 @@
 // contracts §1.4: streaming JSON (MT1, LG1, TR1, PR1).
 import { MiravizError } from "../errors.js";
+import type { JsonStreamEvent } from "../contracts/helpers.js";
 import type { JsonValue } from "../contracts/render.js";
 
-export interface JsonStreamEvent {
-  path: Array<string | number>;
-  value: JsonValue;
-}
+export type { JsonStreamEvent } from "../contracts/helpers.js";
 
-/** Other members (outside the streamed arrays) must each be at most this many UTF-16 units. */
+/** Other members (outside the streamed arrays) must each be at most this many UTF-8 bytes. */
 const MEMBER_LIMIT = 1024 * 1024;
 const MAX_DEPTH = 512;
 
@@ -16,6 +14,17 @@ function parseError(detail: string): MiravizError {
 }
 function tooLarge(maxBytes: number): MiravizError {
   return new MiravizError("E_FILE_TOO_LARGE", `input exceeds the limit of ${maxBytes} bytes`);
+}
+type Decoder = InstanceType<typeof TextDecoder>;
+function newDecoder(): Decoder {
+  return new TextDecoder("utf-8", { fatal: true });
+}
+function decode(decoder: Decoder, bytes?: Uint8Array, stream = false): string {
+  try {
+    return bytes === undefined ? decoder.decode() : decoder.decode(bytes, { stream });
+  } catch {
+    throw new MiravizError("E_PARSE", "invalid UTF-8 in input");
+  }
 }
 
 /** Incremental text source over byte chunks, with resumable value scanning. */
@@ -26,13 +35,21 @@ class Source {
   private done = false;
   private first = true;
   private readonly it: AsyncIterator<Uint8Array>;
-  private readonly decoder = new TextDecoder("utf-8");
+  private readonly decoder = newDecoder();
 
   constructor(
     input: AsyncIterable<Uint8Array>,
     private readonly maxBytes: number,
   ) {
     this.it = input[Symbol.asyncIterator]();
+  }
+
+  /** Releases the underlying iterator (once, even after an error). */
+  async close(): Promise<void> {
+    if (!this.done) {
+      this.done = true;
+      await this.it.return?.();
+    }
   }
 
   /** Reads one more chunk. Returns false once the input is exhausted. */
@@ -42,12 +59,12 @@ class Source {
     let text: string;
     if (r.done) {
       this.done = true;
-      text = this.decoder.decode();
+      text = decode(this.decoder);
       if (text === "") return false;
     } else {
       this.total += r.value.byteLength;
       if (this.total > this.maxBytes) throw tooLarge(this.maxBytes);
-      text = this.decoder.decode(r.value, { stream: true });
+      text = decode(this.decoder, r.value, true);
     }
     if (this.first && text !== "") {
       this.first = false;
@@ -70,20 +87,23 @@ class Source {
     }
   }
 
-  /** Reads one complete JSON value starting at the next non-whitespace character. */
+  /** Reads one complete JSON value starting at the next non-whitespace character. The value is kept as
+   *  chunk pieces and joined once, so a very large value costs linear time. `limit` is in UTF-8 bytes. */
   async readValue(limit: number): Promise<JsonValue> {
     const c0 = await this.peek();
     if (c0 === null) throw parseError("unexpected end of input");
     const container = c0 === "{" || c0 === "[";
     const isString = c0 === '"';
-    let i = 0; // progress, relative to this.pos (survives buffer compaction)
+    const pieces: string[] = [];
+    let bytes = 0;
     let depth = 0;
     let inStr = false;
     let esc = false;
     let started = false;
+    const tooBig = (): MiravizError => parseError(`value larger than ${limit} bytes`);
     for (;;) {
       const buf = this.buf;
-      let p = this.pos + i;
+      let p = this.pos;
       let end = -1;
       if (container) {
         for (; p < buf.length; p++) {
@@ -133,22 +153,26 @@ class Source {
           }
         }
       }
-      if (end >= 0) {
-        if (end - this.pos > limit) throw parseError(`value larger than ${limit} characters`);
-        return this.take(end);
+      const piece = buf.slice(this.pos, end >= 0 ? end : buf.length);
+      if (limit !== Infinity) {
+        bytes += Buffer.byteLength(piece);
+        if (bytes > limit) throw tooBig();
       }
-      i = p - this.pos;
-      if (i > limit) throw parseError(`value larger than ${limit} characters`);
+      pieces.push(piece);
+      if (end >= 0) {
+        this.pos = end;
+        return this.parse(pieces.join(""));
+      }
+      this.buf = "";
+      this.pos = 0;
       if (!(await this.fill())) {
         if (container || isString) throw parseError("unexpected end of input");
-        return this.take(this.buf.length);
+        return this.parse(pieces.join(""));
       }
     }
   }
 
-  private take(end: number): JsonValue {
-    const text = this.buf.slice(this.pos, end);
-    this.pos = end;
+  private parse(text: string): JsonValue {
     try {
       return JSON.parse(text) as JsonValue;
     } catch (e) {
@@ -161,7 +185,7 @@ class Source {
  *  chains from the root, e.g. ['data','result']; the empty path is a root array) as
  *  `{ path: [...arrayPath, index], value }`, without holding the whole document. Every other member is collected
  *  and emitted as `{ path, value }` (≤ 1 MiB each). Throws MiravizError: E_FILE_TOO_LARGE once cumulative bytes
- *  exceed `maxBytes`, E_PARSE on malformed JSON. */
+ *  exceed `maxBytes`, E_PARSE on malformed JSON or invalid UTF-8. */
 export async function* streamJsonArray(
   input: AsyncIterable<Uint8Array>,
   arrayPaths: Array<Array<string>>,
@@ -216,8 +240,12 @@ export async function* streamJsonArray(
     yield { path, value };
   }
 
-  yield* walk([]);
-  if ((await src.peek()) !== null) throw parseError("unexpected data after the JSON document");
+  try {
+    yield* walk([]);
+    if ((await src.peek()) !== null) throw parseError("unexpected data after the JSON document");
+  } finally {
+    await src.close();
+  }
 }
 
 function concat(parts: Uint8Array[], last: Uint8Array): Uint8Array {
@@ -233,13 +261,32 @@ function concat(parts: Uint8Array[], last: Uint8Array): Uint8Array {
   return out;
 }
 
+/** Deepest bracket nesting of a JSON text (strings skipped); stops early once it exceeds `limit`. */
+function nestingExceeds(text: string, limit: number): boolean {
+  let depth = 0;
+  let inStr = false;
+  let esc = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text.charCodeAt(i);
+    if (inStr) {
+      if (esc) esc = false;
+      else if (ch === 92) esc = true;
+      else if (ch === 34) inStr = false;
+    } else if (ch === 34) inStr = true;
+    else if ((ch === 123 || ch === 91) && ++depth > limit) return true;
+    else if (ch === 125 || ch === 93) depth--;
+  }
+  return false;
+}
+
 /** NDJSON: yields each non-blank line parsed as JSON. Throws E_FILE_TOO_LARGE once cumulative bytes exceed
- *  `maxBytes`, and E_PARSE when a line is longer than `maxLineBytes` or is not valid JSON. */
+ *  `maxBytes`, and E_PARSE when a line is longer than `maxLineBytes`, nests deeper than 512, is invalid
+ *  UTF-8 or is not valid JSON. */
 export async function* readJsonLines(
   input: AsyncIterable<Uint8Array>,
   opts: { maxBytes: number; maxLineBytes: number },
 ): AsyncIterable<JsonValue> {
-  const decoder = new TextDecoder("utf-8");
+  const decoder = newDecoder();
   let total = 0;
   let lineNo = 0;
   let pending: Uint8Array[] = [];
@@ -248,12 +295,15 @@ export async function* readJsonLines(
 
   const parse = (bytes: Uint8Array): JsonValue | undefined => {
     lineNo++;
-    let text = decoder.decode(bytes);
+    let text = decode(decoder, bytes);
     if (!bomChecked) {
       bomChecked = true;
       if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
     }
     if (text.trim() === "") return undefined;
+    if (nestingExceeds(text, MAX_DEPTH)) {
+      throw new MiravizError("E_PARSE", `line ${lineNo}: nesting too deep`);
+    }
     try {
       return JSON.parse(text) as JsonValue;
     } catch (e) {
