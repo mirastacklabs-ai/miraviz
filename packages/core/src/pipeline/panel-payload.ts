@@ -151,6 +151,8 @@ export function buildPanel(
     bodyWidth: number;
     /** Log-table row cap; default `SNAPSHOT_LOG_TABLE_MAX_ROWS` (live mode passes its own). */
     logMaxRows?: number;
+    /** Live mode (§6): replaces the log-table caps (byte budget, 2000-char messages); wins over `logMaxRows`. */
+    logCaps?: { maxRows?: number; maxBytes?: number; messageMax: number };
   },
 ): BuiltPanel {
   const { target, panelIndex, bodyWidth } = opts;
@@ -211,14 +213,17 @@ export function buildPanel(
     let table: TableData;
     if (panel.intent === "log-table") {
       const log: LogData = single(panel, inputs, "log");
-      table = stages.html.logTable(log, {
-        maxRows: opts.logMaxRows ?? SNAPSHOT_LOG_TABLE_MAX_ROWS,
-        // D-75: the snapshot path also keeps the page-escaped JSON within budget (live passes its own row cap)
-        ...(opts.logMaxRows === undefined
-          ? { maxPageBytes: SNAPSHOT_LOG_TABLE_MAX_PAGE_BYTES }
-          : {}),
-        messageMax: SNAPSHOT_LOG_MESSAGE_MAX,
-      });
+      table = stages.html.logTable(
+        log,
+        opts.logCaps ?? {
+          maxRows: opts.logMaxRows ?? SNAPSHOT_LOG_TABLE_MAX_ROWS,
+          // D-75: the snapshot path also keeps the page-escaped JSON within budget (live passes its own caps)
+          ...(opts.logMaxRows === undefined
+            ? { maxPageBytes: SNAPSHOT_LOG_TABLE_MAX_PAGE_BYTES }
+            : {}),
+          messageMax: SNAPSHOT_LOG_MESSAGE_MAX,
+        },
+      );
       const notice = logTableNotice(table, log.truncation.truncated);
       if (notice !== null) notices.push(notice);
     } else {
