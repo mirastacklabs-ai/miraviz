@@ -16,6 +16,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import pkg from "../packages/cli/package.json" with { type: "json" };
 import { expectGolden } from "./support/golden.js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -137,6 +138,15 @@ function stage(c: Case, e: Env): string {
         join(dir, f),
         JSON.stringify(reverseKeys(JSON.parse(readFileSync(src, "utf8")))),
       );
+    } else if (e.shuffle && f.endsWith(".ndjson")) {
+      // per-line key reversal
+      const lines = readFileSync(src, "utf8")
+        .split("\n")
+        .filter((l) => l !== "");
+      writeFileSync(
+        join(dir, f),
+        lines.map((l) => JSON.stringify(reverseKeys(JSON.parse(l) as Json))).join("\n") + "\n",
+      );
     } else cpSync(src, join(dir, f));
   }
   const panels = e.shuffle ? (c.panels.map((p) => reverseKeys(p as Json)) as Json[]) : c.panels;
@@ -172,17 +182,17 @@ function render(dir: string, e: Env, theme: string): Record<string, string> {
   expect(r.status, `${r.stdout}\n${r.stderr}`).toBe(0);
   const hashes: Record<string, string> = {};
   for (const f of readdirSync(out).sort()) {
-    hashes[f] = createHash("sha256")
-      .update(readFileSync(join(out, f)))
-      .digest("hex");
+    let bytes: Buffer | string = readFileSync(join(out, f));
+    // the CLI version is the only release-dependent byte run in the HTML (Q09)
+    if (f.endsWith(".html")) bytes = bytes.toString("utf8").split(pkg.version).join("@VERSION@");
+    hashes[f] = createHash("sha256").update(bytes).digest("hex");
   }
   return hashes;
 }
 
-/** `<file> <sha256>` lines for the SVG and PNG outputs. */
+/** `<file> <sha256>` lines for the HTML (version masked), SVG and PNG outputs. */
 const hashLines = (h: Record<string, string>): string =>
   Object.entries(h)
-    .filter(([f]) => !f.endsWith(".html"))
     .map(([f, d]) => `${f} ${d}\n`)
     .join("");
 
@@ -208,9 +218,52 @@ describe("determinism matrix: TZ, LANG, cwd and JSON key order do not change a b
           ]),
         );
         for (const r of runs.slice(1)) expect(r).toEqual(first);
-        // SVG and PNG hashes are pinned (the HTML embeds the CLI version, which changes per release).
         expectGolden(`determinism/${c.name}-${theme}.sha256`, hashLines(first));
       }, 120_000);
     }
   }
+});
+
+describe("determinism: a zone-less snapshot range does not depend on TZ (Q01)", () => {
+  it("profile output is identical under three TZ values", () => {
+    const dir = mkdtempSync(join(root, "zoneless-"));
+    const snap = {
+      miravizSnapshot: 1,
+      miravizVersion: "0.0.0",
+      spec: { file: "s.miraviz.json", dataId: "d" },
+      provenance: {
+        type: "source",
+        source: "prom",
+        connector: "prometheus",
+        query: { expr: "up" },
+        range: {
+          from: "2024-01-01T00:00:00",
+          to: "2024-01-01 06:00:00",
+          fromMs: 1,
+          toMs: 2,
+          stepMs: 1000,
+        },
+        fetchedAt: "2026-12-06T00:00:00.000Z",
+        format: "prometheus-matrix",
+      },
+      data: {
+        kind: "metric",
+        series: [{ labels: { a: "b" }, points: [[1000, 2]] }],
+        meta: { type: "gauge" },
+        truncation: { truncated: false, hits: [] },
+      },
+    };
+    writeFileSync(join(dir, "z.miraviz-snapshot.json"), JSON.stringify(snap));
+    const outs = ENVS.map((e) => {
+      const r = spawnSync(launcher, ["profile", "z.miraviz-snapshot.json", "--json"], {
+        cwd: dir,
+        encoding: "utf8",
+        env: { PATH: process.env["PATH"] ?? "", HOME: dir, ...e.env },
+      });
+      expect(r.status, `${r.stdout}\n${r.stderr}`).toBe(0);
+      return r.stdout;
+    });
+    for (const o of outs.slice(1)) expect(o).toBe(outs[0]);
+    expect(outs[0]).not.toContain("2024-01-01T00:00:00.000Z");
+  });
 });
