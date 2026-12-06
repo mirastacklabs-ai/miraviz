@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { createEnv } from "../src/browser/panels.js";
+import { createEnv, renderPanel, showState } from "../src/browser/panels.js";
 import { mountLive } from "../src/browser/live.js";
 import { mountSnapshot } from "../src/browser/snapshot.js";
-import type { PanelPayload } from "@miraviz/core";
+import type { PanelData, PanelPayload } from "@miraviz/core";
 import { FakeDoc, FakeEl, fakeEcharts, fakeWin } from "./fake-dom.js";
 import type { FetchFn } from "./fake-dom.js";
 import { HOSTILE, MIXED, config, echartsPanel, pageData, widgetPanel } from "./fixtures.js";
@@ -121,6 +121,37 @@ describe("snapshot bootstrap: widgets, notices and errors", () => {
     expect(bodies["f"]!.body.text()).toBe(`|render failed: ${HOSTILE}`);
   });
 
+  it("showState clears stale notices; a throwing render is shown as text, not thrown", () => {
+    const { cfg, doc, bodies } = setup([echartsPanel("a", false)]);
+    const api = fakeEcharts().api;
+    const env = createEnv(doc, fakeWin("", api).win, api, cfg);
+    renderPanel(env, cfg.panels[0]!, pageData(cfg.panels).panels["a"]!);
+    const box = bodies["a"]!.section.querySelector(".mv-notices") as FakeEl;
+    expect(box.children).toHaveLength(1);
+    showState(env, "a", "mv-error", "x");
+    expect(box.children).toHaveLength(0);
+    expect(() =>
+      renderPanel(env, cfg.panels[0]!, { notices: undefined } as unknown as PanelData),
+    ).not.toThrow();
+    expect(bodies["a"]!.body.text()).toContain("render failed");
+  });
+
+  it("an unparsable data block puts every panel in an error state", () => {
+    const { cfg } = setup([echartsPanel("a", false), echartsPanel("b", false)]);
+    const d = new FakeDoc();
+    d.json("miraviz-config", cfg);
+    const bad = new FakeEl("script");
+    bad.textContent = "{not json";
+    d.byId.set("miraviz-data", bad);
+    const a = d.panel("a");
+    const b = d.panel("b");
+    expect(() => mountSnapshot(d, fakeWin("", fakeEcharts().api).win)).not.toThrow();
+    for (const x of [a, b]) {
+      expect(x.body.children[0]!.className).toBe("mv-error");
+      expect(x.body.text()).toContain("data unreadable");
+    }
+  });
+
   it("panel notices with hostile text are textContent only", () => {
     const { cfg } = setup([echartsPanel("a", false)]);
     const data = pageData(cfg.panels);
@@ -149,6 +180,7 @@ describe("live bootstrap shell", () => {
     const w = fakeWin(search, api);
     return { cfg, doc, controls, bodies, calls, ...w, run: () => mountLive(doc, w.win, fetchFn) };
   }
+  const idOf = (url: string): string => decodeURIComponent(url.split("/")[3]!);
   const payload = (p: ReturnType<typeof echartsPanel>): PanelPayload => ({
     config: p,
     data: pageData([p]).panels[p.id]!,
@@ -158,7 +190,7 @@ describe("live bootstrap shell", () => {
     const reqs: Array<{ url: string; init: Parameters<FetchFn>[1] }> = [];
     const fetchFn: FetchFn = async (url, init) => {
       reqs.push({ url, init });
-      return { ok: true, json: async () => payload(echartsPanel("cpu", true)) };
+      return { ok: true, json: async () => payload(echartsPanel(idOf(url), true)) };
     };
     const t = live(fetchFn);
     await t.run();
@@ -171,7 +203,7 @@ describe("live bootstrap shell", () => {
       expect(r.init.body).toBe("{}");
       expect(r.url.startsWith("/api/")).toBe(true);
     }
-    expect(t.calls.init).toHaveLength(2); // both responses carry the echarts payload in this fake
+    expect(t.calls.init).toHaveLength(2); // the fake answers both panels with an echarts payload
     expect(t.calls.connect).toContain("mv-time");
   });
 
@@ -217,9 +249,9 @@ describe("live bootstrap shell", () => {
 
   it("refresh re-requests every panel and disposes the old charts", async () => {
     let n = 0;
-    const fetchFn: FetchFn = async () => {
+    const fetchFn: FetchFn = async (url) => {
       n++;
-      return { ok: true, json: async () => payload(echartsPanel("cpu", true)) };
+      return { ok: true, json: async () => payload(echartsPanel(idOf(url), true)) };
     };
     const t = live(fetchFn);
     await t.run();
@@ -230,6 +262,57 @@ describe("live bootstrap shell", () => {
     await new Promise((r) => setTimeout(r, 0));
     expect(n).toBe(before * 2);
     expect(t.calls.init[0]!.chart.disposed).toBe(1);
+  });
+
+  it("rejects a payload whose id or shape does not match the requested panel", async () => {
+    const bad: unknown[] = [
+      payload(echartsPanel("other", true)),
+      null,
+      "x",
+      { config: echartsPanel("cpu", true) },
+      { config: echartsPanel("cpu", true), data: { notices: "no" } },
+    ];
+    for (const body of bad) {
+      const t = live(async () => ({ ok: true, json: async () => body }));
+      await t.run();
+      expect(t.bodies["cpu"]!.body.children[0]!.className).toBe("mv-error");
+      expect(t.bodies["cpu"]!.body.children[0]!.textContent).toMatch(/^E_INTERNAL: /);
+      expect(t.calls.init).toHaveLength(0);
+    }
+  });
+
+  it("drops a stale response when a newer request for the same panel was made", async () => {
+    const gates: Array<() => void> = [];
+    let n = 0;
+    const fetchFn: FetchFn = async (url) => {
+      const mine = ++n;
+      await new Promise<void>((r) => gates.push(r));
+      const p = echartsPanel(idOf(url), false);
+      return {
+        ok: true,
+        json: async () => ({
+          config: p,
+          data: { ...pageData([p]).panels[p.id]!, notices: [`resp ${mine}`] },
+        }),
+      };
+    };
+    const panels = [echartsPanel("cpu", false)];
+    const doc = new FakeDoc();
+    doc.json("miraviz-config", config(panels, "light", "live"));
+    const controls = new FakeEl("div");
+    doc.byId.set("mv-controls", controls);
+    const b = doc.panel("cpu");
+    const first = mountLive(doc, fakeWin("?token=t", fakeEcharts().api).win, fetchFn);
+    controls.children[0]!.listeners["click"]![0]!(); // second request
+    await new Promise((r) => setTimeout(r, 0));
+    gates[1]!(); // newer answers first
+    await new Promise((r) => setTimeout(r, 0));
+    gates[0]!(); // stale answers last
+    await first;
+    await new Promise((r) => setTimeout(r, 0));
+    expect((b.section.querySelector(".mv-notices") as FakeEl).children[0]!.textContent).toBe(
+      "resp 2",
+    );
   });
 
   it("createEnv registers one resize listener", () => {

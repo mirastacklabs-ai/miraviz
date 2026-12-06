@@ -35,6 +35,21 @@ function jsonBlock(id: string, value: unknown): string {
 
 export function renderPage(input: PageInput): string {
   const { mode, config, data, version } = input;
+  if (config.mode !== mode) {
+    throw new MiravizError(
+      "E_INTERNAL",
+      `page mode "${mode}" does not match config mode "${config.mode}"`,
+    );
+  }
+  if (mode === "live" && Object.keys(data.panels).length > 0) {
+    throw new MiravizError("E_INTERNAL", "a live page must not carry panel data");
+  }
+  if (!Number.isInteger(config.columns) || config.columns < 1 || config.columns > 4) {
+    throw new MiravizError(
+      "E_INTERNAL",
+      `config.columns must be an integer 1..4, got ${String(config.columns)}`,
+    );
+  }
   const title = escapeHtml(config.title);
   const sources = config.header.sources.map(escapeHtml).join(", ");
   const range = escapeHtml(config.header.rangeText);

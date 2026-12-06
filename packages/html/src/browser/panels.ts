@@ -57,6 +57,7 @@ export function showState(env: Env, id: string, className: string, text: string)
   const p = parts(env, id);
   if (p === null) return;
   clear(env, id, p.body);
+  p.section.querySelector(".mv-notices")?.replaceChildren();
   p.body.appendChild(textEl(env.doc, "p", className, text));
 }
 
@@ -72,12 +73,12 @@ function showNotices(env: Env, section: El, body: El, notices: string[]): void {
 
 /** Renders one panel from its config and data. Errors are shown as text in the panel, never thrown. */
 export function renderPanel(env: Env, cfg: PanelConfig, data: PanelData): void {
-  const p = parts(env, cfg.id);
-  if (p === null) return;
-  clear(env, cfg.id, p.body);
-  showNotices(env, p.section, p.body, data.notices);
-  p.body.style.height = `${cfg.height}px`;
   try {
+    const p = parts(env, cfg.id);
+    if (p === null) return;
+    clear(env, cfg.id, p.body);
+    showNotices(env, p.section, p.body, data.notices);
+    p.body.style.height = `${cfg.height}px`;
     if (cfg.widget === "echarts") {
       if (env.echarts === undefined || cfg.option === undefined)
         throw new Error("chart unavailable");
@@ -95,12 +96,16 @@ export function renderPanel(env: Env, cfg: PanelConfig, data: PanelData): void {
       widget(p.body, data, cfg, env.config.tokens);
     }
   } catch (e) {
-    showState(
-      env,
-      cfg.id,
-      "mv-error",
-      `render failed: ${e instanceof Error ? e.message : "error"}`,
-    );
+    try {
+      showState(
+        env,
+        cfg.id,
+        "mv-error",
+        `render failed: ${e instanceof Error ? e.message : "error"}`,
+      );
+    } catch {
+      // nothing more can be shown for this panel
+    }
   }
 }
 

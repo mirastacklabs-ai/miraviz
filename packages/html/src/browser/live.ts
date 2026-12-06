@@ -17,13 +17,26 @@ function errorText(body: unknown, fallback: string): string {
   return `${code}: ${message}`;
 }
 
+function isPayload(body: unknown, id: string): body is PanelPayload {
+  if (typeof body !== "object" || body === null) return false;
+  const { config, data } = body as { config?: unknown; data?: unknown };
+  if (typeof config !== "object" || config === null) return false;
+  if ((config as { id?: unknown }).id !== id) return false;
+  if (typeof data !== "object" || data === null) return false;
+  return Array.isArray((data as { notices?: unknown }).notices);
+}
+
 async function loadPanel(
+  latest: Map<string, number>,
   env: Env,
   fetchFn: FetchFn,
   token: string,
   id: string,
   range?: { from: string; to: string },
 ) {
+  const mine = (latest.get(id) ?? 0) + 1;
+  latest.set(id, mine);
+  const stale = (): boolean => latest.get(id) !== mine;
   showState(env, id, "mv-loading", "Loading…");
   try {
     const res = await fetchFn(`/api/panels/${encodeURIComponent(id)}/data`, {
@@ -32,13 +45,18 @@ async function loadPanel(
       body: JSON.stringify(range ?? {}),
     });
     const body = await res.json();
+    if (stale()) return;
     if (!res.ok) {
       showState(env, id, "mv-error", errorText(body, "E_INTERNAL"));
       return;
     }
-    const payload = body as PanelPayload;
-    renderPanel(env, payload.config, payload.data);
+    if (!isPayload(body, id)) {
+      showState(env, id, "mv-error", "E_INTERNAL: invalid panel payload");
+      return;
+    }
+    renderPanel(env, body.config, body.data);
   } catch (e) {
+    if (stale()) return;
     showState(
       env,
       id,
@@ -54,8 +72,9 @@ export function mountLive(doc: Doc, win: Win, fetchFn: FetchFn): Promise<void[]>
   const token = new URLSearchParams(win.location.search).get("token") ?? "";
   win.history.replaceState(null, "", win.location.pathname);
 
+  const latest = new Map<string, number>();
   const refreshAll = (): Promise<void[]> =>
-    Promise.all(config.panels.map((p) => loadPanel(env, fetchFn, token, p.id)));
+    Promise.all(config.panels.map((p) => loadPanel(latest, env, fetchFn, token, p.id)));
 
   const controls = doc.getElementById("mv-controls");
   if (controls !== null) {

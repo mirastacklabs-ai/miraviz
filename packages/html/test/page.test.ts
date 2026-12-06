@@ -5,8 +5,9 @@ import { describe, expect, it } from "vitest";
 import { CSP_LIVE, CSP_SNAPSHOT } from "@miraviz/core";
 import { ECHARTS_BUNDLE_JS } from "@miraviz/render-echarts";
 import { expectGolden } from "../../../tests/support/golden.js";
-import { TABLE_WIDGET_JS, cspFor, logTableData, renderPage, renderTableSvg } from "../src/index.js";
+import { cspFor, logTableData, renderPage, renderTableSvg } from "../src/index.js";
 import { assertInlineSafe } from "../src/page.js";
+import { WIDGET_SCRIPTS } from "../src/widgets.js";
 import {
   LIVE_BOOTSTRAP_JS,
   SNAPSHOT_BOOTSTRAP_JS,
@@ -254,7 +255,7 @@ describe("inline script check (build time)", () => {
       ["bundle", ECHARTS_BUNDLE_JS],
       ["snapshot", SNAPSHOT_BOOTSTRAP_JS],
       ["live", LIVE_BOOTSTRAP_JS],
-      ["table", TABLE_WIDGET_JS],
+      ...WIDGET_SCRIPTS.map(([w, js]) => [`${w} widget`, js] as const),
     ] as const) {
       expect(() => assertInlineSafe(n, s), n).not.toThrow();
       expect(() => buildAssert(n, s), n).not.toThrow();
@@ -284,7 +285,7 @@ describe("DOM safety and network rules for inlined scripts", () => {
   const scripts: Array<[string, string]> = [
     ["snapshot bootstrap", SNAPSHOT_BOOTSTRAP_JS],
     ["live bootstrap", LIVE_BOOTSTRAP_JS],
-    ["table widget stub", TABLE_WIDGET_JS],
+    ...WIDGET_SCRIPTS.map(([w, js]): [string, string] => [`${w} widget`, js]),
     ...sources.map((s, i): [string, string] => [`src/browser file ${i}`, s]),
   ];
   it.each(scripts)("%s: no innerHTML, outerHTML, insertAdjacentHTML or document.write", (_n, s) => {
@@ -306,6 +307,28 @@ describe("DOM safety and network rules for inlined scripts", () => {
     for (const s of [LIVE_BOOTSTRAP_JS, SNAPSHOT_BOOTSTRAP_JS]) {
       expect(s).not.toMatch(/setAttribute\(["'`](on|href|src)/);
     }
+  });
+});
+
+describe("renderPage input validation", () => {
+  const P = [echartsPanel("a", false)];
+  it.each([0, 5, 1.5, -1, Number.NaN, "2"])("rejects columns=%s with E_INTERNAL", (c) => {
+    const i = input("snapshot", "light", P, { columns: c as never });
+    expect(() => renderPage(i)).toThrow(/E_INTERNAL|columns/);
+  });
+  it.each([1, 2, 3, 4])("accepts columns=%s", (c) => {
+    expect(renderPage(input("snapshot", "light", P, { columns: c as 1 | 2 | 3 | 4 }))).toContain(
+      `--mv-columns:${c}`,
+    );
+  });
+  it("rejects a mode mismatch and a live page that carries data", () => {
+    const snap = input("snapshot", "light", P);
+    expect(() => renderPage({ ...snap, mode: "live" })).toThrow(/mode/);
+    const live = input("live", "light", P);
+    expect(() => renderPage({ ...live, mode: "snapshot" })).toThrow(/mode/);
+    expect(() =>
+      renderPage({ ...live, data: { v: 1, panels: { a: snap.data.panels["a"]! } } }),
+    ).toThrow(/live page .*data/);
   });
 });
 
