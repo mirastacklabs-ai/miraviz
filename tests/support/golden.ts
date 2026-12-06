@@ -47,14 +47,9 @@ export function expectGolden(
   const file = resolve(dir, name);
   if (!file.startsWith(dir + sep)) throw new Error(`golden name escapes the golden dir: ${name}`);
   const env = opts.env ?? process.env;
-  let update = opts.update;
-  if (update === undefined) {
-    update = env["GOLDEN_UPDATE"] === "1";
-    if (update && isHostedCi(env)) {
-      throw new Error(
-        "GOLDEN_UPDATE=1 is refused on CI: goldens are updated locally and committed",
-      );
-    }
+  const update = opts.update ?? env["GOLDEN_UPDATE"] === "1";
+  if (update && isHostedCi(env)) {
+    throw new Error("golden update is refused on CI: goldens are updated locally and committed");
   }
   const bytes = toBuffer(actual);
 

@@ -105,6 +105,13 @@ describe("golden harness", () => {
       expect(readFileSync(join(dir, "a.txt"), "utf8")).toBe("old");
       expect(isHostedCi(ci)).toBe(true);
     });
+    it("refuses an explicit update: true on hosted CI too", () => {
+      writeFileSync(join(dir, "a.txt"), "old");
+      expect(() =>
+        expectGolden("a.txt", "new", { dir, update: true, env: { GITHUB_ACTIONS: "true" } }),
+      ).toThrow(/refused on CI/);
+      expect(readFileSync(join(dir, "a.txt"), "utf8")).toBe("old");
+    });
     it("still compares on CI when GOLDEN_UPDATE is not set", () => {
       writeFileSync(join(dir, "a.txt"), "same");
       expect(() =>
