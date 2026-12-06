@@ -17,14 +17,12 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expectGolden } from "./support/golden.js";
-import { run } from "../packages/cli/src/index.js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const launcher = resolve(HERE, "../plugin/bin/miraviz");
 const bundle = resolve(HERE, "../plugin/bin/miraviz.mjs");
 const SKILL = join(HERE, "fixtures/skill-visualize");
-const LOGS = join(HERE, "../packages/adapters/test/fixtures/loki-streams.json");
 
 type Json = null | boolean | number | string | Json[] | { [k: string]: Json };
 
@@ -89,6 +87,12 @@ const CASES: Case[] = [
     },
     panels: metricPanels,
     files: ["request-rate.json", "errors.json"],
+  },
+  {
+    name: "logs",
+    data: { logs: { file: "app-logs.ndjson" } },
+    panels: logPanels,
+    files: ["app-logs.ndjson"],
   },
   {
     name: "traces",
@@ -209,66 +213,4 @@ describe("determinism matrix: TZ, LANG, cwd and JSON key order do not change a b
       }, 120_000);
     }
   }
-});
-
-// Logs: the log summary stage (LG2, #31) is not on main yet, so the CLI cannot render a log file end to end. This
-// case runs the real pipeline in process with a stub summary and switches TZ between runs.
-describe("determinism: logs (in process, TZ switched, stub summary until LG2 lands)", () => {
-  const summarize = (d: { kind: string }): unknown => ({
-    kind: d.kind,
-    source: { file: "logs.json", format: "loki-streams" },
-    truncated: false,
-    hints: [],
-    log: {
-      count: 1,
-      levels: [],
-      labels: [],
-      time: { start: "1970-01-01T00:00:00.000Z", end: "1970-01-01T00:00:00.000Z" },
-      templates: [],
-    },
-  });
-  async function renderLogs(tz: string, shuffle: boolean): Promise<Record<string, string>> {
-    const prev = process.env["TZ"];
-    process.env["TZ"] = tz;
-    const dir = mkdtempSync(join(root, `logs-${shuffle}-`));
-    try {
-      const j = JSON.parse(readFileSync(LOGS, "utf8")) as Json;
-      writeFileSync(join(dir, "logs.json"), JSON.stringify(shuffle ? reverseKeys(j) : j));
-      const panels = logPanels.map((p) => (shuffle ? reverseKeys(p as Json) : p));
-      writeFileSync(
-        join(dir, "s.miraviz.json"),
-        JSON.stringify({
-          version: "1",
-          title: "Logs",
-          ask: "same bytes?",
-          data: { logs: { file: "logs.json" } },
-          panels,
-        }),
-      );
-      let out = "";
-      const code = await run(
-        ["render", "s.miraviz.json", "--html", "--svg", "--png", "--out", "out", "--json"],
-        { out: (s) => (out += s), err: () => undefined },
-        { cwd: dir, stages: { profile: { summarize } } } as never,
-      );
-      expect(code, out).toBe(0);
-      const hashes: Record<string, string> = {};
-      for (const f of readdirSync(join(dir, "out")).sort()) {
-        hashes[f] = createHash("sha256")
-          .update(readFileSync(join(dir, "out", f)))
-          .digest("hex");
-      }
-      return hashes;
-    } finally {
-      if (prev === undefined) delete process.env["TZ"];
-      else process.env["TZ"] = prev;
-    }
-  }
-  it("html, svg and png are identical across TZ and key order", async () => {
-    const a = await renderLogs("UTC", false);
-    expect(Object.keys(a).length).toBeGreaterThanOrEqual(3);
-    expect(await renderLogs("Pacific/Kiritimati", true)).toEqual(a);
-    expect(await renderLogs("America/St_Johns", false)).toEqual(a);
-    expectGolden("determinism/logs.sha256", hashLines(a));
-  }, 120_000);
 });
