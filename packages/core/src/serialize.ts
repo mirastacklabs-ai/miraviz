@@ -1,5 +1,5 @@
 // contracts §7 (D-35): Dataset → its on-disk form. Only trace spans differ (bigint ns → decimal strings).
-// The inverse (D-53) lives here too, so core's validate can load snapshots; the validated reader is in `@miraviz/snapshot`.
+// The inverse (D-60) lives here too, so core's validate can load snapshots; the validated reader is in `@miraviz/snapshot`.
 import type {
   Dataset,
   DeserializeDatasetFn,

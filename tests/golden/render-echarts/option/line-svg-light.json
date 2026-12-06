@@ -1,0 +1,136 @@
+{
+ "animation": false,
+ "useUTC": true,
+ "backgroundColor": "#ffffff",
+ "textStyle": {
+  "color": "#1f2328",
+  "fontFamily": "Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif"
+ },
+ "grid": {
+  "left": 8,
+  "right": 16,
+  "top": 36,
+  "bottom": 8,
+  "containLabel": true
+ },
+ "xAxis": {
+  "type": "time",
+  "axisLine": {
+   "lineStyle": {
+    "color": "#8c959f"
+   }
+  },
+  "axisTick": {
+   "lineStyle": {
+    "color": "#8c959f"
+   }
+  },
+  "axisLabel": {
+   "color": "#59636e",
+   "fontFamily": "Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif",
+   "fontSize": 11,
+   "formatter": "$mv:time:s"
+  },
+  "splitLine": {
+   "show": false
+  }
+ },
+ "yAxis": {
+  "type": "value",
+  "axisLabel": {
+   "color": "#59636e",
+   "fontFamily": "Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif",
+   "fontSize": 11,
+   "formatter": "$mv:value:percent"
+  },
+  "splitLine": {
+   "lineStyle": {
+    "color": "#e6eaef"
+   }
+  }
+ },
+ "series": [
+  {
+   "id": "s0",
+   "name": "a",
+   "data": [
+    [
+     1767225600000,
+     1
+    ],
+    [
+     1767225660000,
+     2
+    ],
+    [
+     1767225720000,
+     null
+    ],
+    {
+     "value": [
+      1767225780000,
+      4
+     ],
+     "symbol": "emptyCircle",
+     "symbolSize": 6
+    }
+   ],
+   "type": "line",
+   "symbol": "none",
+   "connectNulls": false,
+   "lineStyle": {
+    "color": "#2563eb",
+    "width": 1.5
+   },
+   "itemStyle": {
+    "color": "#2563eb"
+   }
+  },
+  {
+   "id": "s1",
+   "name": "b",
+   "data": [
+    [
+     1767225600000,
+     2
+    ],
+    [
+     1767225660000,
+     2
+    ],
+    [
+     1767225720000,
+     2
+    ],
+    [
+     1767225780000,
+     2
+    ]
+   ],
+   "type": "line",
+   "symbol": "none",
+   "connectNulls": false,
+   "lineStyle": {
+    "color": "#d97706",
+    "width": 1.5
+   },
+   "itemStyle": {
+    "color": "#d97706"
+   }
+  }
+ ],
+ "legend": {
+  "type": "scroll",
+  "top": 4,
+  "left": 8,
+  "data": [
+   "a",
+   "b"
+  ],
+  "textStyle": {
+   "color": "#59636e",
+   "fontFamily": "Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif",
+   "fontSize": 11
+  }
+ }
+}

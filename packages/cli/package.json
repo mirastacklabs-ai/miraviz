@@ -10,7 +10,8 @@
     "@miraviz/connectors": "workspace:*",
     "@miraviz/core": "workspace:*",
     "@miraviz/profile": "workspace:*",
-    "@miraviz/snapshot": "workspace:*"
+    "@miraviz/snapshot": "workspace:*",
+    "@miraviz/transform": "workspace:*"
   },
   "scripts": {
     "build": "tsup"

@@ -1,9 +1,8 @@
-// contracts §9: `miraviz validate <spec>` end to end (real adapters and profile; the transform stage is a fake until MT2 lands).
+// contracts §9: `miraviz validate <spec>` end to end (real adapters, profile and transform stages; no injected fakes).
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { Dataset, PipelineDeps } from "@miraviz/core";
 import { run } from "../src/index.js";
 
 let cwd: string;
@@ -31,16 +30,6 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(cwd, { recursive: true, force: true }));
 
-const stages: Partial<PipelineDeps> = {
-  transform: {
-    apply: (d: Dataset) => ({
-      ok: true,
-      output: d,
-      steps: [{ kind: "metric", labels: ["job"], seriesCount: 1, truncation: d.truncation }],
-    }),
-  } as unknown as PipelineDeps["transform"],
-};
-
 function spec(over: Record<string, unknown> = {}): string {
   const s = {
     version: "1",
@@ -57,7 +46,7 @@ function spec(over: Record<string, unknown> = {}): string {
 async function exec(argv: string[]) {
   let out = "";
   let err = "";
-  const code = await run(argv, { out: (s) => (out += s), err: (s) => (err += s) }, { cwd, stages });
+  const code = await run(argv, { out: (s) => (out += s), err: (s) => (err += s) }, { cwd });
   return { code, out, err };
 }
 
@@ -133,5 +122,43 @@ describe("miraviz validate", () => {
     expect((await exec(["validate"])).code).toBe(2);
     expect((await exec(["validate", "a", "b"])).code).toBe(2);
     expect((await exec(["validate", "--bogus"])).code).toBe(2);
+  });
+
+  it("a real metric file with a transform chain validates (exit 0)", async () => {
+    const p = {
+      id: "up",
+      title: "up",
+      intent: "trend",
+      data: "up",
+      chart: "line",
+      rationale: "r",
+      transform: [{ op: "filter", label: "job", operator: "=", value: "api" }],
+    };
+    const r = await exec(["validate", spec({ panels: [p] }), "--json"]);
+    expect(JSON.parse(r.out).diagnostics).toEqual([]);
+    expect(r.code).toBe(0);
+  });
+
+  it("an unknown label in a real data file exits 1 with E_UNKNOWN_LABEL", async () => {
+    const p = {
+      id: "up",
+      title: "up",
+      intent: "trend",
+      data: "up",
+      chart: "line",
+      rationale: "r",
+      transform: [{ op: "filter", label: "jobb", operator: "=", value: "api" }],
+    };
+    const r = await exec(["validate", spec({ panels: [p] }), "--json"]);
+    expect(r.code).toBe(1);
+    const d = JSON.parse(r.out).diagnostics as Array<{
+      code: string;
+      pointer: string;
+      suggestion?: string;
+    }>;
+    expect(d.map((x) => [x.code, x.pointer])).toEqual([
+      ["E_UNKNOWN_LABEL", "/panels/0/transform/0/label"],
+    ]);
+    expect(d[0]?.suggestion).toBe('did you mean "job"?');
   });
 });

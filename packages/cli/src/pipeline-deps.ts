@@ -4,6 +4,7 @@ import { MiravizError, type PipelineDeps } from "@miraviz/core";
 import { parseFile } from "@miraviz/adapters";
 import { createConnectorRuntime, loadEnv } from "@miraviz/connectors";
 import { summarize } from "@miraviz/profile";
+import { applyTransforms, downsample, shapeOf } from "@miraviz/transform";
 import { readSnapshot, snapshotPath, writeSnapshot } from "@miraviz/snapshot";
 import { VERSION } from "./cli.js";
 import { loadSourcesConfig } from "./sources-config.js";
@@ -31,7 +32,7 @@ export function createDeps(cwd: string, deps: Deps): PipelineDeps {
       createConnectorRuntime({ config, env: deps.env ?? loadEnv(cwd), ...deps.runtime }),
     adapters: { parseFile },
     snapshots: { path: snapshotPath, read: readSnapshot, write: writeSnapshot },
-    transform: notImplemented(),
+    transform: { apply: applyTransforms, shapeOf, downsample },
     profile: { summarize },
     echarts: notImplemented(),
     flame: notImplemented(),

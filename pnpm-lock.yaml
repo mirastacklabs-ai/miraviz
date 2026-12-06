@@ -65,9 +65,15 @@ importers:
       '@miraviz/snapshot':
         specifier: workspace:*
         version: link:../snapshot
+      '@miraviz/transform':
+        specifier: workspace:*
+        version: link:../transform
 
   packages/connectors:
     dependencies:
+      '@miraviz/adapters':
+        specifier: workspace:*
+        version: link:../adapters
       '@miraviz/core':
         specifier: workspace:*
         version: link:../core
@@ -135,7 +141,11 @@ importers:
 
   packages/themes: {}
 
-  packages/transform: {}
+  packages/transform:
+    dependencies:
+      '@miraviz/core':
+        specifier: workspace:*
+        version: link:../core
 
 packages:
 
