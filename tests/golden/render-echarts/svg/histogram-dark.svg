@@ -1,0 +1,41 @@
+<svg width="600" height="320" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" baseProfile="full" viewBox="0 0 600 320">
+<rect width="600" height="320" x="0" y="0" fill="#0d1117"></rect>
+<path d="M22.2 293.5L584 293.5" fill="none" pointer-events="visible" stroke="#21262d" class="p0-cls-0"></path>
+<path d="M22.2 253.5L584 253.5" fill="none" pointer-events="visible" stroke="#21262d" class="p0-cls-0"></path>
+<path d="M22.2 214.5L584 214.5" fill="none" pointer-events="visible" stroke="#21262d" class="p0-cls-0"></path>
+<path d="M22.2 174.5L584 174.5" fill="none" pointer-events="visible" stroke="#21262d" class="p0-cls-0"></path>
+<path d="M22.2 134.5L584 134.5" fill="none" pointer-events="visible" stroke="#21262d" class="p0-cls-0"></path>
+<path d="M22.2 95.5L584 95.5" fill="none" pointer-events="visible" stroke="#21262d" class="p0-cls-0"></path>
+<path d="M22.2 55.5L584 55.5" fill="none" pointer-events="visible" stroke="#21262d" class="p0-cls-0"></path>
+<path d="M22.2 16.5L584 16.5" fill="none" pointer-events="visible" stroke="#21262d" class="p0-cls-0"></path>
+<path d="M22.2 293.5L584 293.5" fill="none" pointer-events="visible" stroke="#6e7681" stroke-linecap="round" class="p0-cls-0"></path>
+<path d="M116.5 293L116.5 298" fill="none" pointer-events="visible" stroke="#6e7681" class="p0-cls-0"></path>
+<path d="M303.5 293L303.5 298" fill="none" pointer-events="visible" stroke="#6e7681" class="p0-cls-0"></path>
+<path d="M490.5 293L490.5 298" fill="none" pointer-events="visible" stroke="#6e7681" class="p0-cls-0"></path>
+<text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" transform="translate(14.16 293)" fill="#9198a1">0</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" transform="translate(14.16 253.4286)" fill="#9198a1">1</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" transform="translate(14.16 213.8571)" fill="#9198a1">2</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" transform="translate(14.16 174.2857)" fill="#9198a1">3</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" transform="translate(14.16 134.7143)" fill="#9198a1">4</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" transform="translate(14.16 95.1429)" fill="#9198a1">5</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" transform="translate(14.16 55.5714)" fill="#9198a1">6</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" transform="translate(14.16 16)" fill="#9198a1">7</text>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" y="5.5" transform="translate(115.8 301)" fill="#9198a1">1</text>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" y="5.5" transform="translate(303.08 301)" fill="#9198a1">5</text>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" y="5.5" transform="translate(490.36 301)" fill="#9198a1">+Inf</text>
+<path d="M31.5 293l168.6 0l0 -105.5l-168.6 0Z" fill="#60a5fa" ecmeta_series_index="0" ecmeta_data_index="0" ecmeta_ssr_type="chart" class="p0-cls-1"></path>
+<path d="M218.8 293l168.6 0l0 -250.6l-168.6 0Z" fill="#60a5fa" ecmeta_series_index="0" ecmeta_data_index="1" ecmeta_ssr_type="chart" class="p0-cls-1"></path>
+<path d="M406.1 293l168.6 0l0 -92.3l-168.6 0Z" fill="#60a5fa" ecmeta_series_index="0" ecmeta_data_index="2" ecmeta_ssr_type="chart" class="p0-cls-1"></path>
+<style ><![CDATA[
+.p0-cls-0:hover {
+pointer-events:none;
+}
+.p0-cls-1:hover {
+cursor:pointer;
+fill:rgba(105,181,255,1);
+}
+
+]]>
+
+</style>
+</svg>

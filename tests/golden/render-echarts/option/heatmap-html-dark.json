@@ -1,0 +1,171 @@
+{
+ "animation": false,
+ "backgroundColor": "#0d1117",
+ "textStyle": {
+  "color": "#e6edf3",
+  "fontFamily": "Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif"
+ },
+ "grid": {
+  "left": 8,
+  "right": 16,
+  "top": 16,
+  "bottom": 64,
+  "containLabel": true
+ },
+ "xAxis": {
+  "type": "category",
+  "data": [
+   "2026-01-01 00:00:00",
+   "2026-01-01 00:01:00",
+   "2026-01-01 00:02:00"
+  ],
+  "axisLine": {
+   "lineStyle": {
+    "color": "#6e7681"
+   }
+  },
+  "axisTick": {
+   "alignWithLabel": true,
+   "lineStyle": {
+    "color": "#6e7681"
+   }
+  },
+  "axisLabel": {
+   "color": "#9198a1",
+   "fontFamily": "Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif",
+   "fontSize": 11,
+   "hideOverlap": true
+  },
+  "splitLine": {
+   "show": false
+  }
+ },
+ "yAxis": {
+  "type": "category",
+  "data": [
+   "1",
+   "5",
+   "+Inf"
+  ],
+  "axisLine": {
+   "lineStyle": {
+    "color": "#6e7681"
+   }
+  },
+  "axisTick": {
+   "alignWithLabel": true,
+   "lineStyle": {
+    "color": "#6e7681"
+   }
+  },
+  "axisLabel": {
+   "color": "#9198a1",
+   "fontFamily": "Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif",
+   "fontSize": 11,
+   "hideOverlap": true
+  },
+  "splitLine": {
+   "show": false
+  }
+ },
+ "visualMap": {
+  "type": "continuous",
+  "min": 0,
+  "max": 9,
+  "calculable": false,
+  "orient": "horizontal",
+  "left": "center",
+  "bottom": 8,
+  "itemWidth": 12,
+  "itemHeight": 140,
+  "textStyle": {
+   "color": "#9198a1",
+   "fontFamily": "Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif",
+   "fontSize": 11
+  },
+  "text": [
+   "9",
+   "0"
+  ],
+  "inRange": {
+   "color": [
+    "#0b1e33",
+    "#0f2f52",
+    "#134271",
+    "#1a5a94",
+    "#2574b8",
+    "#3b8fd6",
+    "#62a9e6",
+    "#93c4f0",
+    "#c9e1f8"
+   ]
+  }
+ },
+ "series": [
+  {
+   "id": "s0",
+   "name": "count",
+   "type": "heatmap",
+   "data": [
+    [
+     0,
+     0,
+     1
+    ],
+    [
+     0,
+     1,
+     5
+    ],
+    [
+     0,
+     2,
+     1
+    ],
+    [
+     1,
+     0,
+     3
+    ],
+    [
+     1,
+     1,
+     5
+    ],
+    [
+     1,
+     2,
+     3
+    ],
+    [
+     2,
+     0,
+     4
+    ],
+    [
+     2,
+     1,
+     9
+    ],
+    [
+     2,
+     2,
+     3
+    ]
+   ],
+   "itemStyle": {
+    "borderWidth": 0
+   }
+  }
+ ],
+ "tooltip": {
+  "trigger": "item",
+  "backgroundColor": "#e6edf3",
+  "borderColor": "#30363d",
+  "textStyle": {
+   "color": "#0d1117",
+   "fontFamily": "Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif",
+   "fontSize": 11
+  }
+ }
+}
