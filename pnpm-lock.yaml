@@ -59,12 +59,21 @@ importers:
       '@miraviz/core':
         specifier: workspace:*
         version: link:../core
+      '@miraviz/html':
+        specifier: workspace:*
+        version: link:../html
       '@miraviz/profile':
         specifier: workspace:*
         version: link:../profile
+      '@miraviz/server':
+        specifier: workspace:*
+        version: link:../server
       '@miraviz/snapshot':
         specifier: workspace:*
         version: link:../snapshot
+      '@miraviz/themes':
+        specifier: workspace:*
+        version: link:../themes
 
   packages/connectors:
     dependencies:
@@ -125,7 +134,11 @@ importers:
 
   packages/render-trace: {}
 
-  packages/server: {}
+  packages/server:
+    dependencies:
+      '@miraviz/core':
+        specifier: workspace:*
+        version: link:../core
 
   packages/snapshot:
     dependencies:

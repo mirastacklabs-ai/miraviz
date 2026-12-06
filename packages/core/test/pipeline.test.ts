@@ -1,11 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createPipeline, type PipelineDeps } from "../src/index.js";
-import { liveHtml } from "../src/pipeline/live-html.js";
-import { livePanel } from "../src/pipeline/live-panel.js";
-import { liveSaveSnapshot } from "../src/pipeline/live-save-snapshot.js";
 
 const deps = {} as PipelineDeps;
-const signal = new AbortController().signal;
 
 async function code(p: Promise<unknown>): Promise<string | undefined> {
   const e = (await p.catch((x: unknown) => x)) as {
@@ -15,21 +11,14 @@ async function code(p: Promise<unknown>): Promise<string | undefined> {
 }
 
 // TEMPORARY: every stub assertion below is replaced by its owning task as the stage lands:
-//   validate -> P2, render -> P3, live / livePanel / liveSaveSnapshot / liveHtml -> P9,
-//   init -> X1 (contracts §1.4). Delete the row (and keep the real stage's own tests) when that task merges.
+//   validate -> P2, render -> P3, init -> X1 (live: P9, tested in live.test.ts) (contracts §1.4). Delete the row (and keep the real stage's own tests) when that task merges.
 describe("pipeline skeleton (TEMPORARY stubs, see the owner tasks above)", () => {
   const p = createPipeline(deps);
   it.each([
     ["validate", () => p.validate("x")],
     ["render", () => p.render("x", { formats: ["html"] })],
     ["init", () => p.init("x")],
-    ["live", () => p.live("x")],
-    ["livePanel", () => livePanel(deps, "p", {}, signal)],
-    ["liveSaveSnapshot", () => liveSaveSnapshot(deps, {}, signal)],
   ])("%s rejects with E_INTERNAL not implemented", async (_name, call) => {
     expect(await code(call())).toBe("E_INTERNAL: not implemented");
-  });
-  it("liveHtml throws E_INTERNAL not implemented", () => {
-    expect(() => liveHtml(deps)).toThrowError("not implemented");
   });
 });

@@ -3,7 +3,9 @@
 import { MiravizError, type PipelineDeps } from "@miraviz/core";
 import { parseFile } from "@miraviz/adapters";
 import { createConnectorRuntime, loadEnv } from "@miraviz/connectors";
+import { logTableData, renderPage, renderTableSvg } from "@miraviz/html";
 import { readSnapshot, snapshotPath, writeSnapshot } from "@miraviz/snapshot";
+import { themes } from "@miraviz/themes";
 import { VERSION } from "./cli.js";
 import { loadSourcesConfig } from "./sources-config.js";
 import type { Deps } from "./sources-cmd.js";
@@ -35,8 +37,8 @@ export function createDeps(cwd: string, deps: Deps): PipelineDeps {
     echarts: notImplemented(),
     flame: notImplemented(),
     trace: notImplemented(),
-    html: notImplemented(),
+    html: { renderPage, tableSvg: renderTableSvg, logTable: logTableData },
     raster: notImplemented(),
-    themes: notImplemented(),
+    themes,
   };
 }

@@ -8,6 +8,7 @@ import {
   exitCodeFor,
   sanitizeText,
   type Diagnostic,
+  type PipelineDeps,
   type ProbeResult,
   type SourceDef,
 } from "@miraviz/core";
@@ -25,8 +26,14 @@ export interface Deps {
   /** Replaces `loadEnv(cwd)`. */
   env?: Record<string, string>;
   runtime?: Pick<RuntimeOptions, "http" | "connectors">;
-  /** Replaces the system clock (fetch only; fetchedAt is the one time-dependent snapshot field). */
+  /** Replaces the system clock (fetch and serve --live). */
   clock?: { nowMs(): number };
+  /** serve --live: replaces opening the default browser. */
+  openUrl?: (url: string) => void;
+  /** serve --live: resolves when the server should stop (default: SIGINT or SIGTERM). */
+  untilShutdown?: () => Promise<void>;
+  /** serve --live: adjusts the concrete PipelineDeps (tests swap in fake stages). */
+  pipelineDeps?: (deps: PipelineDeps) => PipelineDeps;
 }
 
 export const OUT_CAP = 16384;
