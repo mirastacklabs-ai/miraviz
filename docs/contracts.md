@@ -2083,7 +2083,8 @@ export declare function fnv1a32(s: string): number;
 - **No ambient inputs** in render paths (`core` render/validate, `adapters`, `snapshot` read, `transform`, `profile`,
   `render-*`, `html`, `raster`): no `Date.now()`, argument-less `new Date()`, `Math.random()`, `crypto.*`,
   `process.env`, locale APIs (`toLocaleString`, `Intl`, `localeCompare`) or iteration over unsorted Maps/Sets for
-  output order. ESLint `no-restricted-syntax`/`no-restricted-properties` enforces this in those packages. Clock use
+  output order. ESLint `no-restricted-syntax`/`no-restricted-properties` enforces this in those packages. The list is enforced by `eslint.config.js` (D-92), also forbidding `performance.now`, `crypto`, `os` and local-time `Date` getters;
+  `tests/determinism.test.ts` (D-93) renders every implemented chart kind under different `TZ`, `LANG`, cwd and JSON key order and requires identical bytes. Clock use
   goes through `PipelineDeps.clock` (fetch and live only).
 - **Canonical JSON** (`canonicalJson(v): string` in core) for snapshots, `miraviz-data`, `miraviz-config`, CLI
   `--json` and query comparison. Object keys sorted by UTF-16 code units at every level; arrays keep order; no
@@ -2367,3 +2368,7 @@ it was chosen; it is named below.
   rewrite reads `"{path}" exceeds the limit of {max}` and keeps every diagnostic.
 - **MT1-6:** `vm-export` detection also accepts a first line longer than the 64 KiB head that has `metric` and
   `values` but no `timestamps` yet (the key may lie beyond the head).
+- **MT7 (D-98, D-99):** integration tests are `tests/integration/<profile>/*.it.ts` under `vitest.integration.config.ts`,
+  started by `scripts/it.sh test <profile>` (`--network host`; env `MIRAVIZ_IT=1`, `IT_ANCHOR`, `IT_ENDPOINTS`); the default
+  `vitest.config.ts` and CI never match them. A metrics query that matches no series is a successful fetch with
+  `count: 0`. Live error bodies may name the source host (§8 `F_UNREACHABLE`), never a scheme, URL or credential.
