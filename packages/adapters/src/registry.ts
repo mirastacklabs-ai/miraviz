@@ -2,6 +2,9 @@
 // insert their entries at their slot (1 miraviz-snapshot, 2 pprof, 4 loki-streams, 6 otlp-logs, 7 otlp-traces,
 // 8 es-search, 9 jaeger, 10 speedscope, 11 cpuprofile, 12 zipkin-v2, 14 ndjson-logs, 16 collapsed).
 import type { Adapter } from "@miraviz/core";
+import { jaeger } from "./formats/jaeger.js";
+import { otlpTraces } from "./formats/otlp-traces.js";
+import { zipkinV2 } from "./formats/zipkin-v2.js";
 import { collapsedAdapter } from "./formats/collapsed.js";
 import { cpuprofileAdapter } from "./formats/cpuprofile.js";
 import { pprofAdapter } from "./formats/pprof.js";
@@ -21,9 +24,12 @@ export const ADAPTERS: readonly Adapter[] = [
   lokiStreams, // 4
   otlpMetrics, // 5
   otlpLogs, // 6
+  otlpTraces, // 7
   esSearch, // 8
+  jaeger, // 9
   speedscopeAdapter, // 10
   cpuprofileAdapter, // 11
+  zipkinV2, // 12
   vmExport, // 13
   ndjsonLogs, // 14
   csv, // 15

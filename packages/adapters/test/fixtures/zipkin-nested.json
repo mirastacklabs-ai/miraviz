@@ -1,0 +1,32 @@
+[
+  [
+    {
+      "traceId": "5b8efff798038103d269b633813fc60c",
+      "id": "eee19b7ec3c1b174",
+      "name": "a",
+      "timestamp": 1700000000000000,
+      "duration": 100,
+      "localEndpoint": { "serviceName": "s1" }
+    },
+    {
+      "traceId": "5b8efff798038103d269b633813fc60c",
+      "id": "eee19b7ec3c1b175",
+      "parentId": "eee19b7ec3c1b174",
+      "name": "b",
+      "timestamp": 1700000000000010,
+      "duration": 10,
+      "localEndpoint": { "serviceName": "s2" },
+      "tags": { "error": "" }
+    }
+  ],
+  [
+    {
+      "traceId": "00000000000000000000000000000002",
+      "id": "0000000000000002",
+      "name": "c",
+      "timestamp": 1700000002000000,
+      "duration": 7,
+      "localEndpoint": { "serviceName": "s3" }
+    }
+  ]
+]
