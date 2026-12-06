@@ -81,6 +81,7 @@ case "$cmd" in
     [ -f "$anchor_file" ] || die "not seeded: run 'scripts/it.sh seed $1' first"
     case "$1" in
       metrics) script=test:it:metrics ;;
+      traces) script=test:it:traces ;;
       *) die "no integration tests for profile '$1' yet" ;;
     esac
     MIRAVIZ_IT=1 IT_ANCHOR=$(cat "$anchor_file") IT_ENDPOINTS=$("$0" endpoints "$1")
@@ -106,7 +107,7 @@ case "$cmd" in
       metrics) echo '{"prometheus":"http://127.0.0.1:19090","victoriametrics":"http://127.0.0.1:18428"}' ;;
       logs) echo '{"loki":"http://127.0.0.1:13100","victorialogs":"http://127.0.0.1:19428","elasticsearch":"http://127.0.0.1:19200","opensearch":"http://127.0.0.1:19201"}' ;;
       logs-compat) echo '{"elasticsearch8":"http://127.0.0.1:19202","opensearch2":"http://127.0.0.1:19203"}' ;;
-      traces) echo '{"jaeger":"http://127.0.0.1:36686","jaeger-otlp":"http://127.0.0.1:34318","victoriatraces":"http://127.0.0.1:30428","tempo":"http://127.0.0.1:33200","tempo-otlp":"http://127.0.0.1:34319","zipkin":"http://127.0.0.1:39411"}' ;;
+      traces) echo '{"jaeger":"http://127.0.0.1:36686","jaeger-otlp":"http://127.0.0.1:34318","jaeger-current":"http://127.0.0.1:36687","jaeger-current-otlp":"http://127.0.0.1:34320","victoriatraces":"http://127.0.0.1:30428","tempo":"http://127.0.0.1:33200","tempo-otlp":"http://127.0.0.1:34319","zipkin":"http://127.0.0.1:39411"}' ;;
       profiles) echo '{"pyroscope":"http://127.0.0.1:14040","pprof-app":"http://127.0.0.1:16060"}' ;;
     esac
     ;;

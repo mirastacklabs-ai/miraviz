@@ -113,6 +113,58 @@ describe("trace summary", () => {
     expect(sum(tr([...spans].reverse()))).toEqual(a);
   });
 
+  it("a tail leading into a cycle terminates, order independent", () => {
+    // 1 -> 2 -> 3 -> 4 <-> 5: the cycle is entered at 4 (a root); the tail hangs below it.
+    const spans = [
+      span("a", "1", "2", "x", 0, 10),
+      span("a", "2", "3", "x", 0, 10),
+      span("a", "3", "4", "x", 0, 10),
+      span("a", "4", "5", "x", 0, 10),
+      span("a", "5", "4", "x", 0, 10),
+    ];
+    const a = sum(tr(spans));
+    expect(a.trace.maxDepth).toBe(4);
+    expect(sum(tr([...spans].reverse()))).toEqual(a);
+  });
+
+  it("a 20k-span chain stays iterative (maxDepth 20000), in any order", () => {
+    const n = 20000;
+    const spans = Array.from({ length: n }, (_, i) =>
+      span("a", `s${i}`, i === 0 ? undefined : `s${i - 1}`, "x", 0, 10),
+    );
+    expect(sum(tr(spans)).trace.maxDepth).toBe(n);
+    expect(sum(tr([...spans].reverse())).trace.maxDepth).toBe(n);
+  });
+
+  it("negative (pre-epoch) times round outward: start floors, end ceils", () => {
+    const s = sum(
+      tr([
+        span("a", "1", undefined, "x", 0, 1, {
+          startNs: -2_500_000n,
+          endNs: -1_500_000n,
+        }),
+      ]),
+    );
+    expect(s.trace.time).toEqual({
+      start: "1969-12-31T23:59:59.997Z",
+      end: "1969-12-31T23:59:59.999Z",
+    });
+  });
+
+  it("the same span id in two traces is two spans (no key collision)", () => {
+    const s = sum(
+      tr([
+        span("a", "1", undefined, "x", 0, 10),
+        span("a", "2", "1", "x", 0, 10),
+        span("b", "1", undefined, "x", 0, 10),
+        span("b", "2", "1", "x", 0, 10),
+        span("b", "3", "2", "x", 0, 10),
+      ]),
+    );
+    expect(s.trace.maxDepth).toBe(3);
+    expect(s.trace.traceCount).toBe(2);
+  });
+
   it("truncation: flag and sorted hints", () => {
     const s = sum(
       tr([span("a", "1", undefined, "x", 0, 1)], {
