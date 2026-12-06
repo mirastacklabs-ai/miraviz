@@ -61,17 +61,19 @@ export function seriesName(
 
 /** Applies `seriesName` to a set of series. */
 export function seriesNames(series: MetricSeries[], color?: string): string[] {
-  const values = new Map<string, Set<string | undefined>>();
+  // A label "differs across the series" (§3.6) only when every series carries it, with more than one value;
+  // a label present on just some series would name the others "".
+  const values = new Map<string, Set<string>>();
+  const counts = new Map<string, number>();
   for (const s of series) {
     for (const k of Object.keys(s.labels)) {
       if (!values.has(k)) values.set(k, new Set());
+      (values.get(k) as Set<string>).add(s.labels[k] as string);
+      counts.set(k, (counts.get(k) ?? 0) + 1);
     }
   }
-  for (const s of series) {
-    for (const [k, set] of values) set.add(s.labels[k]);
-  }
   const varying = [...values.entries()]
-    .filter(([, set]) => set.size > 1)
+    .filter(([k, set]) => set.size > 1 && counts.get(k) === series.length)
     .map(([k]) => k)
     .sort();
   const names = new Set(series.map((s) => s.labels["__name__"]));
