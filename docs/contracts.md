@@ -1334,6 +1334,13 @@ Rules:
   then one row `+N more spans`. When `traceCount > 1` the widget head and an SVG header row read "trace 1 of N".
   Span names, attribute keys and span/trace ids are cut to 256 UTF-16 units, surrogate-safe (D-67); an empty
   service is shown as `(unknown)` (D-66). Duplicate spanIds resolve by a total order, not input order (D-66).
+- Flame caps (D-71, D-72): at most `FLAME_MAX_DEPTH` = 128 rows and `FLAME_MAX_FRAMES` = 10 000 frames, applied
+  breadth-first (by depth, then x order) to the SVG and to the widget data alike; `renderFlameSvg` returns a nested
+  `<svg>` of per-frame `<g><title><rect><text>`. Colours: FNV-1a 32-bit over UTF-8, mod the flame palette; diff fill
+  mixes neutral toward positive (more in target) or negative by `|Δshare|/0.1` clamped; label ink by luminance
+  (threshold 140); the root is always full width. The widget draws at most 5 000 elements. Dropped frames show a
+  `+N frames not drawn` row/note; diff frames only in the baseline are not drawn and show `N frames only in baseline
+  (not drawn)`. Tooltip names are cut to 200 code points. The diff denominator is `root.total`.
 
 ### 5.8 HTML (`@miraviz/html`)
 
@@ -1348,12 +1355,18 @@ export declare function renderPage(input: PageInput): string;            // dete
 export declare function cspFor(mode: 'snapshot' | 'live'): string;    // returns CSP_SNAPSHOT or CSP_LIVE (core)
 export declare const TABLE_WIDGET_JS: string;                            // virtualized table; registers window.miravizWidgets.table
 export declare function renderTableSvg(t: TableData, theme: ThemeTokens, width: number, maxRows?: number /* 50 */): SvgNode;
-/** Snapshot: { maxRows: SNAPSHOT_LOG_TABLE_MAX_ROWS, messageMax: SNAPSHOT_LOG_MESSAGE_MAX }.
- *  Live: { maxBytes: LIVE_LOG_TABLE_MAX_BYTES, messageMax: 2000 }. Rows are added newest first until a cap is reached. */
-export declare function logTableData(d: LogData, caps: { maxRows?: number; maxBytes?: number; messageMax: number }): TableData;
+/** Snapshot (no `maxBytes`; D-75): `maxRows` defaults to SNAPSHOT_LOG_TABLE_MAX_ROWS, `maxPageBytes` (page-escaped JSON, `<>&`
+ *  and U+2028/9 count 6 bytes) to SNAPSHOT_LOG_TABLE_MAX_PAGE_BYTES (2.5 MB), `messageMax` to SNAPSHOT_LOG_MESSAGE_MAX.
+ *  Live: { maxBytes: LIVE_LOG_TABLE_MAX_BYTES (canonical JSON estimate), messageMax: 2000 }, no row cap unless given.
+ *  Rows are added newest first until a cap is reached (a plain cut, no sampling). NaN, negative or non-integer caps → E_INTERNAL. */
+export declare function logTableData(d: LogData, caps?: { maxRows?: number; maxBytes?: number; maxPageBytes?: number; messageMax?: number }): TableData;
+/** D-76: the single source of the log-table notice text; lives in core (§1.4) and is re-exported by html. Null when nothing was cut;
+ *  `fetchTruncated` (LogData.truncation.truncated) appends " (fetch hit a limit)". */
+export declare function logTableNotice(t: { rows: readonly unknown[]; totalRows: number; truncated: boolean }, fetchTruncated?: boolean): string | null;
 // constants (declared in core, §1.3):
 //   SNAPSHOT_LOG_TABLE_MAX_ROWS = 10000      (D-11)
 //   SNAPSHOT_LOG_MESSAGE_MAX    = 500        (chars per message in snapshot tables)
+//   SNAPSHOT_LOG_TABLE_MAX_PAGE_BYTES = 2621440 (D-75: page-escaped JSON budget of a snapshot log table)
 //   LIVE_LOG_TABLE_MAX_BYTES    = 16777216   (16 MiB of canonical TableData JSON per live response)
 ```
 
@@ -1683,6 +1696,8 @@ export interface FlameWidgetData {
   /** Pre-order DFS, children by name. Non-diff: [nameIdx, depth, total, self].
    *  Diff: [nameIdx, depth, total, self, baselineTotal, baselineSelf]. Root ("all") is depth 0. */
   nodes: number[][];
+  omitted?: number;                        // frames dropped by the depth/frame caps (D-72); absent when 0
+  baselineOnly?: number;                   // diff: frames only in the baseline, not drawn (D-72); absent when 0
 }
 export interface WaterfallSpan {
   id: string;                              // spanId
@@ -1745,7 +1760,8 @@ Table columns:
     lines and the table capped at 10k.
   - Live: messages cut to 2000 chars, rows added newest first while the canonical JSON of the `TableData` stays
     ≤ `LIVE_LOG_TABLE_MAX_BYTES` (16 MiB), so a response stays under the 32 MiB cap.
-  - When capped, the notice is `showing <rows> of <total> lines` (numbers with `,` thousands separators).
+  - When capped, the notice is `showing <rows> of <total> lines` (numbers with `,` thousands separators), plus ` (fetch hit a limit)`
+    when the LogData itself was truncated; text from core `logTableNotice` only (D-76). Snapshot rows: newest 10 000 and ≤ 2.5 MB (D-75).
 - trace (`traceListTable`): `start` time, `traceId` text, `service` text, `root` text, `duration` duration, `spans`
   number, `errors` number.
 
