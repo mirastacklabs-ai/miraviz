@@ -69,7 +69,7 @@ Status legend: ⬜ todo · 🟡 in progress · 🔍 in review · ✅ done · ⛔
 | PR2 | M4 | Profile summary + self/total/diff transforms | sonnet | 3 | PR1 | T+33.5 → 36.5h | Fri 11 Dec | ⬜ | |
 | PR5 | M4 | Profiles integration + E2E | sonnet | 3 | PR2–4, P11, P10 | T+41 → 44h | **Mon 14 Dec** | ⬜ | |
 | D7 | M5 | **User:** decide §14 #7 (VictoriaTraces API) | user | 0.5 | — | T+0 → 0.5h | Mon 07 Dec | ✅ | — |
-| TR1 | M5 | Trace adapters: OTLP, Jaeger, Zipkin | sonnet | 4.5 | A5 | T+18.5 → 23h | Wed 09 Dec | 🔍 | [#11](https://github.com/mirastacklabs-ai/miraviz/pull/11) |
+| TR1 | M5 | Trace adapters: OTLP, Jaeger, Zipkin | sonnet | 4.5 | A5 | T+18.5 → 23h | Wed 09 Dec | ✅ | [#11](https://github.com/mirastacklabs-ai/miraviz/pull/11) |
 | TR3 | M5 | render-trace: waterfall + trace list | sonnet | 7.5 | A4, A5, P1 | T+17 → 24.5h | Thu 10 Dec | ⬜ | |
 | TR4 | M5 | Connectors: jaeger (legacy + api_v3, D-16; +VictoriaTraces), tempo, zipkin | sonnet | 7.5 | P7, D7 | T+29 → 33.5h | Fri 11 Dec | ⬜ | |
 | TR2 | M5 | Trace profile summary | sonnet | 1.5 | TR1 | T+36.5 → 38h | Fri 11 Dec | ⬜ | |
@@ -108,14 +108,14 @@ Bold ETA = milestone complete. Milestone acceptance criteria are in [plan.md §1
 
 ## Session handoff (2026-12-06, orchestrator session 2 → 3)
 
-**Merged this session:** A4 (#5), P7 (#6), A5b (#7), MT1 (#10), P6 (#12), LG1 (#8), PR1 (#9). Earlier: A1–A3, A5, A6,
+**Merged this session:** A4 (#5), P7 (#6), A5b (#7), MT1 (#10), P6 (#12), LG1 (#8), PR1 (#9), TR1 (#11; all 15 non-snapshot adapters now registered). Earlier: A1–A3, A5, A6,
 D7, D8, P11. Decisions D-01..D-30 in `DECISIONS.md` (D-23..D-30 are orchestrator decisions for later user review).
 
 **Rule change (user, 2026-12-06, this project only):** the orchestrator decides contract gaps itself and logs each in
 DECISIONS.md as "(orchestrator)". Ask the user only about scope, weaker security, plan §14, publishing, force-push.
 **No force-push and no rebase of pushed branches**; agents update with `git merge origin/main` and push normally.
 
-**In flight at handoff.** The user asked to let running agents finish and launch nothing new. These four were still
+**In flight at handoff.** The user asked to let running agents finish and launch nothing new. These three were still
 running when session 2 ended. Each was told to push, confirm CI and report. If session 3 finds a branch without a PR
 (or a PR without green CI), its agent died: dispatch a fresh agent to finish from that branch.
 
@@ -124,7 +124,6 @@ running when session 2 ended. Each was told to push, confirm CI and report. If s
 | **P8** (critical path) | `task/P8-snapshot-fetch` | implementing: @miraviz/snapshot (§7), `miraviz-snapshot` adapter at registry slot 1 + parseFile branch, pipeline `fetch` + CLI `fetch`, gitignore warning | PR → qa-reviewer (security: secrets in snapshots, write-target realpath) → fix → merge. Unblocks P9 (with P1). |
 | **MT2** | `task/MT2-transforms` | implementing the full §3.7 transform set + applyTransforms/shapeOf/LTTB; `filter` must use `compileFilterRegex` (D-18) | PR → review → fix → merge |
 | **MT3** | `task/MT3-metric-profile` | implementing metric ShapeSummary (≤ 4 KB) + `profile` command; log/trace/profile branches stubbed for LG2/TR2/PR2 | PR → review → fix → merge |
-| **TR1** (#11) | `task/TR1-trace-adapters` | reviewed + fixed (D-21, D-22); merging main after PR1 to resolve registry.ts / index.ts / framework.test.ts / DECISIONS conflicts | when CI is green: squash-merge |
 
 **Open PRs waiting for a fix lane (reviews done, no P0/P1):**
 - **P1 (#13, HTML shell)** — fix before merge. Most important (P2):
@@ -204,4 +203,4 @@ Things a task must pick up from earlier work. Repeat the relevant lines in each 
 | 2026-12-06 | Contracts review: D-11..D-15 decided; A5 +3h (shared helpers, pipeline skeleton); new task X1; A4 added as a dependency of MT2, MT4, P1, PR3, TR3. Finish date unchanged: tasks so far run well under estimate. |
 | 2026-12-06 | A5b merged (#7). Session 2: MT1, PR1, LG1, TR1 adapters in review; A4 (#5), P7 (#6) merged. |
 | 2026-12-06 | User relaxed the project's deviation rule: the orchestrator decides contract gaps, logs them in DECISIONS.md as "(orchestrator)" and lists them in the handoff; the user is asked only about scope, security posture, plan §14, publishing and force-push. |
-| 2026-12-06 | Session 2 ends: A4, P7, A5b, MT1, P6, LG1, PR1 merged; P1 (#13), MT4 (#14) reviewed awaiting fixes; TR1 (#11) being integrated; P8, MT2, MT3 in progress. |
+| 2026-12-06 | Session 2 ends: A4, P7, A5b, MT1, P6, LG1, PR1 merged; P1 (#13), MT4 (#14) reviewed awaiting fixes; TR1 (#11) merged; P8, MT2, MT3 in progress. |
