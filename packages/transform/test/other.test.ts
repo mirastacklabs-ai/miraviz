@@ -154,6 +154,52 @@ describe("count_over_time / group_by_level", () => {
   });
 });
 
+describe("count_over_time / group_by_level (LG2 edge cases)", () => {
+  it("single line: one series, one bucket aligned to the step", () => {
+    const o = runMetric(logs([{ ts: 61_500, level: "warn" }]), [
+      { op: "count_over_time", step: "1m" },
+    ]);
+    expect(o.series[0]?.points).toEqual([[60_000, 1]]);
+    const g = runMetric(logs([{ ts: 61_500, level: "warn" }]), [
+      { op: "group_by_level", step: "1m" },
+    ]);
+    expect(g.series.map((s) => [s.labels, s.points])).toEqual([[{ level: "warn" }, [[60_000, 1]]]]);
+  });
+  it("buckets are floor-aligned to multiples of the step (epoch-anchored), incl. before 1970", () => {
+    const o = runMetric(logs([{ ts: 59_999 }, { ts: 60_000 }, { ts: 119_999 }, { ts: -1 }]), [
+      { op: "count_over_time", step: "1m" },
+    ]);
+    expect(o.series[0]?.points).toEqual([
+      [-60_000, 1],
+      [0, 1],
+      [60_000, 2],
+    ]);
+  });
+  it("missing level groups under unknown; missing label under the empty string; totals are preserved", () => {
+    const l = logs([
+      { ts: 0 },
+      { ts: 1, level: "" },
+      { ts: 2, level: "weird" },
+      { ts: 3, level: "ERR" },
+    ]);
+    const g = runMetric(l, [{ op: "group_by_level", step: "1s" }]);
+    expect(g.series.map((s) => s.labels["level"])).toEqual(["error", "unknown"]);
+    expect(g.series.map((s) => s.points[0]?.[1])).toEqual([1, 3]);
+  });
+  it("is deterministic under input permutation", () => {
+    const base = [
+      { ts: 5, level: "info", labels: { a: "1" } },
+      { ts: 1500, level: "error", labels: { a: "2" } },
+      { ts: 2500, level: "info", labels: { a: "1" } },
+    ];
+    const a = runMetric(logs(base), [{ op: "count_over_time", step: "1s", by: ["a"] }]);
+    const b = runMetric(logs([...base].reverse()), [
+      { op: "count_over_time", step: "1s", by: ["a"] },
+    ]);
+    expect(b).toEqual(a);
+  });
+});
+
 describe("self_time / total_time", () => {
   const p = prof([
     [["a", "b"], 3],

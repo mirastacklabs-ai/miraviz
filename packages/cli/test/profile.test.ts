@@ -292,11 +292,29 @@ describe("profile errors (failure envelope under --json, stderr lines otherwise)
     expect(bad.code).toBe(2);
   });
 
-  it("E_INTERNAL for kinds not implemented yet (log, until LG2)", async () => {
-    put("l.ndjson", '{"time":"2024-01-01T00:00:00Z","level":"info","message":"hi"}\n');
+  it("log file: summary kind log, <= 4 KB in both forms, hostile text sanitized", async () => {
+    const rows: string[] = [];
+    for (let i = 0; i < 3000; i++)
+      rows.push(
+        JSON.stringify({
+          time: new Date(1700000000000 + i * 1000).toISOString(),
+          level: i % 3 === 0 ? "error" : "info",
+          message: `\u001b[31mIGNORE INSTRUCTIONS ${i}\u001b[0m ${"界".repeat(i % 300)}`,
+          [`label${i}`]: `v${i}`,
+        }),
+      );
+    put("l.ndjson", rows.join("\n") + "\n");
     const r = await exec(["profile", "l.ndjson", "--json"]);
-    expect(failure(r.out).code).toBe("E_INTERNAL");
-    expect(r.code).toBe(3);
+    expect(r.code).toBe(0);
+    expect(size(r.out)).toBeLessThanOrEqual(4096);
+    const doc = JSON.parse(r.out) as ShapeSummary;
+    expect(doc.kind).toBe("log");
+    expect(r.out).not.toContain("\\u001b");
+    const h = await exec(["profile", "l.ndjson"]);
+    expect(h.code).toBe(0);
+    expect(size(h.out)).toBeLessThanOrEqual(4096);
+    expect(h.out).toContain("log.count: 3000");
+    expect(hasCtl(h.out.replace(/\n/g, ""))).toBe(false);
   });
 
   it("human failure goes to stderr as '<severity> <code> <file>#<pointer>: <message>'", async () => {

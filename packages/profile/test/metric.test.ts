@@ -366,13 +366,11 @@ describe("profileFile (pipeline)", () => {
 });
 
 describe("other kinds are not implemented here", () => {
-  it.each(["log", "trace", "profile"] as const)("%s throws E_INTERNAL", (kind) => {
+  it.each(["trace", "profile"] as const)("%s throws E_INTERNAL", (kind) => {
     const d = (
-      kind === "log"
-        ? { kind, entries: [], truncation: NONE }
-        : kind === "trace"
-          ? { kind, spans: [], truncation: NONE }
-          : { kind, samples: [], unit: "count", truncation: NONE }
+      kind === "trace"
+        ? { kind, spans: [], truncation: NONE }
+        : { kind, samples: [], unit: "count", truncation: NONE }
     ) as never;
     expect(() => summarize(d, SRC)).toThrowError("not implemented");
   });
