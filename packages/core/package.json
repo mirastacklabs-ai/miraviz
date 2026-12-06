@@ -6,6 +6,7 @@
   "license": "Apache-2.0",
   "main": "./src/index.ts",
   "dependencies": {
-    "@miraviz/themes": "workspace:*"
+    "@miraviz/themes": "workspace:*",
+    "ajv": "^8"
   }
 }
