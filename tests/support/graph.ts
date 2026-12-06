@@ -83,6 +83,7 @@ export function violations(root: string, dir: string, file: string, text: string
       if (target.startsWith(join(root, "tests", "support") + sep)) continue;
       // core bundles the spec schema, the source of truth for spec v1 (A4)
       if (target === join(root, "schema", "v1.json")) continue;
+      if (target === join(root, "schema", "sources-v1.json")) continue;
       const rel = relative(pkgDir, target);
       if (rel.startsWith("..") || resolve(pkgDir, rel) !== target) {
         out.push(`${file}: relative import "${imp.spec}" leaves the package`);

@@ -1,0 +1,4 @@
+{"_time": "2024-05-01T10:00:01.5Z", "_stream_id": "0000", "_stream": "{app=\"api\",host=\"h\\\"1\"}", "_msg": "started", "level": "info", "extra": "x"}
+{"_time": "2024-05-01T10:00:03Z", "_stream_id": "0000", "_stream": "{app=\"api\",host=\"h\\\"1\"}", "_msg": "crashed", "level": "error"}
+{"_time": "2024-05-01T10:00:02Z", "_stream": "{app=\"web\"}", "_msg": "ok", "level": "debug"}
+

@@ -19,9 +19,9 @@ describe("trace formats in the registry (§5.1.1 slots 7, 9, 12)", () => {
     expect(detect('{"result":{"resourceSpans":[]}}\n{"result":{"resourceSpans":[]}}\n')).toBe(
       "otlp-traces",
     );
-    // a wrapper without trace content is not a trace
-    expect(detect('{"result":{"x":1}}')).toBeNull();
-    expect(detect('{"trace":{"x":1}}')).toBeNull();
+    // a wrapper without trace content is not a trace: it falls through to the generic ndjson-logs (14)
+    expect(detect('{"result":{"x":1}}')).toBe("ndjson-logs");
+    expect(detect('{"trace":{"x":1}}')).toBe("ndjson-logs");
   });
 
   it("otlp-traces (7) vs otlp-metrics (5), prometheus-matrix (3), vm-export (13)", () => {
@@ -38,7 +38,7 @@ describe("trace formats in the registry (§5.1.1 slots 7, 9, 12)", () => {
     expect(detect('{"data":[{"traceID":"a","spans":[]}]}')).toBe("jaeger");
     expect(detect('[{"data":[{"spans":[]}]}]')).toBeNull();
     expect(detect('[{"traceId":"a","id":"b"}]')).toBeNull(); // no localEndpoint
-    expect(detect('{"data":[{"x":1}]}')).toBeNull();
+    expect(detect('{"data":[{"x":1}]}')).toBe("ndjson-logs"); // not jaeger: no spans
   });
 
   it("parseStream round trip per format", async () => {

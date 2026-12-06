@@ -2210,6 +2210,7 @@ it was chosen; it is named below.
   different directories (§7). `specName` for output files is unchanged.
 - **N11:** `CodeInfo.http` is `number | null` (null for `W_*`); `E_REQUEST` is 400 by default and the emitting server
   check picks 405 / 413 / 415 (§8).
+- **LG1:** §5.1 'one record' = one element of the array streamed by `streamJsonArray` (e.g. one `resourceLogs` element, one Loki stream); such an element is held whole.
 - **A4 review (D-18):** `filter` regexes compile via `compileFilterRegex` with V8's linear engine (§1.4, §3.7). A leading
   UTF-8 BOM is ignored by `parseSpec`. The `$defs` key is the literal `query/<type>` (pointer `#/$defs/query~1<type>`,
   §3.4/§3.5). pprof-http `seconds` is rejected unless `profile` is `cpu`. `E_SPEC_PARSE` location stays in the message
