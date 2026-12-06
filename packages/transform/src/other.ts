@@ -90,15 +90,13 @@ export function countOverTime(
     g.counts.set(b, (g.counts.get(b) ?? 0) + 1);
   }
   // D-39: zero-fill empty buckets between the first and last entry bucket (so lines do not bridge gaps) only when
-  // buckets <= maxPointsPerSeries and groups x buckets <= MAX_FILL_CELLS. Otherwise emit sparse buckets and record
-  // a maxPointsPerSeries truncation hit on the output dataset.
+  // buckets <= maxPointsPerSeries and groups x buckets <= MAX_FILL_CELLS. Otherwise emit sparse (unfilled) buckets;
+  // no data is lost, so no truncation flag.
   const first = lo <= hi ? bucketStart(lo, stepMs) : 0;
   const last = lo <= hi ? bucketStart(hi, stepMs) : -1;
   const buckets = lo <= hi ? (last - first) / stepMs + 1 : 0;
   const limit = DEFAULT_LIMITS.maxPointsPerSeries;
-  const wanted = lo <= hi && buckets > 1;
   const fill = lo <= hi && buckets <= limit && groups.size * buckets <= MAX_FILL_CELLS;
-  const capped = wanted && !fill;
   const series = [...groups.entries()]
     .sort((a, b) => cmp(a[0], b[0]))
     .map(([, g]): MetricSeries => {
@@ -109,13 +107,7 @@ export function countOverTime(
           points.push([t, c]);
       return { labels: g.labels, points };
     });
-  const truncation = capped
-    ? mergeTruncation(d.truncation, {
-        truncated: true,
-        hits: [{ limit: "maxPointsPerSeries", max: limit }],
-      })
-    : d.truncation;
-  return metric(series, { type: "gauge", unit: "count", step: stepMs }, truncation);
+  return metric(series, { type: "gauge", unit: "count", step: stepMs }, d.truncation);
 }
 
 const PROFILE_UNIT = { "cpu-ns": "nanoseconds", bytes: "bytes", count: "count" } as const;

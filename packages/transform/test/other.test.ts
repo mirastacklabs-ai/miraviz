@@ -142,14 +142,11 @@ describe("count_over_time / group_by_level", () => {
     );
     expect(runMetric(logs([]), [{ op: "group_by_level" }]).series).toEqual([]);
   });
-  it("sparse output and a truncation hit when zero-filling would be too large (D-39)", () => {
+  it("sparse output, no truncation flag, when zero-filling would be too large (D-39)", () => {
     const o = runMetric(logs([{ ts: 0 }, { ts: 10_000_000_000 }]), [
       { op: "count_over_time", step: "1s" },
     ]);
-    expect(o.truncation).toEqual({
-      truncated: true,
-      hits: [{ limit: "maxPointsPerSeries", max: 11000 }],
-    });
+    expect(o.truncation.truncated).toBe(false);
     expect(o.series[0]?.points).toEqual([
       [0, 1],
       [10_000_000_000, 1],
@@ -192,7 +189,7 @@ describe("count_over_time fill cap (D-39)", () => {
     const o = runMetric(logs(entries), [{ op: "count_over_time", step: "1s", by: ["g"] }]);
     expect(o.series).toHaveLength(600);
     expect(o.series[1]!.points).toHaveLength(1);
-    expect(o.truncation.truncated).toBe(true);
+    expect(o.truncation.truncated).toBe(false);
   });
   it("normal sizes zero-fill without a hit", () => {
     const o = runMetric(logs([{ ts: 0 }, { ts: 3000 }]), [{ op: "count_over_time", step: "1s" }]);

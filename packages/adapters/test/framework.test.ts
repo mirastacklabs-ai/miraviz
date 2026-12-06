@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { FILE_LIMITS, MAX_FILE_BYTES, MiravizError } from "@miraviz/core";
+import type { FormatId } from "@miraviz/core";
 import { rewrite } from "../src/parse.js";
 import { ADAPTERS, detectFormat, parseFile, parseStream } from "../src/index.js";
 import { countBytes } from "../src/util/bytes.js";
@@ -28,8 +29,9 @@ const fileOpts = (cwd: string, over: Record<string, unknown> = {}) => ({
 });
 
 describe("registry and detectFormat", () => {
-  it("lists the adapters in detection order (2 to 16)", () => {
+  it("lists the adapters in detection order (1 to 16)", () => {
     expect(ADAPTERS.map((a) => a.format)).toEqual([
+      "miraviz-snapshot",
       "pprof",
       "prometheus-matrix",
       "loki-streams",
@@ -46,6 +48,10 @@ describe("registry and detectFormat", () => {
       "csv",
       "collapsed",
     ]);
+    expect(ADAPTERS.filter((a) => a.kind === "any").map((a) => a.format)).toEqual([
+      "miraviz-snapshot",
+    ]);
+    expect(ADAPTERS[0]?.kind).toBe("any");
   });
 
   it("detects each format; null for unknown", () => {
@@ -81,7 +87,7 @@ describe("registry and detectFormat", () => {
 
 describe("parseStream", () => {
   it("E_FORMAT_UNKNOWN for a format with no registered adapter", async () => {
-    const e = await rejects(parseStream("miraviz-snapshot", stream("x"), opts()));
+    const e = await rejects(parseStream("bogus" as FormatId, stream("x"), opts()));
     expect(e.code).toBe("E_FORMAT_UNKNOWN");
   });
   it("is deterministic: same input gives identical output regardless of chunking", async () => {

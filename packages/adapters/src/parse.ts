@@ -4,6 +4,8 @@ import type { FileHandle } from "node:fs/promises";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { MiravizError, isMiravizError } from "@miraviz/core";
 import type { Diagnostic, FormatId, ParseFileFn, ParseStreamFn } from "@miraviz/core";
+import { parseSnapshotStream } from "./formats/miraviz-snapshot.js";
+import { deserializeDataset } from "@miraviz/snapshot";
 import { detectFormat } from "./detect.js";
 import { ADAPTERS } from "./registry.js";
 import { countBytes, formatBytes } from "./util/bytes.js";
@@ -117,6 +119,11 @@ export const parseFile: ParseFileFn = async (rawPath, opts) => {
 
     const stream = fh.createReadStream({ start: 0, autoClose: false });
     try {
+      if (format === "miraviz-snapshot") {
+        // A snapshot carries its own SourceProvenance (contracts §5.1, §7).
+        const snap = await parseSnapshotStream(countBytes(stream, opts.maxBytes));
+        return { dataset: deserializeDataset(snap.data), provenance: snap.provenance };
+      }
       const parsed = await parseStream(format, stream, opts);
       return {
         dataset: parsed.dataset,
