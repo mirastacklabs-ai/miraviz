@@ -14,8 +14,8 @@ export const SOURCES_MAX_BYTES = 262144;
 /** The file name contracts §4 fixes (`<cwd>/miraviz.sources.json`). */
 export const SOURCES_FILE = "miraviz.sources.json";
 
-/** Header names a source may never set (contracts §4), lower-case. */
-const DENIED_HEADER_NAMES: ReadonlySet<string> = new Set([
+/** Header names a source may never set (contracts §4), lower-case. Single source of truth for core and connectors. */
+export const DENIED_HEADERS: ReadonlySet<string> = new Set([
   "authorization",
   "proxy-authorization",
   "cookie",
@@ -28,6 +28,9 @@ const DENIED_HEADER_NAMES: ReadonlySet<string> = new Set([
   "te",
   "upgrade",
 ]);
+
+/** A static header name (contracts §4); the same pattern as `schema/sources-v1.json` Headers.propertyNames. */
+export const HEADER_NAME = /^[A-Za-z0-9-]{1,64}$/;
 
 let validator: ValidateFunction | undefined;
 function validate(): ValidateFunction {
@@ -117,8 +120,19 @@ function deniedHeaderIssues(value: unknown): Issue[] {
   for (const [name, def] of Object.entries(sources)) {
     const headers = (def as { headers?: unknown } | null)?.headers;
     if (headers === null || typeof headers !== "object" || Array.isArray(headers)) continue;
+    const seenLower = new Set<string>();
     for (const h of Object.keys(headers)) {
-      if (DENIED_HEADER_NAMES.has(h.toLowerCase())) {
+      const lower = h.toLowerCase();
+      if (seenLower.has(lower)) {
+        out.push({
+          kind: "schema",
+          pointer: `/sources/${escapeToken(name)}/headers/${escapeToken(h)}`,
+          message: `header ${JSON.stringify(h)} duplicates an earlier header (names are case-insensitive)`,
+          suggestion: "keep one spelling of each header name",
+        });
+      }
+      seenLower.add(lower);
+      if (DENIED_HEADERS.has(h.toLowerCase())) {
         out.push({
           kind: "schema",
           pointer: `/sources/${escapeToken(name)}/headers/${escapeToken(h)}`,

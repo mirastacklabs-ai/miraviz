@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Diagnostic } from "../../src/contracts/index.js";
-import { parseSourcesConfig } from "../../src/sources/index.js";
+import { DENIED_HEADERS, HEADER_NAME, parseSourcesConfig } from "../../src/sources/index.js";
 
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 const FILE = "miraviz.sources.json";
@@ -130,11 +130,32 @@ describe("parseSourcesConfig", () => {
     ["fragment", "http://x.test/#f"],
     ["no scheme", "x.test"],
     ["too long", `http://x.test/${"a".repeat(2048)}`],
+    ["empty host", "http://:80"],
+    ["empty host with path", "http://:80/x"],
+    ["backslash in host", "http://x.test\\@evil.test"],
+    ["backslash in path", "http://x.test/a\\b"],
+    ["control char in host", "http://x\u001b.test"],
+    ["control char in path", "http://x.test/\u0007a"],
+    ["DEL in path", "http://x.test/a\u007f"],
   ])("url %s", (_n, url) => {
     expectAt(
       check((c) => (c.sources.logs.url = url)),
       "/sources/logs/url",
     );
+  });
+
+  it("duplicate header names are rejected case-insensitively at the second key", () => {
+    const d = expectAt(
+      check((c) => (c.sources.logs.headers = { "X-Scope-OrgID": "a", "x-scope-orgid": "b" })),
+      "/sources/logs/headers/x-scope-orgid",
+    );
+    expect(d.message).toContain("duplicates");
+  });
+
+  it("exports the denied-header list and header-name pattern", () => {
+    expect(DENIED_HEADERS.has("authorization")).toBe(true);
+    expect(HEADER_NAME.test("X-Scope-OrgID")).toBe(true);
+    expect(HEADER_NAME.test("bad name")).toBe(false);
   });
 
   it("flavor: wrong value, and not allowed on loki", () => {

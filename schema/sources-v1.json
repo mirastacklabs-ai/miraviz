@@ -56,7 +56,7 @@
         "url": {
           "type": "string",
           "maxLength": 2048,
-          "pattern": "^https?://[^/@?#\\s]+(/[^?#\\s]*)?$"
+          "pattern": "^https?://(?!:)[^/@?#\\s\\\\\\u0000-\\u001F\\u007F]+(/[^?#\\s\\\\\\u0000-\\u001F\\u007F]*)?$"
         },
         "flavor": {
           "enum": [
