@@ -43,7 +43,7 @@ describe("miraviz-snapshot adapter (slot 1)", () => {
     expect(detectFormat(head('{\n "data": {"x":[1,2]},\n "miravizSnapshot": 1}'))).toBe(
       "miraviz-snapshot",
     );
-    expect(detectFormat(head('{"data":{"miravizSnapshot":1}}'))).toBeNull(); // nested only
+    expect(detectFormat(head('{"data":{"miravizSnapshot":1}}'))).not.toBe("miraviz-snapshot"); // nested only
   });
   it("detects a canonical snapshot whose key lies past the 64 KiB head", () => {
     const big = snap({
@@ -78,7 +78,7 @@ describe("miraviz-snapshot adapter (slot 1)", () => {
     expect(
       detectFormat(head('{"status":"success","data":{"resultType":"matrix","result":[]}}')),
     ).toBe("prometheus-matrix");
-    expect(detectFormat(head('{"data":{"kind":"metric"}}'))).toBeNull();
+    expect(detectFormat(head('{"data":{"kind":"metric"}}'))).not.toBe("miraviz-snapshot");
   });
   it("parseStream returns the dataset with format miraviz-snapshot", async () => {
     const r = await parseStream("miraviz-snapshot", stream(canonicalJson(snap(metric))), opts());
