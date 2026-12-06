@@ -26,7 +26,7 @@ embedded JSON escapes `<`.
 `miraviz serve --live <spec>`:
 
 - **Loopback only.** It binds `127.0.0.1` on a random port (or `--port`). There is no option to listen on another address; share snapshots instead.
-- **Session token.** A random token is created per process and is part of the opened URL. The page keeps it in memory and removes it from the address bar. Every API call needs it (`E_TOKEN`, 401).
+- **Session token.** A random token is created per process and is part of the opened URL. The page keeps it in memory and removes it from the address bar as soon as it loads, but until that runs the URL with the token is in the browser history and may stay there. Every API call needs it (`E_TOKEN`, 401).
 - **Host and Origin checks.** Requests whose Host or Origin is not the server's loopback address are refused (`E_HOST`, 403), which blocks DNS rebinding.
 - **Spec-defined queries only.** The page can send a time range and a choice among configured sources of the same type. It cannot send query text, URLs, headers or credentials; any other field is refused (`E_REQUEST`). The server is not an open proxy.
 - **CSP.** The live page uses the snapshot policy plus `connect-src 'self'`, so it can talk only to its own server.
@@ -38,7 +38,7 @@ command. The server is loopback-only and the token lives for one process; use `-
 ## Secrets
 
 - `miraviz.sources.json` holds environment-variable **names** only. Values come from the environment or a gitignored `.env.local`.
-- Values never appear in specs, snapshots, logs, pages, output or error messages (a missing variable is reported by name).
+- By design, values do not appear in specs, snapshots, logs, pages, output or error messages (a missing variable is reported by name). The integration tests assert this for the metrics connectors.
 - Static `headers` are for non-secret values; credential headers are refused.
 - Snapshots are written under `.miraviz/` and may contain sensitive data. `fetch` warns (`W_SNAPSHOTS_NOT_IGNORED`) when `.miraviz/` is not in `.gitignore`.
 

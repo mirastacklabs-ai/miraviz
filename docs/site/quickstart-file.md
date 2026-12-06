@@ -1,8 +1,12 @@
 # Quickstart: a chart from a file
 
-Goal: an interactive HTML chart from a data file in under 2 minutes. You need [miraviz installed](install.md).
+Goal: an interactive HTML chart from a data file, in about 2 minutes after [installing miraviz](install.md). The steps below
+assume `miraviz` is on your `PATH` (`export PATH="/path/to/miraviz/plugin/bin:$PATH"`) or that you call
+`node /path/to/miraviz/plugin/bin/miraviz.mjs` in its place.
 
-## With Claude (the plugin)
+## With Claude (the plugin, from the first release)
+
+This path needs the plugin, which is available from the first release (see [install](install.md)). Until then, use the CLI steps below.
 
 ```text
 /miraviz:visualize "5xx rate over time" ./errors.json
@@ -28,7 +32,7 @@ miraviz serve error-rate/spec.html
 ```
 
 `render` writes `spec.html` next to the spec (add `--svg` or `--png` for static images, `--theme dark` for the dark theme).
-`serve <file.html>` opens a page in your default browser.
+`serve <file.html>` opens a page in your default browser. On a headless machine (no browser, for example over SSH) skip `serve` and open the HTML file directly, or copy it to a machine that has one.
 
 For your own file:
 

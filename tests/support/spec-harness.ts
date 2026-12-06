@@ -1,6 +1,5 @@
-// Shared by tests/docs-site.test.ts: validates a spec example with the real CLI pipeline in a temp dir holding the
-// skill-visualize fixtures. Source entries get the snapshot `miraviz fetch` would have written (no network).
-// Mirrors the harness in tests/skill-visualize.test.ts (kept separate so that test stays untouched).
+// Validates a spec example with the real CLI pipeline in a temp dir holding the skill-visualize fixtures. Source
+// entries get the snapshot `miraviz fetch` would have written (no network).
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";

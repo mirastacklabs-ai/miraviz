@@ -1,7 +1,8 @@
 # Quickstart: a live chart
 
-Goal: a first chart from a running backend in under 5 minutes, including source setup. You need
-[miraviz installed](install.md) and the URL of a backend (this example uses Prometheus).
+Goal: a first chart from a running backend, in about 5 minutes after [installing miraviz](install.md), including source setup.
+You need the URL of a backend (this example uses Prometheus). The steps assume `miraviz` is on your `PATH`
+(`export PATH="/path/to/miraviz/plugin/bin:$PATH"`) or that you call `node /path/to/miraviz/plugin/bin/miraviz.mjs` in its place.
 
 ## 1. Describe the source
 
@@ -23,11 +24,20 @@ A backend without authentication needs only `type` and `url`. All connectors and
 
 ## 2. Put the secret in `.env.local`
 
+First make git ignore the secret file and the snapshot directory, and check it:
+
+```bash
+printf '.env.local\n.miraviz/\n' >> .gitignore
+git check-ignore .env.local
+```
+
+`git check-ignore` prints `.env.local` when the file is ignored. Then create the file:
+
 ```text
 PROM_PROD_TOKEN=paste-your-token-here
 ```
 
-Save this as `.env.local` in the same directory. Make sure `.env.local` is gitignored in your project. Real environment variables win over the file.
+Save this as `.env.local` in the same directory. Real environment variables win over the file.
 
 ## 3. Test the source
 
@@ -40,7 +50,7 @@ miraviz sources test prom-prod
 
 ## 4. Write a spec and fetch
 
-With Claude: `/miraviz:visualize "5xx rate per service, last 6h" --source prom-prod`. Claude writes the spec, runs `fetch`, profiles the snapshot, validates and renders.
+With Claude (the plugin, available from the first release): `/miraviz:visualize "5xx rate per service, last 6h" --source prom-prod`. Claude writes the spec, runs `fetch`, profiles the snapshot, validates and renders.
 
 By hand, a spec names the source and the query. Time is injected by the CLI from `time`:
 

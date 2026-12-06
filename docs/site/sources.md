@@ -40,9 +40,9 @@ snapshots and render them elsewhere.
 | `flavor` | Only on `prometheus` and `elasticsearch`. |
 | `auth` | One of the auth types below. Default `none`. |
 | `headers` | Static, non-secret headers such as `X-Scope-OrgID` (at most 20). `Authorization`, `Cookie`, `Host` and other transport or credential headers are refused. |
-| `limits` | Per-source overrides of the fetch limits: `maxSeries` (500), `maxPointsPerSeries` (11000), `maxLogLines` (100000), `maxSpansPerTrace` (10000), `maxTracesPerSearch` (100), `timeoutMs` (30000), `maxResponseBytes`, `maxConcurrency`. |
+| `limits` | Per-source overrides of the fetch limits: `maxSeries` (500), `maxPointsPerSeries` (11000), `maxLogLines` (100000), `maxSpansPerTrace` (10000), `maxTracesPerSearch` (100), `timeoutMs` (30000), `maxResponseBytes` (104857600, 100 MiB per HTTP response), `maxConcurrency` (4 in-flight requests). |
 
-Source names are kebab-case ids. Hitting a limit truncates the data and flags it (`W_TRUNCATED`); it is never silent.
+Source names are kebab-case ids. `maxResponseBytes` bounds what a connector accepts from a backend; the live server separately caps each response it sends to the page at 32 MiB (see the [security model](security.md)). Hitting a limit truncates the data and flags it (`W_TRUNCATED`); it is never silent.
 
 ## Auth
 

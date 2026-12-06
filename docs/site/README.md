@@ -9,9 +9,9 @@ data and never writes chart code.
 
 | Goal | Page | Time |
 | --- | --- | --- |
-| Install the plugin or the CLI | [Install](install.md) | 2 min |
-| First chart from a file | [Quickstart: file](quickstart-file.md) | under 2 min |
-| First live chart from a backend | [Quickstart: live](quickstart-live.md) | under 5 min |
+| Build the CLI, or install the plugin after the first release | [Install](install.md) | a few min |
+| First chart from a file | [Quickstart: file](quickstart-file.md) | about 2 min after install |
+| First live chart from a backend | [Quickstart: live](quickstart-live.md) | about 5 min after install |
 
 ## Reference
 
