@@ -1,8 +1,9 @@
 // Widget scripts inlined by renderPage, one per widget used on the page (contracts §5.8).
-// TABLE_WIDGET_JS belongs to LG3 and the flame / waterfall widgets to PR3 / TR3. Until those land, each is a stub that
+// TABLE_WIDGET_JS lives in table-widget.ts (LG3); the flame / waterfall widgets to PR3 / TR3. Until those land, each is a stub that
 // registers a widget showing "not implemented"; the owning task replaces the stub (import FLAME_WIDGET_JS from
 // @miraviz/render-flame, WATERFALL_WIDGET_JS from @miraviz/render-trace) without changing renderPage.
 import type { WidgetType } from "@miraviz/core";
+import { TABLE_WIDGET_JS } from "./table-widget.js";
 
 function stub(name: string): string {
   return (
@@ -12,8 +13,7 @@ function stub(name: string): string {
   );
 }
 
-/** Virtualized table widget (task LG3). Registers window.miravizWidgets.table. */
-export const TABLE_WIDGET_JS: string = stub("table");
+export { TABLE_WIDGET_JS };
 const FLAME_WIDGET_JS: string = stub("flame");
 const WATERFALL_WIDGET_JS: string = stub("waterfall");
 
