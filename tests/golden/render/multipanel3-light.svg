@@ -1,0 +1,153 @@
+<svg font-family="Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" height="884" viewBox="0 0 1200 884" width="1200" xmlns="http://www.w3.org/2000/svg"><rect fill="#ffffff" height="884" width="1200" x="0" y="0"/><g><text fill="#1f2328" font-size="18" font-weight="600" x="16" y="28">T</text><text fill="#59636e" font-size="13" x="16" y="48">A</text><text fill="#59636e" font-size="11" x="16" y="64">m.json · 2023-11-14 22:13:20 – 2023-11-14 22:15:20 UTC</text></g><g transform="translate(16,88)"><rect fill="#f6f8fa" height="382" rx="6" stroke="#d1d9e0" width="378.67" x="0" y="0"/><text fill="#1f2328" font-size="15" font-weight="600" x="12" y="27">Panel 0</text><text fill="#59636e" font-size="11" x="12" y="42">why 0</text><g transform="translate(12,50)"><svg width="354.6666666666667" height="320" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" baseProfile="full" viewBox="0 0 354.6666666666667 320">
+<rect width="354.6666666666667" height="320" x="0" y="0" fill="#ffffff"></rect>
+<path d="M71.2 293.5L291.7 293.5" fill="none" pointer-events="visible" stroke="#e6eaef" class="p0-cls-0"></path>
+<path d="M71.2 224.5L291.7 224.5" fill="none" pointer-events="visible" stroke="#e6eaef" class="p0-cls-0"></path>
+<path d="M71.2 154.5L291.7 154.5" fill="none" pointer-events="visible" stroke="#e6eaef" class="p0-cls-0"></path>
+<path d="M71.2 85.5L291.7 85.5" fill="none" pointer-events="visible" stroke="#e6eaef" class="p0-cls-0"></path>
+<path d="M71.2 16.5L291.7 16.5" fill="none" pointer-events="visible" stroke="#e6eaef" class="p0-cls-0"></path>
+<path d="M71.2 293.5L291.7 293.5" fill="none" pointer-events="visible" stroke="#8c959f" stroke-linecap="round" class="p0-cls-0"></path>
+<path d="M144.5 293L144.5 298" fill="none" pointer-events="visible" stroke="#8c959f" class="p0-cls-0"></path>
+<text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" transform="translate(63.16 293)" fill="#59636e">0</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" transform="translate(63.16 223.75)" fill="#59636e">1</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" transform="translate(63.16 154.5)" fill="#59636e">2</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" transform="translate(63.16 85.25)" fill="#59636e">3</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" transform="translate(63.16 16)" fill="#59636e">4</text>
+<text dominant-baseline="central" text-anchor="middle" style="font: normal normal 11px Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" xml:space="preserve" y="5.5" transform="translate(144.6622 301)" fill="#59636e">2023-11-14 22:14:00</text>
+<g clip-path="url(#p0-0)">
+<path d="M71.2 223.8L181.4 154.5L291.7 16" fill="none" pointer-events="visible" stroke="#2563eb" stroke-width="1.5" stroke-linejoin="bevel" class="p0-cls-1"></path>
+</g>
+<defs >
+<clipPath id="p0-0">
+<path d="M70 15.3l224 0l0 278.5l-224 0Z" fill="#000" class="p0-cls-2"></path>
+</clipPath>
+</defs>
+<style ><![CDATA[
+.p0-cls-0:hover {
+pointer-events:none;
+}
+.p0-cls-2:hover {
+cursor:pointer;
+fill:rgba(0,0,0,1);
+}
+.p0-cls-1:hover {
+cursor:pointer;
+}
+
+]]>
+
+</style>
+</svg></g></g><g transform="translate(410.67,88)"><rect fill="#f6f8fa" height="382" rx="6" stroke="#d1d9e0" width="378.67" x="0" y="0"/><text fill="#1f2328" font-size="15" font-weight="600" x="12" y="27">Panel 1</text><text fill="#59636e" font-size="11" x="12" y="42">why 1</text><g transform="translate(12,50)"><svg width="354.6666666666667" height="320" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" baseProfile="full" viewBox="0 0 354.6666666666667 320">
+<rect width="354.6666666666667" height="320" x="0" y="0" fill="#ffffff"></rect>
+<path d="M71.2 293.5L291.7 293.5" fill="none" pointer-events="visible" stroke="#e6eaef" class="p1-cls-0"></path>
+<path d="M71.2 224.5L291.7 224.5" fill="none" pointer-events="visible" stroke="#e6eaef" class="p1-cls-0"></path>
+<path d="M71.2 154.5L291.7 154.5" fill="none" pointer-events="visible" stroke="#e6eaef" class="p1-cls-0"></path>
+<path d="M71.2 85.5L291.7 85.5" fill="none" pointer-events="visible" stroke="#e6eaef" class="p1-cls-0"></path>
+<path d="M71.2 16.5L291.7 16.5" fill="none" pointer-events="visible" stroke="#e6eaef" class="p1-cls-0"></path>
+<path d="M71.2 293.5L291.7 293.5" fill="none" pointer-events="visible" stroke="#8c959f" stroke-linecap="round" class="p1-cls-0"></path>
+<path d="M144.5 293L144.5 298" fill="none" pointer-events="visible" stroke="#8c959f" class="p1-cls-0"></path>
+<text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" transform="translate(63.16 293)" fill="#59636e">0</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" transform="translate(63.16 223.75)" fill="#59636e">1</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" transform="translate(63.16 154.5)" fill="#59636e">2</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" transform="translate(63.16 85.25)" fill="#59636e">3</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" transform="translate(63.16 16)" fill="#59636e">4</text>
+<text dominant-baseline="central" text-anchor="middle" style="font: normal normal 11px Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" xml:space="preserve" y="5.5" transform="translate(144.6622 301)" fill="#59636e">2023-11-14 22:14:00</text>
+<g clip-path="url(#p1-0)">
+<path d="M71.2 223.8L181.4 154.5L291.7 16" fill="none" pointer-events="visible" stroke="#2563eb" stroke-width="1.5" stroke-linejoin="bevel" class="p1-cls-1"></path>
+</g>
+<defs >
+<clipPath id="p1-0">
+<path d="M70 15.3l224 0l0 278.5l-224 0Z" fill="#000" class="p1-cls-2"></path>
+</clipPath>
+</defs>
+<style ><![CDATA[
+.p1-cls-0:hover {
+pointer-events:none;
+}
+.p1-cls-2:hover {
+cursor:pointer;
+fill:rgba(0,0,0,1);
+}
+.p1-cls-1:hover {
+cursor:pointer;
+}
+
+]]>
+
+</style>
+</svg></g></g><g transform="translate(805.33,88)"><rect fill="#f6f8fa" height="382" rx="6" stroke="#d1d9e0" width="378.67" x="0" y="0"/><text fill="#1f2328" font-size="15" font-weight="600" x="12" y="27">Panel 2</text><text fill="#59636e" font-size="11" x="12" y="42">why 2</text><g transform="translate(12,50)"><svg width="354.6666666666667" height="320" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" baseProfile="full" viewBox="0 0 354.6666666666667 320">
+<rect width="354.6666666666667" height="320" x="0" y="0" fill="#ffffff"></rect>
+<path d="M71.2 293.5L291.7 293.5" fill="none" pointer-events="visible" stroke="#e6eaef" class="p2-cls-0"></path>
+<path d="M71.2 224.5L291.7 224.5" fill="none" pointer-events="visible" stroke="#e6eaef" class="p2-cls-0"></path>
+<path d="M71.2 154.5L291.7 154.5" fill="none" pointer-events="visible" stroke="#e6eaef" class="p2-cls-0"></path>
+<path d="M71.2 85.5L291.7 85.5" fill="none" pointer-events="visible" stroke="#e6eaef" class="p2-cls-0"></path>
+<path d="M71.2 16.5L291.7 16.5" fill="none" pointer-events="visible" stroke="#e6eaef" class="p2-cls-0"></path>
+<path d="M71.2 293.5L291.7 293.5" fill="none" pointer-events="visible" stroke="#8c959f" stroke-linecap="round" class="p2-cls-0"></path>
+<path d="M144.5 293L144.5 298" fill="none" pointer-events="visible" stroke="#8c959f" class="p2-cls-0"></path>
+<text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" transform="translate(63.16 293)" fill="#59636e">0</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" transform="translate(63.16 223.75)" fill="#59636e">1</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" transform="translate(63.16 154.5)" fill="#59636e">2</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" transform="translate(63.16 85.25)" fill="#59636e">3</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" transform="translate(63.16 16)" fill="#59636e">4</text>
+<text dominant-baseline="central" text-anchor="middle" style="font: normal normal 11px Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" xml:space="preserve" y="5.5" transform="translate(144.6622 301)" fill="#59636e">2023-11-14 22:14:00</text>
+<g clip-path="url(#p2-0)">
+<path d="M71.2 223.8L181.4 154.5L291.7 16" fill="none" pointer-events="visible" stroke="#2563eb" stroke-width="1.5" stroke-linejoin="bevel" class="p2-cls-1"></path>
+</g>
+<defs >
+<clipPath id="p2-0">
+<path d="M70 15.3l224 0l0 278.5l-224 0Z" fill="#000" class="p2-cls-2"></path>
+</clipPath>
+</defs>
+<style ><![CDATA[
+.p2-cls-0:hover {
+pointer-events:none;
+}
+.p2-cls-2:hover {
+cursor:pointer;
+fill:rgba(0,0,0,1);
+}
+.p2-cls-1:hover {
+cursor:pointer;
+}
+
+]]>
+
+</style>
+</svg></g></g><g transform="translate(16,486)"><rect fill="#f6f8fa" height="382" rx="6" stroke="#d1d9e0" width="378.67" x="0" y="0"/><text fill="#1f2328" font-size="15" font-weight="600" x="12" y="27">Panel 3</text><text fill="#59636e" font-size="11" x="12" y="42">why 3</text><g transform="translate(12,50)"><svg width="354.6666666666667" height="320" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" baseProfile="full" viewBox="0 0 354.6666666666667 320">
+<rect width="354.6666666666667" height="320" x="0" y="0" fill="#ffffff"></rect>
+<path d="M71.2 293.5L291.7 293.5" fill="none" pointer-events="visible" stroke="#e6eaef" class="p3-cls-0"></path>
+<path d="M71.2 224.5L291.7 224.5" fill="none" pointer-events="visible" stroke="#e6eaef" class="p3-cls-0"></path>
+<path d="M71.2 154.5L291.7 154.5" fill="none" pointer-events="visible" stroke="#e6eaef" class="p3-cls-0"></path>
+<path d="M71.2 85.5L291.7 85.5" fill="none" pointer-events="visible" stroke="#e6eaef" class="p3-cls-0"></path>
+<path d="M71.2 16.5L291.7 16.5" fill="none" pointer-events="visible" stroke="#e6eaef" class="p3-cls-0"></path>
+<path d="M71.2 293.5L291.7 293.5" fill="none" pointer-events="visible" stroke="#8c959f" stroke-linecap="round" class="p3-cls-0"></path>
+<path d="M144.5 293L144.5 298" fill="none" pointer-events="visible" stroke="#8c959f" class="p3-cls-0"></path>
+<text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" transform="translate(63.16 293)" fill="#59636e">0</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" transform="translate(63.16 223.75)" fill="#59636e">1</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" transform="translate(63.16 154.5)" fill="#59636e">2</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" transform="translate(63.16 85.25)" fill="#59636e">3</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" transform="translate(63.16 16)" fill="#59636e">4</text>
+<text dominant-baseline="central" text-anchor="middle" style="font: normal normal 11px Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" xml:space="preserve" y="5.5" transform="translate(144.6622 301)" fill="#59636e">2023-11-14 22:14:00</text>
+<g clip-path="url(#p3-0)">
+<path d="M71.2 223.8L181.4 154.5L291.7 16" fill="none" pointer-events="visible" stroke="#2563eb" stroke-width="1.5" stroke-linejoin="bevel" class="p3-cls-1"></path>
+</g>
+<defs >
+<clipPath id="p3-0">
+<path d="M70 15.3l224 0l0 278.5l-224 0Z" fill="#000" class="p3-cls-2"></path>
+</clipPath>
+</defs>
+<style ><![CDATA[
+.p3-cls-0:hover {
+pointer-events:none;
+}
+.p3-cls-2:hover {
+cursor:pointer;
+fill:rgba(0,0,0,1);
+}
+.p3-cls-1:hover {
+cursor:pointer;
+}
+
+]]>
+
+</style>
+</svg></g></g></svg>

@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { parseFile } from "@miraviz/adapters";
+import { ECHARTS_BUNDLE_JS } from "@miraviz/render-echarts";
 import { themes } from "@miraviz/themes";
 import { expectGolden } from "../../../tests/support/golden.js";
 import { run } from "../src/index.js";
@@ -273,6 +274,37 @@ describe("miraviz render", () => {
     setup({ panels: 3, columns: 2 });
     await cli(["render", "s.miraviz.json", "--svg", "--theme", theme]);
     expectGolden(`render/multipanel-${theme}.svg`, read("s.svg"));
+  });
+
+  it.each(["light", "dark"])("narrow 3-column SVG golden (%s)", async (theme) => {
+    setup({ panels: 4, columns: 3 });
+    await cli(["render", "s.miraviz.json", "--svg", "--theme", theme]);
+    expectGolden(`render/multipanel3-${theme}.svg`, read("s.svg"));
+  });
+
+  it.each(["light", "dark"])("multi-panel HTML golden (%s), bundle elided", async (theme) => {
+    setup({ panels: 3, columns: 2 });
+    await cli(["render", "s.miraviz.json", "--theme", theme]);
+    const html = read("s.html");
+    expect(html).toContain(`data-theme="${theme}"`);
+    expect(html).toContain('<main class="mv-grid" style="--mv-columns:2">');
+    expect(html.match(/<section class="mv-panel"/g)).toHaveLength(3);
+    expectGolden(
+      `render/multipanel-${theme}.html`,
+      html.replace(ECHARTS_BUNDLE_JS, "/*ECHARTS_BUNDLE*/"),
+    );
+  });
+
+  it("the spec's theme selects dark like --theme dark; --theme overrides the spec", async () => {
+    setup({ panels: 2, columns: 2 });
+    const spec = JSON.parse(read("s.miraviz.json"));
+    writeFileSync(join(cwd, "d.miraviz.json"), JSON.stringify({ ...spec, theme: "dark" }));
+    await cli(["render", "d.miraviz.json", "--svg"]);
+    await cli(["render", "s.miraviz.json", "--svg", "--theme", "dark"]);
+    expect(read("d.svg")).toBe(read("s.svg"));
+    expect(read("d.svg")).toContain(`fill="${themes.dark.color.background}"`);
+    await cli(["render", "d.miraviz.json", "--svg", "--theme", "light"]);
+    expect(read("d.svg")).toContain(`fill="${themes.light.color.background}"`);
   });
 
   it("escapes hostile titles, labels and series names in HTML and SVG", async () => {
