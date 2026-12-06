@@ -825,6 +825,10 @@ Key sniffing on the ≤ 64 KiB head may use a tolerant prefix scan. A wrong gues
 - **otlp-traces / jaeger / zipkin-v2:** service from the `service.name` resource attribute / `process.serviceName` /
   `localEndpoint.serviceName`. Status: OTLP code 2, Jaeger tag `error=true` or a Zipkin `error` tag → `error`; OTLP
   code 1 → `ok`; else `unset`. µs × 1000 → ns. Zipkin accepts `Span[]` and `Span[][]`. Remaining tags → `attrs`.
+  **Scope, kind, OTLP status in tags (D-114):** `otlp-traces` also writes the span `kind` as attribute `span.kind` (lowercase
+  internal/server/client/producer/consumer) and the scope as `otel.scope.name` / `otel.scope.version`, as Jaeger's legacy JSON
+  names them (an explicit attribute of the same name wins). `jaeger` reads the tag `otel.status_code` (`ERROR` → `error`,
+  `OK` → `ok`) as the status and drops it and `otel.status_description` from `attrs`.
   **Ids:** a trace id of 32 or span id of 16 hex chars is lowercased as-is. Any other id (OTLP JSON from Tempo uses
   base64) must be canonical base64 of exactly 16 (trace) or 8 (span) bytes and is written as lowercase hex. An id
   that is neither → `E_PARSE`. For `jaeger` and `zipkin-v2` a hex id of up to 32 (trace) / 16 (span) chars is kept
@@ -1774,7 +1778,7 @@ export interface WaterfallSpan {
   service: number;                         // index into services
   startUs: number;                         // offset from trace start, µs, 3 decimals
   durationUs: number;                      // 3 decimals
-  status: SpanStatus;
+  status: SpanStatus;                      // `ok` is shown as `unset`: legacy Jaeger JSON cannot express it (D-114)
   critical: boolean;
   attrs: Array<[string, string]>;          // ≤ 32, keys sorted, values stringified and cut to 256 chars
 }

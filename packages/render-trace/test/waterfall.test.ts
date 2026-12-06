@@ -31,7 +31,7 @@ describe("buildWaterfall (§5.7, §6)", () => {
     expect(w.start).toBe("2023-11-14T22:13:20.000Z");
     expect(w.durationUs).toBe(12000);
     expect(w.traceCount).toBe(1);
-    expect(w.spans[2]).toMatchObject({ startUs: 1000, durationUs: 3000, status: "ok" });
+    expect(w.spans[2]).toMatchObject({ startUs: 1000, durationUs: 3000, status: "unset" });
     expect(w.spans[2]!.attrs).toEqual([
       ["db.system", "postgres"],
       ["rows", "12"],

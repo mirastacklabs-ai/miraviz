@@ -82,7 +82,8 @@ export function buildWaterfall(d: TraceData): WaterfallData {
       service: serviceIdx.get(s.service) as number,
       startUs: us3(s.startNs - pick.startNs),
       durationUs: us3(endOf(s) - s.startNs),
-      status: s.status,
+      // `ok` is shown as `unset`: legacy Jaeger JSON cannot express OTLP OK, and the view only distinguishes errors (D-114).
+      status: s.status === "ok" ? "unset" : s.status,
       critical: critical.has(s.spanId),
       attrs,
     });

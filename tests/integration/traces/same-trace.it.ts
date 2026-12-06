@@ -81,43 +81,32 @@ d("same trace via Jaeger and VictoriaTraces (needs scripts/it.sh test traces)", 
     }
   });
 
-  // What differs is the wire format, not the trace: VictoriaTraces' legacy Jaeger JSON carries the OTLP scope name and
-  // span kind as tags (`otel.scope.name`, `span.kind`) and an "unset" status, while Jaeger's v3 API (OTLP JSON) is
-  // mapped to attrs without them and a non-error span is "ok". Everything the waterfall is built from (ids, tree,
-  // names, services, times, critical path) is identical; the HTML/SVG differ only by those attributes and statuses
-  // (D-114).
+  // Same trace, three servers, two wire formats (Jaeger v3 = OTLP JSON; VictoriaTraces = legacy Jaeger JSON). The adapters
+  // normalise scope/kind and status so the pages are byte-identical (D-114). The snapshot model differs only in the OTLP
+  // OK status, which legacy JSON cannot express; the waterfall shows it as `unset` (checked on the payload too).
   it.each([["jaeger"], ["jaeger-current"]])(
-    "Jaeger (%s, v3 API) and VictoriaTraces (legacy API): identical waterfall data except scope/kind attrs and status",
+    "Jaeger (%s, v3 API) and VictoriaTraces (legacy API) render a byte-identical HTML page and SVG",
     (jaeger) => {
       const a = runs.get(jaeger) as Run;
       const b = runs.get("vt") as Run;
       expect(a.spanKeys).toEqual(b.spanKeys);
-      const core = (w: Wf) => ({
-        ...w,
-        spans: w.spans.map((x) => ({ ...x, attrs: [], status: "" })),
-      });
-      expect(core(a.waterfall)).toEqual(core(b.waterfall));
-      const extra = new Set<string>();
-      let errors = 0;
-      a.waterfall.spans.forEach((sa, i) => {
-        const sb = b.waterfall.spans[i] as Wf["spans"][number];
-        const ka = new Map(sa.attrs);
-        for (const [k, v] of sb.attrs) {
-          if (ka.has(k)) expect(ka.get(k), `${sa.id} ${k}`).toBe(v);
-          else extra.add(k);
-        }
-        expect(sb.attrs.length, sa.id).toBe(sa.attrs.length + 2);
-        expect(sa.status === "error", sa.id).toBe(sb.status === "error");
-        if (sa.status === "error") errors++;
-        else {
-          expect(sa.status).toBe("ok");
-          expect(sb.status).toBe("unset");
-        }
-      });
-      expect(errors, "the trace has no error span").toBe(0);
-      expect([...extra].sort()).toEqual(["otel.scope.name", "span.kind"]);
+      expect(a.waterfall).toEqual(b.waterfall);
+      expect(a.svg === b.svg).toBe(true);
+      expect(a.html === b.html).toBe(true);
     },
   );
+
+  it("the shared waterfall carries the normalised attributes and no error", () => {
+    const wf = (runs.get("vt") as Run).waterfall;
+    expect(wf.spans.every((x) => x.status === "unset")).toBe(true);
+    const root = wf.spans[0] as Wf["spans"][number];
+    expect(root.attrs).toContainEqual(["span.kind", "server"]);
+    expect(root.attrs).toContainEqual(["otel.scope.name", "miraviz-it"]);
+    for (const x of wf.spans) {
+      const keys = x.attrs.map(([k]) => k);
+      expect(new Set(keys).size, x.id).toBe(keys.length);
+    }
+  });
 
   it("Jaeger 2.15.1 and Jaeger 2.23 (both v3) render a byte-identical HTML page and SVG", () => {
     const a = runs.get("jaeger") as Run;
