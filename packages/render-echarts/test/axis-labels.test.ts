@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { timeAxisLabelLayout } from "../src/option/common.js";
 import { buildOption, renderOptionSvg } from "../src/index.js";
 import { input, metricAt, T0 } from "./fixtures.js";
 
@@ -50,7 +51,7 @@ describe("x-axis tick labels do not overlap", () => {
       for (const width of [220, 300, 355, 560, 1176]) {
         it(`${chart} ${name} at ${width}px`, () => {
           const boxes = xLabelBoxes(render(width, span, chart));
-          expect(boxes.length).toBeGreaterThanOrEqual(1);
+          expect(boxes.length).toBeGreaterThanOrEqual(width >= 560 && chart !== "bar" ? 2 : 1); // bar: ECharts pads the time extent by half a bar, so wide bar panels may keep one label (follow-up)
           for (let k = 1; k < boxes.length; k++) {
             const prev = boxes[k - 1]!;
             const cur = boxes[k]!;
@@ -71,7 +72,47 @@ describe("x-axis tick labels do not overlap", () => {
     expect(wide).toBeGreaterThan(narrow);
   });
 
+  it("lands on the intended tick step (4 min span, 1176 px: 1 min ticks)", () => {
+    const boxes = xLabelBoxes(render(1176, 4 * 60_000));
+    expect(boxes.length).toBeGreaterThanOrEqual(2);
+    const t = (x: string) => Date.parse(x.replace(" ", "T") + "Z");
+    for (let k = 1; k < boxes.length; k++) {
+      expect(t(boxes[k]!.text) - t(boxes[k - 1]!.text)).toBe(60_000);
+    }
+    expect(timeAxisLabelLayout("s", 1176, 11, 240_000).splitNumber).toBe(
+      Math.round((240_000 / (60_000 * 1.1)) * 1e6) / 1e6,
+    );
+  });
+
   it("is deterministic", () => {
     expect(render(560, 4 * 60_000)).toBe(render(560, 4 * 60_000));
+  });
+});
+
+describe("timeAxisLabelLayout degenerate input (D-88)", () => {
+  const ok = timeAxisLabelLayout("s", 560, 11, 240_000);
+  for (const [name, w, span] of [
+    ["width 0", 0, 240_000],
+    ["width NaN", Number.NaN, 240_000],
+    ["negative width", -5, 240_000],
+    ["negative span", 560, -1000],
+    ["NaN span", 560, Number.NaN],
+    ["zero span", 560, 0],
+  ] as const) {
+    it(`${name} falls back to splitNumber 5 and finite margins`, () => {
+      const l = timeAxisLabelLayout("s", w, 11, span);
+      expect(l.splitNumber).toBe(5);
+      expect(Number.isFinite(l.left) && Number.isFinite(l.right)).toBe(true);
+      expect(l.left).toBe(ok.left);
+    });
+  }
+  it("span under 1 s clamps splitNumber to the 0.5 floor", () => {
+    expect(timeAxisLabelLayout("s", 560, 11, 500).splitNumber).toBe(0.5);
+  });
+  it("span over 10 years stays finite and is rounded to 6 decimals", () => {
+    const l = timeAxisLabelLayout("day", 560, 11, 11 * 365 * 86_400_000);
+    expect(Number.isFinite(l.splitNumber)).toBe(true);
+    expect(l.splitNumber).toBeGreaterThanOrEqual(1);
+    expect(l.splitNumber).toBe(Math.round(l.splitNumber * 1e6) / 1e6);
   });
 });

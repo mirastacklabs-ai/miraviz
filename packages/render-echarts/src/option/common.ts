@@ -64,6 +64,9 @@ const NICE_STEPS_MS = [
   365 * D,
 ];
 const BAND = 1.1;
+const DEFAULT_SPLIT = 5;
+/** Floor for splitNumber: below 1 ECharts still picks the largest step (one label), which is what a too-narrow panel needs. */
+const MIN_SPLIT = 0.5;
 
 /** Time x-axis label layout for a chart `width` px wide (M7b; pure and deterministic).
  *  `splitNumber` is `spanMs / (1.1 x step)` for the smallest nice step whose labels (estimated with `CHAR_WIDTH`) keep
@@ -79,12 +82,17 @@ export function timeAxisLabelLayout(
   const w = TIME_LABEL_CHARS[precision] * CHAR_WIDTH * fontSize;
   const left = Math.max(8, Math.ceil(w / 2) - 6);
   const right = Math.max(16, Math.ceil(w / 2));
+  // Degenerate input (D-88): fixed safe default = ECharts' own default splitNumber (5), margins as computed.
+  if (!Number.isFinite(width) || width <= 0 || !Number.isFinite(spanMs) || spanMs <= 0) {
+    return { splitNumber: DEFAULT_SPLIT, left, right };
+  }
   const avail = Math.max(w + LABEL_GAP, width - left - right - Y_LABELS);
   const minStep = (spanMs * (w + LABEL_GAP)) / avail;
   const step =
     NICE_STEPS_MS.find((n) => n >= minStep) ?? NICE_STEPS_MS[NICE_STEPS_MS.length - 1] ?? minStep;
   return {
-    splitNumber: spanMs > 0 ? spanMs / (step * BAND) : 1,
+    // floored at MIN_SPLIT; 6 decimals keep the option JSON stable
+    splitNumber: Math.max(MIN_SPLIT, Math.round((spanMs / (step * BAND)) * 1e6) / 1e6),
     left,
     right,
   };

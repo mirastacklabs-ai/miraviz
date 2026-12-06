@@ -32,7 +32,9 @@ describe("page layout (CSS grid)", () => {
       ".mv-grid{display:grid;grid-template-columns:repeat(var(--mv-columns,1),minmax(0,1fr));gap:var(--mv-space-gap)}",
     );
     expect(BASE_CSS).toMatch(/\.mv-panel\{[^}]*min-width:0/);
-    expect(BASE_CSS).not.toContain("align-items"); // default stretch: a row is as tall as its tallest panel
+    // default stretch (no align-items on the grid or panel rules; other flex rows may set it)
+    expect(BASE_CSS.match(/\.mv-grid\{[^}]*\}/g)?.join("")).not.toContain("align-items");
+    expect(BASE_CSS.match(/\.mv-panel\{[^}]*\}/g)?.join("")).not.toContain("align-items"); // default stretch: a row is as tall as its tallest panel
   });
 
   it("collapses to fewer columns on narrow viewports (3-4 -> 2 at <= 900px, any -> 1 at <= 560px)", () => {
