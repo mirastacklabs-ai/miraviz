@@ -28,8 +28,9 @@ const fileOpts = (cwd: string, over: Record<string, unknown> = {}) => ({
 });
 
 describe("registry and detectFormat", () => {
-  it("lists the adapters in detection order (2 to 16)", () => {
+  it("lists the adapters in detection order (1 to 16)", () => {
     expect(ADAPTERS.map((a) => a.format)).toEqual([
+      "miraviz-snapshot",
       "pprof",
       "prometheus-matrix",
       "loki-streams",
@@ -46,6 +47,10 @@ describe("registry and detectFormat", () => {
       "csv",
       "collapsed",
     ]);
+    expect(ADAPTERS.filter((a) => a.kind === "any").map((a) => a.format)).toEqual([
+      "miraviz-snapshot",
+    ]);
+    expect(ADAPTERS[0]?.kind).toBe("any");
   });
 
   it("detects each format; null for unknown", () => {
