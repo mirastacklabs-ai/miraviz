@@ -61,25 +61,27 @@ export function seriesName(
 
 /** Applies `seriesName` to a set of series. */
 export function seriesNames(series: MetricSeries[], color?: string): string[] {
-  // A label "differs across the series" (§3.6) only when every series carries it, with more than one value;
-  // a label present on just some series would name the others "".
-  const values = new Map<string, Set<string>>();
-  const counts = new Map<string, number>();
-  for (const s of series) {
-    for (const k of Object.keys(s.labels)) {
-      if (!values.has(k)) values.set(k, new Set());
-      (values.get(k) as Set<string>).add(s.labels[k] as string);
-      counts.set(k, (counts.get(k) ?? 0) + 1);
+  // D-17: a label missing on a series counts as a distinct value ("absent"). If the single label that differs (or
+  // the color label) is absent on any series, every series is named by labelKey so names never collide or go empty.
+  const keys = new Set<string>();
+  for (const s of series) for (const k of Object.keys(s.labels)) keys.add(k);
+  const differing: string[] = [];
+  let absentOnSome = false;
+  for (const k of [...keys].sort()) {
+    const vals = new Set(series.map((s) => (Object.hasOwn(s.labels, k) ? `v${s.labels[k]}` : "a")));
+    if (vals.size > 1) {
+      differing.push(k);
+      if (vals.has("a")) absentOnSome = true;
     }
   }
-  const varying = [...values.entries()]
-    .filter(([k, set]) => set.size > 1 && counts.get(k) === series.length)
-    .map(([k]) => k)
-    .sort();
+  const colorAbsent = color !== undefined && series.some((s) => !Object.hasOwn(s.labels, color));
   const names = new Set(series.map((s) => s.labels["__name__"]));
   const only = names.size === 1 ? [...names][0] : undefined;
-  const ctx: { color?: string; varying: string[]; metricName?: string } = { varying };
-  if (color !== undefined) ctx.color = color;
+  const forceKey = colorAbsent || (differing.length === 1 && absentOnSome);
+  const ctx: { color?: string; varying: string[]; metricName?: string } = {
+    varying: forceKey ? [] : differing,
+  };
+  if (color !== undefined && !colorAbsent) ctx.color = color;
   if (only !== undefined) ctx.metricName = only;
   return series.map((s) => seriesName(s.labels, ctx));
 }

@@ -103,10 +103,25 @@ describe("seriesName (§3.6)", () => {
     expect(seriesNames([series({ svc: "a", pod: "p" })], "pod")).toEqual(["p"]);
     expect(seriesNames([series({ __name__: "up" })])).toEqual(["up"]);
   });
-  it("does not treat a label present on only some series as the varying label", () => {
-    expect(seriesNames([series({ a: "1", b: "x" }), series({ a: "1" })])).toEqual([
-      '{a="1",b="x"}',
+  it("D-17: a label absent on some series counts as a distinct value", () => {
+    expect(seriesNames([series({ a: "1" }), series({ a: "1", b: "x" })])).toEqual([
       '{a="1"}',
+      '{a="1",b="x"}',
+    ]);
+    expect(seriesNames([series({ b: "x" }), series({})])).toEqual(['{b="x"}', "{}"]);
+    // the A5b collision case: env and job both differ
+    const names = seriesNames([
+      series({ job: "a" }),
+      series({ job: "a", env: "p" }),
+      series({ job: "b", env: "q" }),
+    ]);
+    expect(names).toEqual(['{job="a"}', '{env="p",job="a"}', '{env="q",job="b"}']);
+    expect(new Set(names).size).toBe(3);
+  });
+  it("D-17: a color label absent on any series names every series by labelKey", () => {
+    expect(seriesNames([series({ svc: "a", x: "1" }), series({ x: "2" })], "svc")).toEqual([
+      '{svc="a",x="1"}',
+      '{x="2"}',
     ]);
   });
   it("falls through when the color label is absent from the labels", () => {
