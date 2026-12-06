@@ -55,7 +55,7 @@ Status legend: ⬜ todo · 🟡 in progress · 🔍 in review · ✅ done · ⛔
 | SK3 | M2 | export SKILL.md | haiku | 0.75 | SK1 | T+42.5 → 43.25h | Mon 14 Dec | ⬜ | |
 | X1 | M2 | CLI `init`, `examples`, `serve <file.html>` + example bundling (contracts Q26) | sonnet | 4.5 | MT3, P3 | T+44 → 48.5h | Mon 14 Dec | ⬜ | |
 | MT5 | M2 | Metric semantic rules (counter, histogram, series, units, warnings) + fixtures | sonnet | 3 | P2, MT3 | T+44 → 47h | **Mon 14 Dec** | ⬜ | |
-| P11 | M3 | Docker compose: all backends, seeded synthetic data | sonnet | 4.5 | A3 | T+3 → 7.5h | Mon 07 Dec | 🔍 | [#4](https://github.com/mirastacklabs-ai/miraviz/pull/4) |
+| P11 | M3 | Docker compose: all backends, seeded synthetic data | sonnet | 4.5 | A3 | T+3 → 7.5h | Mon 07 Dec | ✅ | [#4](https://github.com/mirastacklabs-ai/miraviz/pull/4) |
 | P6 | M3 | Sources config + schema, env/.env.local, `sources list/test` | sonnet | 3 | A4 | T+8 → 11h | Tue 08 Dec | ⬜ | |
 | P7 | M3 | Connector framework: HTTP, auth, limits, timeouts, F_* + recorded fixtures | sonnet | 4.5 | A5 | T+8 → 12.5h | Tue 08 Dec | 🟡 | |
 | P8 | M3 | Snapshot format + `fetch` + gitignore warning | sonnet | 3 | P6, P7 | T+12.5 → 15.5h | Tue 08 Dec | ⬜ | |
@@ -108,7 +108,8 @@ Bold ETA = milestone complete. Milestone acceptance criteria are in [plan.md §1
 
 ## Session handoff (2026-12-06, orchestrator session 1 → 2)
 
-**Done:** A1, A2 (#2, contracts frozen), A3 (#1), A5 (#3), A6, D7, D8. Decisions D-01..D-16 in `DECISIONS.md`.
+**Done:** A1, A2 (#2, contracts frozen), A3 (#1), A5 (#3), A6, D7, D8, P11 (#4: all 5 profiles incl. logs-compat pass;
+`it.sh endpoints`, `evalTime()`, Tempo search window 24h). Decisions D-01..D-16 in `DECISIONS.md`.
 
 **In flight at handoff.** Each agent was told to push its branch and open a PR, never to merge. No new agents were launched
 after this point. A PR may or may not exist yet.
@@ -116,7 +117,6 @@ after this point. A PR may or may not exist yet.
 | Task | Branch | State at handoff | Next step for the orchestrator |
 |---|---|---|---|
 | A4 | `task/A4-schema` | Rebasing on A5; swapping `contracts/spec.ts` → `export * from './spec.generated.js'`; adding the 256 KiB spec cap (`E_FILE_TOO_LARGE`) and filter-regex checks (`E_SCHEMA`) in `parseSpec` | CI → qa-reviewer → fix P0/P1 → merge. Check the reported hand-written vs generated type diffs. |
-| P11 | `task/P11-integration-stack` (PR #4) | Fixing review Q01–Q09 (idempotent seed, Tempo window, `evalTime()`, strict seeders, pinned node, `it.sh endpoints`); `logs-compat` may still wait for ES 8.19.5 / OpenSearch 2.19.8 images | Verify the fixes and CI → merge. If logs-compat is still unrun, run it before LG5. |
 | P7 | `task/P7-connectors` | Connector framework (critical path) | CI → qa-reviewer (security focus: secret scrubbing, redirects, gzip bomb, path injection) → merge. |
 | A5b | `task/A5b-core-tests` | 21 core test-hardening items; source bugs the tests expose get fixed | CI → quick check of any source fixes → merge. |
 
@@ -151,8 +151,8 @@ Things a task must pick up from earlier work. Repeat the relevant lines in each 
 - **TR4 (D-16):** the `jaeger` connector supports `/api/v3` (current Jaeger, OTLP JSON → OTLP adapter) and the legacy API
   (VictoriaTraces, Jaeger ≤ 2.15). Amend contracts §5.2.3 in the TR4 PR. P11 pins Jaeger 2.15.1; TR4 adds a current Jaeger
   (2.23) service to the `traces` profile. D-07 confirmed by P11 smoke: VictoriaTraces search + trace-by-id OK.
-- **MT7, PR5, TR5, LG5, C1:** Tempo shows only recent traces, so run tests within ~15 min of `scripts/it.sh seed traces`
-  or re-seed first.
+- **MT7, PR5, TR5, LG5, C1:** use `scripts/it.sh up|seed|endpoints|down <profile>`; evaluate queries at the seed anchor
+  (`evalTime()` in `tests/integration/seed/common.mjs`), not "now"; run tests in a container (`--network host`).
 
 ## Change log
 
