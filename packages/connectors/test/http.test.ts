@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { inspect } from "node:util";
 import { failure, get, harness, sig } from "./helpers.js";
 import { DEFAULT_LIMITS } from "@miraviz/core";
@@ -81,7 +81,8 @@ describe("§5.2.2 status mapping", () => {
     [404, "F_QUERY"],
     [405, "F_QUERY"],
     [422, "F_QUERY"],
-    [429, "F_QUERY"],
+    [408, "F_TIMEOUT"],
+    [429, "F_LIMIT"],
     [500, "F_QUERY"],
     [502, "F_UNREACHABLE"],
     [503, "F_UNREACHABLE"],
@@ -470,6 +471,47 @@ describe("path, limits and slots", () => {
     const r = await h.http.request(get(), sig());
     expect(new TextDecoder().decode(r.body)).toBe("third");
     h.fake.assertDone();
+  });
+});
+
+describe("Connect error codes (PR5, D-116)", () => {
+  it.each([
+    [429, "F_LIMIT", "resource_exhausted", "too many requests"],
+    [408, "F_TIMEOUT", "deadline_exceeded", "took too long"],
+  ])("%s prefixes the Connect code", async (status, code, connect, message) => {
+    const h = harness([errAt(status, { body: JSON.stringify({ code: connect, message }) })]);
+    const e = await failure(h.http.request(get(), sig()));
+    expect(e.code).toBe(code);
+    expect(e.message).toContain(`${connect}: ${message}`);
+  });
+  it("a 429 without a body still names the status", async () => {
+    const h = harness([errAt(429)]);
+    const e = await failure(h.http.request(get(), sig()));
+    expect(e.code).toBe("F_LIMIT");
+    expect(e.message).toContain("HTTP 429");
+  });
+  it("extraTimeoutMs is clamped to 60 s", async () => {
+    vi.useFakeTimers();
+    try {
+      const x = harness(
+        [
+          {
+            request: { method: "GET", path: "/x" },
+            response: { status: 200, body: "ok", delayMs: 100_000 },
+          },
+        ],
+        { limits: { timeoutMs: 50 } },
+      );
+      const p = failure(
+        x.http.request({ method: "GET", path: ["x"], extraTimeoutMs: 1e12 }, sig()),
+      );
+      await vi.advanceTimersByTimeAsync(60_100);
+      const e = await p;
+      expect(e.code).toBe("F_TIMEOUT");
+      expect(e.message).toContain("60050 ms");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

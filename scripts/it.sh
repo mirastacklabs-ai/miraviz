@@ -81,6 +81,7 @@ case "$cmd" in
     [ -f "$anchor_file" ] || die "not seeded: run 'scripts/it.sh seed $1' first"
     case "$1" in
       metrics) script=test:it:metrics ;;
+      profiles) script=test:it:profiles ;;
       logs | logs-compat) script=test:it:logs ;; # the tests read the backends from IT_ENDPOINTS
       *) die "no integration tests for profile '$1' yet" ;;
     esac

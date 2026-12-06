@@ -176,21 +176,33 @@ describe("pprof adapter", () => {
         expect(await code(parse(cpuPprof({ samples: [s] })))).toBe("E_PARSE");
       }
     });
-    it("E_PARSE: stack with more than 100k locations", async () => {
+    it("a stack with more than 100k locations is cut and flagged (maxStackDepth), not E_PARSE", async () => {
       const locs = Array.from({ length: 100_001 }, () => 1n);
       const s = { locs, values: [1n, 1n], packed: true };
-      expect(await code(parse(cpuPprof({ samples: [s] })))).toBe("E_PARSE");
+      const r = await parse(cpuPprof({ samples: [s] }));
+      expect(r.dataset.truncation).toEqual({
+        truncated: true,
+        hits: [{ limit: "maxStackDepth", max: 100_000 }],
+      });
+      expect((r.dataset as { samples: Array<{ stack: string[] }> }).samples[0]?.stack).toHaveLength(
+        100_000,
+      );
       const ok = { locs: locs.slice(1), values: [1n, 1n], packed: true };
-      expect(await code(parse(cpuPprof({ samples: [ok] })))).toBe("ok");
+      const r2 = await parse(cpuPprof({ samples: [ok] }));
+      expect(r2.dataset.truncation).toEqual({ truncated: false, hits: [] });
     });
-    it("E_PARSE: inlined expansion past 100k frames", async () => {
+    it("inlined expansion past 100k frames is cut to the root-most 100k and flagged", async () => {
       const funcs = Array.from({ length: 60_000 }, () => 1n);
       const locations: Array<[bigint, bigint, bigint[]]> = [
         [1n, 1n, funcs],
         [2n, 2n, funcs],
       ];
       const s = { locs: [1n, 2n], values: [1n, 1n] };
-      expect(await code(parse(cpuPprof({ locations, samples: [s] })))).toBe("E_PARSE");
+      const r = await parse(cpuPprof({ locations, samples: [s] }));
+      expect(r.dataset.truncation.hits).toEqual([{ limit: "maxStackDepth", max: 100_000 }]);
+      expect((r.dataset as { samples: Array<{ stack: string[] }> }).samples[0]?.stack).toHaveLength(
+        100_000,
+      );
     });
     it("E_PARSE: sample value that is too large or sums past 2^53", async () => {
       const big = 2n ** 53n;

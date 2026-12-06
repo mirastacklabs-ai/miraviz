@@ -11,7 +11,7 @@ import type {
   ResolvedSource,
 } from "@miraviz/core";
 import { fetchError } from "./errors.js";
-import { ERROR_SNIFF_BYTES, parsePprofBody, runProbe } from "./shared.js";
+import { ERROR_SNIFF_BYTES, isObj, parsePprofBody, runProbe } from "./shared.js";
 
 const PROFILES = new Set(["cpu", "heap", "allocs", "goroutine", "mutex", "block"]);
 const DEFAULT_SECONDS = 10;
@@ -25,6 +25,9 @@ export const pprofHttpConnector: Connector = {
 
   async fetch(req: ConnectorRequest): Promise<ConnectorResult> {
     const { source, query, limits, http, signal } = req;
+    if (!isObj(query)) {
+      throw fetchError(source, "F_QUERY", `${source.name}: pprof-http query must be an object`);
+    }
     const { profile, seconds } = query as { profile?: unknown; seconds?: unknown };
     if (typeof profile !== "string" || !PROFILES.has(profile)) {
       throw fetchError(

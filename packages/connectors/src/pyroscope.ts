@@ -15,16 +15,17 @@ import type {
   ResolvedSource,
 } from "@miraviz/core";
 import { fetchError } from "./errors.js";
-import { ERROR_SNIFF_BYTES, guardProbe, parsePprofBody, requireRange } from "./shared.js";
+import { ERROR_SNIFF_BYTES, guardProbe, isObj, parsePprofBody, requireRange } from "./shared.js";
 
 const SERVICE = "querier.v1.QuerierService";
 const MAX_QUERY_CHARS = 4096;
 
 /** Splits "<profile type>{<selector>}" at the first `{`. F_QUERY (before any request) on a bad shape. */
 function splitQuery(source: ResolvedSource, query: unknown): { type: string; selector: string } {
-  const q = (query as { query?: unknown }).query;
   const bad = (why: string) =>
     fetchError(source, "F_QUERY", `${source.name}: pyroscope query ${why}`);
+  if (!isObj(query)) throw bad("must be an object");
+  const q = query["query"];
   if (typeof q !== "string" || q.trim() === "") throw bad("needs a non-empty query");
   if (q.length > MAX_QUERY_CHARS) throw bad(`is longer than ${MAX_QUERY_CHARS} characters`);
   const i = q.indexOf("{");
@@ -34,6 +35,12 @@ function splitQuery(source: ResolvedSource, query: unknown): { type: string; sel
   const selector = q.slice(i).trim();
   if (!selector.endsWith("}")) throw bad("has an unterminated label selector");
   return { type, selector };
+}
+
+/** Unit of a Pyroscope profile type id `<name>:<sample type>:<sample unit>:<period type>:<period unit>`. */
+function unitOfType(type: string): "cpu-ns" | "bytes" | "count" {
+  const unit = type.split(":")[2];
+  return unit === "nanoseconds" ? "cpu-ns" : unit === "bytes" ? "bytes" : "count";
 }
 
 /** True when `body` is a well-formed protobuf message whose every field is a length-delimited field 1. */
@@ -72,6 +79,23 @@ export const pyroscopeConnector: Connector = {
       },
       signal,
     );
+    // D-115: nothing matched. A zero-length application/proto body is an empty profile dataset (not an error; any
+    // other empty 200 stays F_QUERY); a pprof with no samples already parses to one.
+    if (
+      res.body.byteLength === 0 &&
+      (res.headers["content-type"] ?? "").toLowerCase().startsWith("application/proto")
+    ) {
+      return {
+        dataset: {
+          kind: "profile",
+          unit: unitOfType(type),
+          samples: [],
+          truncation: { truncated: false, hits: [] },
+        },
+        format: "pprof",
+        truncation: { truncated: false, hits: [] },
+      };
+    }
     return parsePprofBody(source, res.body, limits);
   },
 

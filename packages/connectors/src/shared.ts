@@ -8,7 +8,7 @@ import type {
   FetchLimits,
   FormatId,
   HttpClient,
-  LimitName,
+  FetchLimitName,
   ProbeResult,
   ResolvedRange,
   ResolvedSource,
@@ -269,13 +269,13 @@ export function finishTraces(
   parts: TraceData[],
   limits: FetchLimits,
   limit: number,
-  extra: LimitName[] = [],
+  extra: FetchLimitName[] = [],
 ): TraceData {
-  const names = new Set<LimitName>(extra);
+  const names = new Set<FetchLimitName>(extra);
   const all: Span[] = [];
   for (const p of parts) {
     for (const s of p.spans) all.push(s);
-    for (const h of p.truncation.hits) names.add(h.limit);
+    for (const h of p.truncation.hits) names.add(h.limit as FetchLimitName); // trace data never carries maxStackDepth
   }
   const traces = canonicalTraces(all);
   if (traces.length > limit) names.add("maxTracesPerSearch");

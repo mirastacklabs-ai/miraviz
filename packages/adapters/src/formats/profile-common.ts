@@ -47,8 +47,14 @@ export function unitInfo(unit: string): { unit: ProfileUnit; scale: number } {
   }
 }
 
-/** Deepest stack accepted from any profile format (frames). Exceeding it is E_PARSE. */
+/** Deepest stack kept from any profile format (frames). A deeper stack is cut to its root-most frames and flagged
+ *  with `STACK_DEPTH_TRUNCATION` (plan §5.3, D-115). */
 export const MAX_STACK_DEPTH = 100_000;
+
+export const STACK_DEPTH_TRUNCATION: Truncation = {
+  truncated: true,
+  hits: [{ limit: "maxStackDepth", max: MAX_STACK_DEPTH }],
+};
 
 /** Scales a raw sample value to the dataset unit. The value must be finite; cpu-ns values are rounded to
  *  integers (count/bytes are left as given); the result must not exceed Number.MAX_SAFE_INTEGER. */

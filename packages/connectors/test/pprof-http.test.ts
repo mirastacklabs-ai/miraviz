@@ -218,6 +218,18 @@ describe("pprof-http fetch", () => {
   });
 });
 
+describe("pprof-http query guard (PR5)", () => {
+  it.each([null, "heap", 5, ["heap"]])(
+    "a non-object query (%j) -> F_QUERY before any request",
+    async (q) => {
+      const x = h("pprof-http", []);
+      const e = await fails(run(pprofHttpConnector, x, q as never, { range: null }));
+      expect(e.code).toBe("F_QUERY");
+      expect(x.fake.calls).toHaveLength(0);
+    },
+  );
+});
+
 describe("pprof-http probe", () => {
   const INDEX = `<html><head><title>/debug/pprof/</title></head><body>/debug/pprof/<br>Types of profiles available:
 <a href='allocs?debug=1'>allocs</a><a href='goroutine?debug=1'>goroutine</a><a href='heap?debug=1'>heap</a></body></html>`;

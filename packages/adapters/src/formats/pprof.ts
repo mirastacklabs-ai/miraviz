@@ -2,7 +2,14 @@ import { Readable } from "node:stream";
 import { gunzipSync, constants, createGunzip } from "node:zlib";
 import { MiravizError, protoReader } from "@miraviz/core";
 import type { Adapter, ProfileSample } from "@miraviz/core";
-import { MAX_STACK_DEPTH, NO_TRUNCATION, addSafe, scaled, unitInfo } from "./profile-common.js";
+import {
+  MAX_STACK_DEPTH,
+  NO_TRUNCATION,
+  STACK_DEPTH_TRUNCATION,
+  addSafe,
+  scaled,
+  unitInfo,
+} from "./profile-common.js";
 import { countBytes } from "../util/bytes.js";
 
 /** detect() inflates at most about this much of the head. */
@@ -23,19 +30,23 @@ function bad(detail: string): MiravizError {
 const isGzip = (b: Uint8Array): boolean => b.byteLength >= 2 && b[0] === 0x1f && b[1] === 0x8b;
 
 /** Repeated varint field: either one unpacked varint or a packed length-delimited run. More than `max`
- *  elements is E_PARSE. */
+ *  elements is E_PARSE, or with `cut` the surplus is dropped and `cut.hit` is set (truncate and flag, plan §5.3). */
 function pushVarints(
   out: bigint[],
   f: { wireType: number; value: bigint | Uint8Array },
   max: number,
   what: string,
+  cut?: { hit: boolean },
 ): void {
-  const room = (): void => {
-    if (out.length >= max) throw bad(`sample has more than ${max} ${what}`);
+  // Returns false when the element must be dropped.
+  const room = (): boolean => {
+    if (out.length < max) return true;
+    if (cut === undefined) throw bad(`sample has more than ${max} ${what}`);
+    cut.hit = true;
+    return false;
   };
   if (typeof f.value === "bigint") {
-    room();
-    out.push(f.value);
+    if (room()) out.push(f.value);
     return;
   }
   const b = f.value;
@@ -48,8 +59,7 @@ function pushVarints(
       shift += 7n;
       if (shift > 63n) throw bad("varint longer than 10 bytes");
     } else {
-      room();
-      out.push(v);
+      if (room()) out.push(v);
       v = 0n;
       shift = 0n;
     }
@@ -70,7 +80,11 @@ function readSampleType(msg: Uint8Array): { type: number; unit: number } {
 
 const hex = (a: bigint): string => `0x${BigInt.asUintN(64, a).toString(16)}`;
 
-function decode(buf: Uint8Array): { samples: ProfileSample[]; unit: "cpu-ns" | "bytes" | "count" } {
+function decode(buf: Uint8Array): {
+  samples: ProfileSample[];
+  unit: "cpu-ns" | "bytes" | "count";
+  truncated: boolean;
+} {
   const dec = new TextDecoder();
   const strings: Uint8Array[] = [];
   const sampleTypes: Array<{ type: number; unit: number }> = [];
@@ -148,13 +162,14 @@ function decode(buf: Uint8Array): { samples: ProfileSample[]; unit: "cpu-ns" | "
   };
 
   const samples: ProfileSample[] = [];
+  const cut = { hit: false };
   let total = 0;
   for (const msg of sampleMsgs) {
     const locIds: bigint[] = [];
     const vals: bigint[] = [];
     const sr = protoReader(msg);
     for (let g = sr.next(); g !== null; g = sr.next()) {
-      if (g.field === 1) pushVarints(locIds, g, MAX_STACK_DEPTH, "locations");
+      if (g.field === 1) pushVarints(locIds, g, MAX_STACK_DEPTH, "locations", cut);
       else if (g.field === 2) pushVarints(vals, g, sampleTypes.length, "values (sample types)");
     }
     // The pprof spec allows a short value list: missing values are 0.
@@ -165,13 +180,17 @@ function decode(buf: Uint8Array): { samples: ProfileSample[]; unit: "cpu-ns" | "
     // location_id[0] is the leaf, so walk from the end.
     for (let i = locIds.length - 1; i >= 0; i--) {
       for (const fr of framesOf(locIds[i] as bigint)) stack.push(fr);
-      if (stack.length > MAX_STACK_DEPTH) throw bad(`stack deeper than ${MAX_STACK_DEPTH} frames`);
+      if (stack.length > MAX_STACK_DEPTH) break; // the root-most MAX_STACK_DEPTH frames are kept
+    }
+    if (stack.length > MAX_STACK_DEPTH) {
+      stack.length = MAX_STACK_DEPTH;
+      cut.hit = true;
     }
     const value = scaled(Number(raw), scale, unit, "pprof");
     total = addSafe(total, value, "pprof");
     samples.push({ stack, value });
   }
-  return { samples, unit };
+  return { samples, unit, truncated: cut.hit };
 }
 
 /** Tolerant check on a gunzipped prefix: it must start with well-formed Profile fields. */
@@ -239,9 +258,17 @@ async function inflateParts(
   const src = Readable.from(drain());
   src.on("error", (e) => gz.destroy(e));
   src.pipe(gz);
+  try {
+    return await readInflated(gz, maxBytes);
+  } finally {
+    src.destroy();
+  }
+}
+
+async function readInflated(gz: AsyncIterable<Uint8Array>, maxBytes: number): Promise<Uint8Array> {
   let buf = new Uint8Array(1 << 16);
   let len = 0;
-  for await (const chunk of gz as AsyncIterable<Uint8Array>) {
+  for await (const chunk of gz) {
     if (len + chunk.byteLength > maxBytes) {
       throw new MiravizError("E_FILE_TOO_LARGE", `input exceeds the limit of ${maxBytes} bytes`);
     }
@@ -302,9 +329,15 @@ export const pprofAdapter: Adapter = {
       }
       parts.length = 0;
     }
+    const { samples, unit, truncated } = decode(buf);
     return {
       format: "pprof",
-      dataset: { kind: "profile", ...decode(buf), truncation: NO_TRUNCATION },
+      dataset: {
+        kind: "profile",
+        samples,
+        unit,
+        truncation: truncated ? STACK_DEPTH_TRUNCATION : NO_TRUNCATION,
+      },
     };
   },
 };

@@ -6,7 +6,7 @@ import type {
   AttrValue,
   FetchLimits,
   JsonStreamEvent,
-  LimitName,
+  FetchLimitName,
   Span,
   TraceData,
   Truncation,
@@ -65,7 +65,7 @@ export function attrRecord(entries: Iterable<[string, AttrValue]>): Record<strin
 export class TraceCollector {
   readonly spans: Span[] = [];
   private readonly perTrace = new Map<string, number>();
-  private readonly hits = new Set<LimitName>();
+  private readonly hits = new Set<FetchLimitName>();
 
   constructor(private readonly limits: FetchLimits) {}
 
