@@ -35,3 +35,14 @@ export interface SeedTrace {
   spans: SeedSpan[];
 }
 export function buildTraces(): SeedTrace[];
+export const WINDOW_S: number;
+export const NEEDLE: string;
+export const NEEDLE_IDX: number;
+export interface SeedLogLine {
+  ts: number;
+  service: string;
+  level: string;
+  message: string;
+}
+export function buildLogs(): SeedLogLine[];
+export function logCounts(lines?: SeedLogLine[]): Record<string, number>;

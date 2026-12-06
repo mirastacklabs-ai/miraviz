@@ -82,6 +82,7 @@ case "$cmd" in
     case "$1" in
       metrics) script=test:it:metrics ;;
       traces) script=test:it:traces ;;
+      logs | logs-compat) script=test:it:logs ;; # the tests read the backends from IT_ENDPOINTS
       *) die "no integration tests for profile '$1' yet" ;;
     esac
     MIRAVIZ_IT=1 IT_ANCHOR=$(cat "$anchor_file") IT_ENDPOINTS=$("$0" endpoints "$1")

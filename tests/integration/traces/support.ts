@@ -1,11 +1,11 @@
 // TR5 integration helpers for the `traces` profile: sources file, seeded expectations, snapshot / page readers.
-// Reuses the shared MT7 harness (metrics/support.ts: CLI runner, live server driver, HTTP helper, temp dirs).
+// Reuses the shared MT7 harness (tests/integration/support.ts: CLI runner, live server driver, HTTP helper, temp dirs).
 // Runs only through `scripts/it.sh test traces` (MIRAVIZ_IT=1, IT_ANCHOR, IT_ENDPOINTS from the script).
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect } from "vitest";
 import { BIG_TRACE_INDEX, buildTraces, type SeedTrace } from "../seed/common.mjs";
-import { anchorS, iso } from "../metrics/support.js";
+import { anchorS, endpoints as sharedEndpoints, iso } from "../support.js";
 
 export {
   SECRET,
@@ -20,7 +20,7 @@ export {
   tempDir,
   type Live,
   type Res,
-} from "../metrics/support.js";
+} from "../support.js";
 
 export interface Endpoints {
   jaeger: string;
@@ -29,11 +29,7 @@ export interface Endpoints {
   tempo: string;
   zipkin: string;
 }
-export const endpoints = (): Endpoints => {
-  const raw = process.env["IT_ENDPOINTS"];
-  if (!raw) throw new Error("IT_ENDPOINTS is not set: run 'scripts/it.sh test traces'");
-  return JSON.parse(raw) as Endpoints;
-};
+export const endpoints = (): Endpoints => sharedEndpoints<Endpoints & Record<string, string>>();
 
 export type Wire = "otlp-traces" | "jaeger" | "zipkin-v2";
 export interface Backend {
@@ -88,7 +84,7 @@ export const BACKENDS: Backend[] = [
 ];
 
 /** A dummy bearer credential on every source: the stack has no auth, so it must never be echoed anywhere. */
-const auth = { type: "bearer", tokenEnv: "MIRAVIZ_IT_PROM_TOKEN" } as const;
+const auth = { type: "bearer", tokenEnv: "MIRAVIZ_IT_TOKEN" } as const;
 export function sourcesFile(only?: { name: string; as: string }): unknown {
   const e = endpoints();
   const sources: Record<string, unknown> = {};
