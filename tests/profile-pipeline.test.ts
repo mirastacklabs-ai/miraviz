@@ -101,8 +101,22 @@ describe("profile specs", () => {
     const r = await cli(["render", "s.miraviz.json", "--html", "--svg", "--out", "out", "--json"]);
     expect(r.code).toBe(0);
     const files = readdirSync(join(dir, "out"));
-    const svg = readFileSync(join(dir, "out", files.find((f) => f.endsWith(".svg"))!), "utf8");
-    const html = readFileSync(join(dir, "out", files.find((f) => f.endsWith(".html"))!), "utf8");
+    const svg = readFileSync(
+      join(
+        dir,
+        "out",
+        files.find((f) => f.endsWith(".svg"))!,
+      ),
+      "utf8",
+    );
+    const html = readFileSync(
+      join(
+        dir,
+        "out",
+        files.find((f) => f.endsWith(".html"))!,
+      ),
+      "utf8",
+    );
     expect(svg).toContain("render");
     expect(svg).toContain("handler");
     expect(svg).toContain("cache");
