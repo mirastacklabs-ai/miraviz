@@ -82,7 +82,7 @@ describe("file -> spec -> validate -> HTML (M1 E2E)", () => {
     expect(bad(/\s(src|href|action|poster)=["']?(https?:)?\/\//i)).toBe(false);
     expect(bad(/@import|url\(\s*["']?(https?:)?\/\//i)).toBe(false);
 
-    // Synced zoom: both panels are on the time axis and the bootstrap joins the mv-time group.
+    // Synced zoom: both panels are time-axis panels, which the snapshot bootstrap puts in the mv-time group (unit-tested in packages/html).
     const cfgText =
       /<script type="application\/json" id="miraviz-config">([\s\S]*?)<\/script>/.exec(html)?.[1];
     expect(cfgText).toBeDefined();
@@ -95,8 +95,6 @@ describe("file -> spec -> validate -> HTML (M1 E2E)", () => {
       ["p-line", "echarts", true],
       ["p-area", "echarts", true],
     ]);
-    expect(html.includes("mv-time")).toBe(true);
-    expect(/\.connect\(/.test(html)).toBe(true);
   });
 
   it("is byte-identical on a second render (determinism)", () => {

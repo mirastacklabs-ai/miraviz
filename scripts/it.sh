@@ -85,7 +85,7 @@ case "$cmd" in
     esac
     MIRAVIZ_IT=1 IT_ANCHOR=$(cat "$anchor_file") IT_ENDPOINTS=$("$0" endpoints "$1")
     export MIRAVIZ_IT IT_ANCHOR IT_ENDPOINTS
-    DEV_DOCKER_ARGS="--network host -e MIRAVIZ_IT -e IT_ANCHOR -e IT_ENDPOINTS" exec "$root/scripts/dev.sh" "$script"
+    DEV_IT=1 exec "$root/scripts/dev.sh" "$script"
     ;;
   down)
     dc --profile '*' down -v --remove-orphans

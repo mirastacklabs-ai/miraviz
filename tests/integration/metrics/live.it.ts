@@ -49,8 +49,8 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   if (!enabled) return;
-  await live.stop();
-  cleanup(cwd);
+  await live?.stop();
+  if (cwd) cleanup(cwd);
 });
 
 const d = describe.skipIf(!enabled);
@@ -123,7 +123,9 @@ d("serve --live: data and range changes (needs scripts/it.sh test metrics)", () 
     const r = await panel({ from: "now-30d", to: "now" });
     expect(r.status, r.text).toBe(200);
     const p = r.json as unknown as Payload;
-    expect(p.data.range?.toMs ?? 0).toBeGreaterThan(anchorS * 1000);
+    const { fromMs, toMs } = p.data.range as { fromMs: number; toMs: number };
+    expect(toMs - fromMs).toBe(30 * 86_400_000);
+    expect(Math.abs(toMs - Date.now())).toBeLessThan(10_000);
   });
 
   it("the source override re-queries through VictoriaMetrics with the same values", async () => {
@@ -198,6 +200,7 @@ d("serve --live: rejections and secrets (needs scripts/it.sh test metrics)", () 
       }),
     );
     expect(o.status).toBe(403);
+    expect((o.json?.["error"] as { code: string }).code).toBe("E_HOST");
   });
 
   it("a body carrying query text, a URL, headers or credentials -> 400 E_REQUEST", async () => {
@@ -228,6 +231,7 @@ d("serve --live: rejections and secrets (needs scripts/it.sh test metrics)", () 
       }),
     );
     expect(dup.status).toBe(400);
+    expect((dup.json?.["error"] as { code: string }).code).toBe("E_REQUEST");
     const ct = seen(
       await http(live.port, {
         path: "/api/panels/p1/data",
@@ -237,6 +241,7 @@ d("serve --live: rejections and secrets (needs scripts/it.sh test metrics)", () 
       }),
     );
     expect(ct.status).toBe(415);
+    expect((ct.json?.["error"] as { code: string }).code).toBe("E_REQUEST");
   });
 
   it("an unknown source -> 400 E_SOURCE_UNKNOWN; an unknown panel -> 404", async () => {

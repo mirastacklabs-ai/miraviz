@@ -108,6 +108,18 @@ d(`fetch -> render, Prometheus and VictoriaMetrics (${NOTE})`, () => {
     expect(readdirSync(out).sort()).toEqual([`${name}.html`, `${name}.svg`]);
     const html = readFileSync(join(out, `${name}.html`), "utf8");
     expect(html).not.toContain(SECRET);
+    // The embedded page data carries the seeded values.
+    const dataText = /<script type="application\/json" id="miraviz-data">([\s\S]*?)<\/script>/.exec(
+      html,
+    )?.[1];
+    expect(dataText).toBeDefined();
+    const page = JSON.parse(dataText as string) as {
+      panels: Record<string, { seriesData?: Array<Array<[number, number | null]>> }>;
+    };
+    const pts = page.panels["p-depth"]?.seriesData?.[0] ?? [];
+    expect(pts.length).toBeGreaterThan(20);
+    const depthSeed = seeded("app_queue_depth", { service: "svc-07" });
+    for (const [t, v] of pts) expect(v).toBe(seededAt(depthSeed, t));
     expect(readFileSync(join(out, `${name}.svg`), "utf8")).not.toContain(SECRET);
   });
 
@@ -130,8 +142,9 @@ d(`fetch -> render, Prometheus and VictoriaMetrics (${NOTE})`, () => {
     }
     // The documented anchor value.
     const total = snapshot(`${name}.miraviz.json`, "total")[0] as Pt;
-    const last = total.points[total.points.length - 1] as [number, number];
-    if (last[0] === anchorS * 1000) expect(last[1]).toBe(24919);
+    const atAnchor = total.points.find(([t]) => t === anchorS * 1000);
+    expect(atAnchor).toBeDefined();
+    expect(atAnchor?.[1]).toBe(24919);
   });
 
   it("Prometheus and VictoriaMetrics return equivalent datasets for the same query", () => {
@@ -145,6 +158,7 @@ d(`fetch -> render, Prometheus and VictoriaMetrics (${NOTE})`, () => {
       const mb = new Map(pb.points);
       // Same step grid: compare every shared timestamp (the two servers may differ by an edge point).
       const shared = pa.points.filter(([t]) => mb.has(t));
+      expect(shared.length).toBeGreaterThan(20);
       expect(shared.length).toBeGreaterThanOrEqual(
         Math.min(pa.points.length, pb.points.length) - 2,
       );
@@ -162,12 +176,20 @@ d(`fetch -> render, Prometheus and VictoriaMetrics (${NOTE})`, () => {
       "depth=vm-two",
     ]);
     expect(f.code, f.out + f.err).toBe(0);
+    const file = join(cwd, ".miraviz/snapshots/prom/depth.json");
+    const text = readFileSync(file, "utf8");
+    expect(text).toContain('"source":"vm-two"');
+    const series = (JSON.parse(text) as { data: { series: Pt[] } }).data.series;
+    const values = seeded("app_queue_depth", { service: "svc-07" });
+    expect(series[0]?.points.length).toBeGreaterThan(20);
+    for (const [t, v] of series[0]?.points ?? []) expect(v).toBe(seededAt(values, t));
   });
 
   it("sources test reports ok for both backends", () => {
     for (const s of ["prom", "vm"]) {
       const r = cli(cwd, ["sources", "test", s]);
       expect(r.code, r.out + r.err).toBe(0);
+      expect(r.json["ok"]).toBe(true);
       expect(r.out).not.toContain(SECRET);
     }
   });

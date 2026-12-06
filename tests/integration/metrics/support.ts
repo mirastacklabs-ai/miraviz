@@ -18,6 +18,8 @@ export const endpoints = (): { prometheus: string; victoriametrics: string } => 
 /** A dummy credential: the stack has no auth, so it is only sent as a bearer token and must never be echoed back. */
 export const SECRET = "it-dummy-secret-7f3a9c1e5b2d";
 
+if (enabled && !process.env["IT_ANCHOR"])
+  throw new Error("IT_ANCHOR is not set: run 'scripts/it.sh test metrics'");
 export const anchorS = ANCHOR_S;
 export const iso = (s: number): string => new Date(s * 1000).toISOString();
 
