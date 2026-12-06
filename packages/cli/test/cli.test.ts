@@ -58,19 +58,12 @@ describe("cli skeleton", () => {
     expect(r.err).toContain("bogus");
   });
 
-  it("unimplemented command exits 3", async () => {
-    const r = await exec(["serve", "spec.json"]);
-    expect(r.code).toBe(3);
-    expect(r.err).toContain("not implemented yet");
-  });
-
-  it("unimplemented command with --json emits the §9 failure envelope", async () => {
+  it("serve of a missing file exits 2 with the §9 failure envelope under --json", async () => {
     const r = await exec(["serve", "spec.json", "--json"]);
-    expect(r.code).toBe(3);
+    expect(r.code).toBe(2);
     const j = JSON.parse(r.out);
     expect(j.ok).toBe(false);
-    expect(j.diagnostics[0].code).toBe("E_INTERNAL");
-    expect(j.diagnostics[0].message).toContain("not implemented yet");
+    expect(j.diagnostics[0].code).toBe("E_FILE_NOT_FOUND");
   });
 
   it("unknown command: sanitized echo, E_USAGE envelope under --json", async () => {
@@ -108,5 +101,40 @@ describe("cli skeleton", () => {
     expect(x.pointer.length).toBeLessThanOrEqual(300);
     expect(x.file.length).toBeLessThanOrEqual(128);
     expect(x.message.startsWith("mok")).toBe(true);
+  });
+
+  it("--help --json is one JSON document listing the usage", async () => {
+    const r = await exec(["--help", "--json"]);
+    expect(r.code).toBe(0);
+    expect(r.err).toBe("");
+    const doc = JSON.parse(r.out);
+    expect(doc.ok).toBe(true);
+    expect(doc.usage).toContain("miraviz examples list | show <name> | copy <name>");
+  });
+
+  it("<command> --help --json is that command's usage as JSON", async () => {
+    for (const c of ["validate", "init", "examples", "serve", "fetch"]) {
+      const r = await exec([c, "--help", "--json"]);
+      expect(r.code).toBe(0);
+      const doc = JSON.parse(r.out);
+      expect(doc.ok).toBe(true);
+      expect(doc.usage).toHaveLength(1);
+      expect(doc.usage[0]).toContain(`miraviz ${c}`);
+    }
+  });
+
+  it("unknown command --json is the failure envelope", async () => {
+    const r = await exec(["bogus", "--json"]);
+    expect(r.code).toBe(2);
+    expect(r.err).toBe("");
+    const doc = JSON.parse(r.out);
+    expect(doc.ok).toBe(false);
+    expect(doc.diagnostics[0]).toMatchObject({ code: "E_USAGE", severity: "error" });
+  });
+
+  it("an unknown flag in place of a command --json is the failure envelope", async () => {
+    const r = await exec(["--bogus", "--json"]);
+    expect(r.code).toBe(2);
+    expect(JSON.parse(r.out)).toMatchObject({ ok: false });
   });
 });

@@ -151,10 +151,17 @@ error) comes from `fetch` only, never from `validate`, `render` or `profile`.
   first output line (`{ "ok": true, "url": ... }`), and give the user that URL. You cannot kill it: tell the user
   to stop it themselves (Ctrl+C in that terminal, or stop the background task). Use it only when the user asks for
   a live page. `miraviz serve <file.html>` just opens a rendered page.
-- Query-language guides for each backend are not yet included; use the query shapes in the spec reference.
+- Query guides (shape, limits, cheatsheet, source examples): [PromQL/MetricsQL](references/query-guides/promql-metricsql.md),
+  [LogQL](references/query-guides/logql.md), [LogsQL](references/query-guides/logsql.md),
+  [Elasticsearch DSL](references/query-guides/elasticsearch-dsl.md), [TraceQL](references/query-guides/traceql.md),
+  [Jaeger and Zipkin](references/query-guides/jaeger-zipkin.md), [Pyroscope](references/query-guides/pyroscope.md).
+  Read the one for the source's type before writing a `query`.
 
 ## References
 
 - [Spec reference](references/spec-reference.md): every field, type, limit, query shape and transform.
 - [Representation rules](references/representation-rules.md): intent -> chart table, signal rules and every
   validator error or warning with its fix.
+- Signal guides (questions -> intent/chart, transforms, pitfalls, worked specs): [metrics](references/signal-guides/metrics.md),
+  [logs](references/signal-guides/logs.md), [traces](references/signal-guides/traces.md),
+  [profiles](references/signal-guides/profiles.md).

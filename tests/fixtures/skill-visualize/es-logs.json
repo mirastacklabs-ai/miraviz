@@ -1,0 +1,163 @@
+{
+  "took": 3,
+  "timed_out": false,
+  "_shards": {
+    "total": 1,
+    "successful": 1,
+    "skipped": 0,
+    "failed": 0
+  },
+  "hits": {
+    "total": {
+      "value": 9,
+      "relation": "eq"
+    },
+    "max_score": null,
+    "hits": [
+      {
+        "_index": "logs-2023.11.14",
+        "_id": "0",
+        "_score": null,
+        "_source": {
+          "@timestamp": "2023-11-14T22:13:20.000Z",
+          "message": "order placed",
+          "log": {
+            "level": "info"
+          },
+          "service": {
+            "name": "checkout"
+          }
+        },
+        "sort": [0]
+      },
+      {
+        "_index": "logs-2023.11.14",
+        "_id": "1",
+        "_score": null,
+        "_source": {
+          "@timestamp": "2023-11-14T22:13:40.000Z",
+          "message": "order placed",
+          "log": {
+            "level": "info"
+          },
+          "service": {
+            "name": "checkout"
+          }
+        },
+        "sort": [1]
+      },
+      {
+        "_index": "logs-2023.11.14",
+        "_id": "2",
+        "_score": null,
+        "_source": {
+          "@timestamp": "2023-11-14T22:14:00.000Z",
+          "message": "cart loaded",
+          "log": {
+            "level": "info"
+          },
+          "service": {
+            "name": "checkout"
+          }
+        },
+        "sort": [2]
+      },
+      {
+        "_index": "logs-2023.11.14",
+        "_id": "3",
+        "_score": null,
+        "_source": {
+          "@timestamp": "2023-11-14T22:14:20.000Z",
+          "message": "order placed",
+          "log": {
+            "level": "info"
+          },
+          "service": {
+            "name": "checkout"
+          }
+        },
+        "sort": [3]
+      },
+      {
+        "_index": "logs-2023.11.14",
+        "_id": "4",
+        "_score": null,
+        "_source": {
+          "@timestamp": "2023-11-14T22:14:40.000Z",
+          "message": "slow upstream response",
+          "log": {
+            "level": "warn"
+          },
+          "service": {
+            "name": "checkout"
+          }
+        },
+        "sort": [4]
+      },
+      {
+        "_index": "logs-2023.11.14",
+        "_id": "5",
+        "_score": null,
+        "_source": {
+          "@timestamp": "2023-11-14T22:15:00.000Z",
+          "message": "retrying payment",
+          "log": {
+            "level": "warn"
+          },
+          "service": {
+            "name": "checkout"
+          }
+        },
+        "sort": [5]
+      },
+      {
+        "_index": "logs-2023.11.14",
+        "_id": "6",
+        "_score": null,
+        "_source": {
+          "@timestamp": "2023-11-14T22:15:20.000Z",
+          "message": "payment timeout",
+          "log": {
+            "level": "error"
+          },
+          "service": {
+            "name": "checkout"
+          }
+        },
+        "sort": [6]
+      },
+      {
+        "_index": "logs-2023.11.14",
+        "_id": "7",
+        "_score": null,
+        "_source": {
+          "@timestamp": "2023-11-14T22:15:40.000Z",
+          "message": "payment timeout",
+          "log": {
+            "level": "error"
+          },
+          "service": {
+            "name": "checkout"
+          }
+        },
+        "sort": [7]
+      },
+      {
+        "_index": "logs-2023.11.14",
+        "_id": "8",
+        "_score": null,
+        "_source": {
+          "@timestamp": "2023-11-14T22:16:00.000Z",
+          "message": "upstream timeout",
+          "log": {
+            "level": "error"
+          },
+          "service": {
+            "name": "checkout"
+          }
+        },
+        "sort": [8]
+      }
+    ]
+  }
+}
