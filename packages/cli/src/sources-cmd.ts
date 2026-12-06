@@ -26,8 +26,12 @@ export interface Deps {
   /** Replaces `loadEnv(cwd)`. */
   env?: Record<string, string>;
   runtime?: Pick<RuntimeOptions, "http" | "connectors">;
-  /** Replaces the system clock (fetch only; fetchedAt is the one time-dependent snapshot field). */
+  /** Replaces the system clock (fetch and serve --live). */
   clock?: { nowMs(): number };
+  /** serve --live: replaces opening the default browser. */
+  openUrl?: (url: string) => void;
+  /** serve --live: resolves when the server should stop (default: SIGINT or SIGTERM). */
+  untilShutdown?: () => Promise<void>;
   /** Replaces pipeline stages that have not landed in the CLI yet (tests inject fakes; production passes none). */
   stages?: Partial<PipelineDeps>;
 }

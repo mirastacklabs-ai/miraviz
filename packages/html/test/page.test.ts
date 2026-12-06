@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { CSP_LIVE, CSP_SNAPSHOT } from "@miraviz/core";
 import { ECHARTS_BUNDLE_JS } from "@miraviz/render-echarts";
 import { expectGolden } from "../../../tests/support/golden.js";
-import { cspFor, logTableData, renderPage, renderTableSvg } from "../src/index.js";
+import { cspFor, renderPage } from "../src/index.js";
 import { assertInlineSafe } from "../src/page.js";
 import { WIDGET_SCRIPTS } from "../src/widgets.js";
 import {
@@ -329,20 +329,5 @@ describe("renderPage input validation", () => {
     expect(() =>
       renderPage({ ...live, data: { v: 1, panels: { a: snap.data.panels["a"]! } } }),
     ).toThrow(/live page .*data/);
-  });
-});
-
-describe("table stubs (LG3)", () => {
-  it("throw E_INTERNAL not implemented", () => {
-    expect(() =>
-      renderTableSvg(
-        { columns: [], rows: [], totalRows: 0, truncated: false },
-        undefined as never,
-        100,
-      ),
-    ).toThrow(/not implemented/);
-    expect(() =>
-      logTableData({ kind: "log", entries: [], truncation: {} as never }, { messageMax: 1 }),
-    ).toThrow(/not implemented/);
   });
 });

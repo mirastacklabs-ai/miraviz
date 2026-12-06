@@ -12,6 +12,7 @@
     "@miraviz/html": "workspace:*",
     "@miraviz/profile": "workspace:*",
     "@miraviz/render-echarts": "workspace:*",
+    "@miraviz/server": "workspace:*",
     "@miraviz/snapshot": "workspace:*",
     "@miraviz/themes": "workspace:*",
     "@miraviz/transform": "workspace:*"

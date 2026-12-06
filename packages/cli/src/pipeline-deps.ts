@@ -3,7 +3,7 @@
 import { MiravizError, type PipelineDeps } from "@miraviz/core";
 import { parseFile } from "@miraviz/adapters";
 import { createConnectorRuntime, loadEnv } from "@miraviz/connectors";
-import { renderPage, renderTableSvg, logTableData } from "@miraviz/html";
+import { logTableData, renderPage, renderTableSvg } from "@miraviz/html";
 import { buildOption, renderOptionSvg } from "@miraviz/render-echarts";
 import { themes } from "@miraviz/themes";
 import { summarize } from "@miraviz/profile";
