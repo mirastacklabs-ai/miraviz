@@ -92,6 +92,11 @@ export function protoWrite(
       throw new RangeError(`protoWrite: invalid field number ${field}`);
     }
     if (typeof value === "bigint") {
+      // A varint holds 64 bits: uint64 (0 .. 2^64-1), or int64 written as two's complement (-2^63 .. -1).
+      // Anything wider would be silently truncated, so it throws instead (the contract is silent; safer choice).
+      if (value > 0xffffffffffffffffn || value < -(1n << 63n)) {
+        throw new RangeError(`protoWrite: value does not fit in 64 bits: ${value}`);
+      }
       pushVarint(out, BigInt(field) << 3n);
       pushVarint(out, value);
     } else {
