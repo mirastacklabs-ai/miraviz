@@ -5,8 +5,11 @@ set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 tty=""
 if [ -t 0 ]; then tty="-t"; fi
+# DEV_IT=1 (scripts/it.sh test): host network and the integration env names, nothing else.
+it_args=""
+if [ "${DEV_IT:-}" = 1 ]; then it_args="--network host -e MIRAVIZ_IT -e IT_ANCHOR -e IT_ENDPOINTS"; fi
 # shellcheck disable=SC2086
-exec docker run --rm $tty \
+exec docker run --rm $tty $it_args \
   -v "$root":/w \
   -v miraviz-pnpm-store:/pnpm-store \
   -w /w \

@@ -9,6 +9,7 @@ scripts/it.sh up <profile>        # compose up -d --wait. Idempotent for the sam
 scripts/it.sh seed <profile>      # once per up: writes tests/integration/.anchor, runs the seeder in node:22.23.5-bookworm
 scripts/it.sh smoke <profile>     # queries every backend's read API and asserts the seeded data
 scripts/it.sh endpoints <profile> # JSON map service -> base URL on 127.0.0.1 (no hard-coded ports in tests)
+scripts/it.sh test <profile>      # TypeScript integration tests (MT7: metrics) in a node container with --network host (D-98)
 scripts/it.sh anchor              # prints the seed anchor (unix seconds)
 scripts/it.sh status              # compose ps + memory of running containers
 scripts/it.sh check-data          # golden hashes of the generated datasets (no backends needed)
@@ -113,3 +114,10 @@ Tests run in a Node container (for example via `scripts/dev.sh` with its contain
 container started with `--network host`, where the `endpoints` URLs on `127.0.0.1` apply.
 Import `seed/common.mjs` (plain ESM, no dependencies) to compute expected values rather than hard-coding them.
 Never run two profiles at once.
+
+## Integration tests (MT7, D-98)
+
+`tests/integration/<profile>/*.it.ts` run only through `scripts/it.sh test <profile>` (`up`, `seed`, `test`, `down`). The
+default `vitest.config.ts` matches `*.test.ts` only, so `scripts/dev.sh test` and CI skip them. The `metrics` suites run the
+built CLI bundle against Prometheus and VictoriaMetrics (fetch -> render, and `serve --live` driven over its HTTP API) and
+compare with values computed from `seed/common.mjs` at the anchor.
