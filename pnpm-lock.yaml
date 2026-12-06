@@ -74,6 +74,9 @@ importers:
       '@miraviz/render-flame':
         specifier: workspace:*
         version: link:../render-flame
+      '@miraviz/render-trace':
+        specifier: workspace:*
+        version: link:../render-trace
       '@miraviz/server':
         specifier: workspace:*
         version: link:../server

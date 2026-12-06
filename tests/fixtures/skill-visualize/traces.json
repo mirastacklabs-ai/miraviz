@@ -1,0 +1,90 @@
+{
+  "data": [
+    {
+      "traceID": "5b8efff798038103d269b633813fc60c",
+      "spans": [
+        {
+          "traceID": "5b8efff798038103d269b633813fc60c",
+          "spanID": "a000000000000001",
+          "operationName": "GET /cart",
+          "references": [],
+          "startTime": 1700000000000000,
+          "duration": 50000,
+          "tags": [],
+          "logs": [],
+          "processID": "p1"
+        },
+        {
+          "traceID": "5b8efff798038103d269b633813fc60c",
+          "spanID": "a000000000000002",
+          "operationName": "cart.load",
+          "references": [
+            {
+              "refType": "CHILD_OF",
+              "traceID": "5b8efff798038103d269b633813fc60c",
+              "spanID": "a000000000000001"
+            }
+          ],
+          "startTime": 1700000000005000,
+          "duration": 30000,
+          "tags": [],
+          "logs": [],
+          "processID": "p2"
+        },
+        {
+          "traceID": "5b8efff798038103d269b633813fc60c",
+          "spanID": "a000000000000003",
+          "operationName": "SELECT",
+          "references": [
+            {
+              "refType": "CHILD_OF",
+              "traceID": "5b8efff798038103d269b633813fc60c",
+              "spanID": "a000000000000002"
+            }
+          ],
+          "startTime": 1700000000010000,
+          "duration": 15000,
+          "tags": [],
+          "logs": [],
+          "processID": "p3"
+        }
+      ],
+      "processes": {
+        "p1": {
+          "serviceName": "web",
+          "tags": []
+        },
+        "p2": {
+          "serviceName": "cart",
+          "tags": []
+        },
+        "p3": {
+          "serviceName": "db",
+          "tags": []
+        }
+      }
+    },
+    {
+      "traceID": "6c9fa00809149214e37ac744924fd71d",
+      "spans": [
+        {
+          "traceID": "6c9fa00809149214e37ac744924fd71d",
+          "spanID": "b000000000000001",
+          "operationName": "GET /cart",
+          "references": [],
+          "startTime": 1700000000100000,
+          "duration": 80000,
+          "tags": [],
+          "logs": [],
+          "processID": "p1"
+        }
+      ],
+      "processes": {
+        "p1": {
+          "serviceName": "web",
+          "tags": []
+        }
+      }
+    }
+  ]
+}
