@@ -68,6 +68,9 @@ importers:
       '@miraviz/render-echarts':
         specifier: workspace:*
         version: link:../render-echarts
+      '@miraviz/render-flame':
+        specifier: workspace:*
+        version: link:../render-flame
       '@miraviz/server':
         specifier: workspace:*
         version: link:../server
