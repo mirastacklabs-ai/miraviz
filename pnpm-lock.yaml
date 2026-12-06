@@ -59,12 +59,21 @@ importers:
       '@miraviz/core':
         specifier: workspace:*
         version: link:../core
+      '@miraviz/html':
+        specifier: workspace:*
+        version: link:../html
       '@miraviz/profile':
         specifier: workspace:*
         version: link:../profile
+      '@miraviz/render-echarts':
+        specifier: workspace:*
+        version: link:../render-echarts
       '@miraviz/snapshot':
         specifier: workspace:*
         version: link:../snapshot
+      '@miraviz/themes':
+        specifier: workspace:*
+        version: link:../themes
       '@miraviz/transform':
         specifier: workspace:*
         version: link:../transform
