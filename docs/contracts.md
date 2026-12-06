@@ -3,7 +3,7 @@
 Status: **frozen**. Every later task implements against this file. A change follows the deviation rule in
 `CLAUDE.md`: stop, ask the user, then record the decision in `DECISIONS.md`.
 
-Sources: [plan.md](plan.md) (the spec), [DECISIONS.md](../DECISIONS.md) (D-01..D-10). Where the plan is silent, the
+Sources: [plan.md](plan.md) (the spec), [DECISIONS.md](../DECISIONS.md) (D-01..D-15). Where the plan is silent, the
 choice made here is listed in [Choices not specified by the plan](#choices-not-specified-by-the-plan). Open
 contradictions are in [Questions for the user](#questions-for-the-user).
 
@@ -21,13 +21,13 @@ contradictions are in [Questions for the user](#questions-for-the-user).
 |---|---|
 | §1 Packages | all tasks |
 | §2 Data model | A5, MT1, LG1, TR1, PR1, MT2, PR2, LG2, P7, P8 |
-| §3 Spec v1 | A4, P2, MT5, SK1, SK2, MT2, MT4, M7a, PR3, TR3, LG3 |
+| §3 Spec v1 | A4, P2, MT5, SK1, SK2, MT2, MT4, M7a, PR3, TR3, LG3, X1 |
 | §4 Sources config | P6, P7, P8, P9 |
-| §5 Interfaces | A5, MT1–MT6, PR1–PR4, TR1–TR4, LG1–LG4, P1–P4, P7 |
+| §5 Interfaces | A5, MT1–MT6, PR1–PR4, TR1–TR4, LG1–LG4, P1–P4, P7, X1 |
 | §6 Panel payload | P1, P3, P9, P10, MT4, PR3, TR3, LG3 |
 | §7 Snapshot format | P8, P9, P10, MT3 |
-| §8 Error registry | P2, MT5, P7, P9, every CLI task |
-| §9 CLI | A3, P3, P6, P8, MT3, SK1, SK3 |
+| §8 Error registry | P2, MT5, P7, P9, X1, every CLI task |
+| §9 CLI | A3, P3, P6, P8, MT3, SK1, SK3, X1 |
 | §10 Live server API | P9, P10 |
 | §11 Determinism | A5, P5, every renderer |
 
@@ -73,7 +73,7 @@ render-echarts  → core, themes
 render-flame    → core, themes
 render-trace    → core, themes
 html            → core, themes, render-echarts, render-flame, render-trace   (ECHARTS_BUNDLE_JS and widget scripts only)
-raster          → (none)
+raster          → core   (import type only: RasterizeFn)
 server          → core
 cli             → every package above
 ```
@@ -99,7 +99,8 @@ Rules:
   `@miraviz/themes` and re-exported by core.
 - The classes `MiravizError` and `FetchError` (plus the guards `isMiravizError`, `isFetchError`) live in core.
 - Shared constants live in core: `DEFAULT_LIMITS`, `FILE_LIMITS`, `MAX_FILE_BYTES`, `SUMMARY_MAX_BYTES`,
-  `SNAPSHOT_LOG_TABLE_MAX_ROWS`, `SNAPSHOT_LOG_MESSAGE_MAX`, `LIVE_LOG_TABLE_MAX_BYTES`, `LTTB_MAX_POINTS`.
+  `SNAPSHOT_LOG_TABLE_MAX_ROWS`, `SNAPSHOT_LOG_MESSAGE_MAX`, `LIVE_LOG_TABLE_MAX_BYTES`, `LTTB_MAX_POINTS`, `CSP_SNAPSHOT`,
+  `CSP_LIVE` (§5.8; `server` sends `CSP_LIVE` and may not import `html`).
 - **Function-type aliases.** Every stage function in §5 written as `export declare function name(...)` in a stage
   package has a core alias `NameFn` (PascalCase of the name + `Fn`, e.g. `ParseFileFn`, `ApplyTransformsFn`,
   `SummarizeFn`, `BuildOptionFn`, `RenderOptionSvgFn`, `BuildFlameTreeFn`, `RenderPageFn`, `RasterizeFn`). The stage
@@ -219,9 +220,9 @@ export interface FetchLimits {
   maxConcurrency: number;       // default 4 in-flight requests per source
 }
 export declare const DEFAULT_LIMITS: Readonly<FetchLimits>;   // fetch limits, plan §5.3 (values above)
-/** D-13: files use separate, higher limits, bounded in practice by MAX_FILE_BYTES.
- *  maxSeries 5000, maxPointsPerSeries 200000, maxLogLines 1000000, maxSpansPerTrace 100000, maxTracesPerSearch 1000.
- *  timeoutMs, maxResponseBytes and maxConcurrency do not apply to files (same values as DEFAULT_LIMITS). */
+/** D-13: files raise only maxPointsPerSeries, to 200000 (bounded in practice by MAX_FILE_BYTES).
+ *  Every other field equals DEFAULT_LIMITS: maxSeries 500, maxLogLines 100000, maxSpansPerTrace 10000,
+ *  maxTracesPerSearch 100, truncated with W_TRUNCATED. timeoutMs, maxResponseBytes and maxConcurrency do not apply to files. */
 export declare const FILE_LIMITS: Readonly<FetchLimits>;
 export declare const MAX_FILE_BYTES: 524288000;   // 500 MiB (plan §5.1)
 export declare const LTTB_MAX_POINTS: 2000;       // render-time downsampling still applies to file data
@@ -301,12 +302,25 @@ request.
 
 **Schema dialect and validator (A4):** draft 2020-12, validated with Ajv 8 (`ajv/dist/2020`) using the options
 `{ strict: true, allErrors: true, discriminator: true, unicode: false }`. `discriminator` is Ajv's keyword, enabled by
-that option. `unicode: false` makes `minLength`/`maxLength` count UTF-16 code units, as §0 states. Unions whose branch
-a key can decide use `if`/`then`/`else` on `required` (never `oneOf`/`anyOf`). Errors are reported only from the
-selected branch:
+that option. `unicode: false` makes `minLength`/`maxLength` count UTF-16 code units, as §0 states.
+
+**Unions use `oneOf`** (never `anyOf`), because json-schema-to-typescript turns `oneOf` into a TS union and ignores
+`if`/`then`/`else`: `DataEntry` = `oneOf [FileEntry, SourceEntry]`; `Transform` = `oneOf` with the `op` discriminator;
+the Jaeger, Tempo and Zipkin queries = `oneOf [by-id shape, search shape]`. Each branch is `additionalProperties: false`
+with disjoint required keys, so a valid value matches exactly one branch. `if`/`then`/`else` is used only for
+constraints that produce no type (the panel rules in §3.6). Every subschema that holds an `if` also carries
+`type: "object"` and `properties` naming the keys the `if` tests, as Ajv strict mode requires.
+
+**Diagnostic mapper (A4; used by `parseSpec` and `checkQueryShape`).** Ajv reports errors from every `oneOf` branch,
+which would be noise. The mapper picks the intended branch by key presence, keeps only that branch's errors, and drops
+the `oneOf` error itself:
 - data entry: has `source` → `SourceEntry`, else `FileEntry`;
-- transforms: `discriminator` on `op`;
-- trace queries (in `checkQueryShape`): has `traceId` → by-id shape, else the search shape.
+- trace query: has `traceId` → the by-id shape, else the search shape;
+- transforms: the `op` discriminator already reports only the selected op's errors (an unknown `op` → `E_SCHEMA`
+  with did-you-mean over the ops).
+
+It also drops Ajv's own `if` keyword errors ("must match "then" schema") and reports only the errors from inside the
+`then`/`else` subschema.
 
 ### 3.2 Top level
 
@@ -352,7 +366,8 @@ export interface TimeRange {
 - **D-12 placement:** the spec does not state a source's connector type (that lives in `miraviz.sources.json`), so
   JSON Schema cannot express the rule. `v1.json` leaves `time` optional. The `E_TIME` validator rule enforces it,
   taking each entry's connector type from the sources config, or, when that file is absent, from the entry's snapshot
-  `provenance.connector` (§5.6). If neither gives the type, the check is skipped for that entry. A spec whose only
+  `provenance.connector`. In that case the rule runs in the post-data pass, after snapshots are loaded (§5.6). If
+  neither gives the type, the check is skipped for that entry. A spec whose only
   source-backed entries are `pprof-http` may omit `time`.
 - `now` is resolved once per command (`fetch`) or per request (live server). `render` and `validate` never resolve
   `now` against the clock: they use the ranges recorded in snapshots.
@@ -375,15 +390,18 @@ export interface SourceEntry {
   metricType?: MetricType;
 }
 ```
-Schema: `if: { required: ["source"] } then: SourceEntry else: FileEntry`, each `additionalProperties: false`. So
-`{ "file", "source" }` yields `E_UNKNOWN_FIELD` on `file`, and `{}` yields `E_SCHEMA` (missing `file`). `query` is
+Schema: `oneOf: [FileEntry, SourceEntry]` (titles `FileEntry`, `SourceEntry`), each `additionalProperties: false`;
+the diagnostic mapper (§3.1) picks the branch by the presence of `source`. So `{ "file", "source" }` yields
+`E_UNKNOWN_FIELD` on `file`, and `{}` yields `E_SCHEMA` (missing `file`). `query` is
 required in `SourceEntry`. At schema level `query` is only `{ "type": "object", "maxProperties": 8 }`. Its shape is
 checked by the `E_QUERY_SHAPE` rule against `$defs/query/<type>`. These `$defs` are in `v1.json` but no root property
 references them.
 
-Types (A4): generated with json-schema-to-typescript and `unreachableDefinitions: true`, so `$defs/query/*` produce
-`PrometheusQuery` … `PprofHttpQuery` and `QueryObject`. `Spec` keeps `query: Record<string, unknown>`. Code narrows it
-with the core type guard `isQueryOf(type, q): q is QueryOf<type>`, built on `checkQueryShape` (§3.5).
+Types (A4): generated with json-schema-to-typescript and `unreachableDefinitions: true`. Every `$defs/query/*` schema
+and every trace-query branch has a `title` equal to its TS name in §3.5 (`PrometheusQuery`, `JaegerTraceIdQuery`,
+`JaegerSearchQuery`, …, `QueryObject`), so the generated names are stable. `Spec` keeps
+`query: Record<string, unknown>`. Code narrows it with the core type guard `isQueryOf` (§3.5), built on
+`checkQueryShape`.
 
 ### 3.5 Query object shapes (per connector type)
 
@@ -408,16 +426,18 @@ export interface ElasticsearchQuery {
     labels?: string[];              // ≤ 20 items, each 1–128, unique
   };
 }
-export type JaegerQuery =
-  | { traceId: string }                                                     // ^[0-9a-fA-F]{16,32}$
-  | { service: string; operation?: string; tags?: Record<string, string>;  // service/operation 1–256; tags ≤ 20, values ≤ 256
-      minDuration?: string; limit: number };                               // minDuration: Duration; limit 1–100
-export type TempoQuery =
-  | { traceId: string }                                                     // ^[0-9a-fA-F]{16,32}$
-  | { traceql: string; limit: number };                                     // traceql 1–4096; limit 1–100
-export type ZipkinQuery =
-  | { traceId: string }                                                     // ^[0-9a-fA-F]{16,32}$
-  | { serviceName: string; spanName?: string; limit: number };             // names 1–256; limit 1–100
+export interface JaegerTraceIdQuery { traceId: string }                   // ^[0-9a-fA-F]{16,32}$
+export interface JaegerSearchQuery {
+  service: string; operation?: string; tags?: Record<string, string>;      // service/operation 1–256; tags ≤ 20, values ≤ 256
+  minDuration?: string; limit: number;                                     // minDuration: Duration; limit 1–100
+}
+export type JaegerQuery = JaegerTraceIdQuery | JaegerSearchQuery;
+export interface TempoTraceIdQuery { traceId: string }                    // ^[0-9a-fA-F]{16,32}$
+export interface TempoSearchQuery  { traceql: string; limit: number }     // traceql 1–4096; limit 1–100
+export type TempoQuery = TempoTraceIdQuery | TempoSearchQuery;
+export interface ZipkinTraceIdQuery { traceId: string }                   // ^[0-9a-fA-F]{16,32}$
+export interface ZipkinSearchQuery { serviceName: string; spanName?: string; limit: number }   // names 1–256; limit 1–100
+export type ZipkinQuery = ZipkinTraceIdQuery | ZipkinSearchQuery;
 export interface PyroscopeQuery    { query: string }                        // 1–4096: "<profile type>{<label selector>}"
 export interface PprofHttpQuery {
   profile: 'cpu' | 'heap' | 'allocs' | 'goroutine' | 'mutex' | 'block';
@@ -426,6 +446,14 @@ export interface PprofHttpQuery {
 export type QueryObject =
   | PrometheusQuery | LokiQuery | VictoriaLogsQuery | ElasticsearchQuery
   | JaegerQuery | TempoQuery | ZipkinQuery | PyroscopeQuery | PprofHttpQuery;
+
+/** In core (hand-written, not generated). */
+export interface QueryByType {
+  prometheus: PrometheusQuery; loki: LokiQuery; victorialogs: VictoriaLogsQuery; elasticsearch: ElasticsearchQuery;
+  jaeger: JaegerQuery; tempo: TempoQuery; zipkin: ZipkinQuery; pyroscope: PyroscopeQuery; 'pprof-http': PprofHttpQuery;
+}
+export type QueryOf<T extends ConnectorType> = QueryByType[T];
+export declare function isQueryOf<T extends ConnectorType>(type: T, q: unknown): q is QueryOf<T>;   // checkQueryShape(type, q).length === 0
 
 /** In core. Pure; used by the E_QUERY_SHAPE rule and by connectors. */
 export interface QueryShapeIssue { pointer: string /* relative to the query object */; message: string }
@@ -652,7 +680,7 @@ schema violation → `E_SOURCES_CONFIG`. The pointer is into the sources file an
 **When the file is required:** only `fetch`, `serve --live` and `sources list|test` need it; for them a missing file
 → `E_SOURCES_CONFIG`. `validate` and `render` work without it (the D-06 share-snapshots flow). In that case
 `E_SOURCE_UNKNOWN` is skipped, and the connector type for `E_QUERY_SHAPE` and the D-12 time rule comes from each
-entry's snapshot `provenance.connector`.
+entry's snapshot `provenance.connector`, so those two rules run in the post-data pass (§5.6).
 
 **Lazy resolution:** only the sources used by the entries being fetched are resolved (`resolveSource`). A missing env
 var for an unused source never fails.
@@ -1161,12 +1189,14 @@ export interface Rule {
   readonly id: string;                          // kebab-case, unique
   readonly codes: readonly DiagnosticCode[];
   readonly phase: 'reference' | 'semantic';
+  /** true for `time` and `query-shape`: with ctx.sources null they move from 'reference' to the post-data pass. */
+  readonly needsConnectorType?: boolean;
   check(ctx: RuleContext): Diagnostic[];        // pure
 }
 export declare const RULES: readonly Rule[];
 
 export declare function parseSpec(text: string, file: string): { spec?: Spec; diagnostics: Diagnostic[] };   // E_SPEC_PARSE, E_SCHEMA, E_UNKNOWN_FIELD
-export declare function runRules(ctx: RuleContext, phase: Rule['phase']): Diagnostic[];
+export declare function runRules(ctx: RuleContext, phase: Rule['phase'] | 'post-data'): Diagnostic[];
 export declare function sortDiagnostics(d: Diagnostic[]): Diagnostic[];
 export declare function didYouMean(input: string, candidates: readonly string[], max?: number /* 3 */): string[];
 
@@ -1183,10 +1213,14 @@ Phases, in order. Each phase runs only if the earlier phases produced no errors,
 1. **parse:** JSON parse → `E_SPEC_PARSE` (pointer `""`, message has line:column).
 2. **schema:** `v1.json` → `E_UNKNOWN_FIELD` (an `additionalProperties` violation; suggestion = did-you-mean over
    the allowed names at that location) or `E_SCHEMA` (every other keyword: type, enum, pattern, length, range,
-   required, oneOf, if/then). For enum violations the suggestion lists did-you-mean over the enum.
+   required, `then`/`else` contents, the selected `oneOf` branch, per the §3.1 mapper). For enum violations the
+   suggestion lists did-you-mean over the enum.
 3. **reference:** rules with `phase: 'reference'` (no data needed).
 4. **data:** the pipeline loads each entry (`EntryState`). This phase emits load diagnostics, `E_NO_SNAPSHOT`,
    `W_STALE_SNAPSHOT` and `W_TRUNCATED`.
+   - **post-data pass:** only when the sources config is absent (`ctx.sources === null`). Runs the rules with
+     `needsConnectorType` (`time`, `query-shape`), which phase 3 skipped, taking connector types from the loaded
+     entries' `provenance.connector`. With the config present these rules run in phase 3 and this pass is empty.
 5. **semantic:** the pipeline runs transforms per panel input, then rules with `phase: 'semantic'`. Panels whose
    inputs are not all loaded are skipped.
 
@@ -1202,9 +1236,9 @@ Rules (binding trigger conditions):
 |---|---|---|---|---|
 | `duplicate-id` | `E_DUPLICATE_ID` | reference | two panels share an `id` | `/panels/<i>/id` (second occurrence) |
 | `data-ref` | `E_UNKNOWN_DATA_REF` | reference | `panel.data` item or `diff.baseline` not a key of `data` | the reference |
-| `time` | `E_TIME` | reference | D-12 rule (§3.2) violated; `from ≥ to` when both are absolute or both relative (relative compares offsets; a mixed pair is checked when `fetch`/live resolves it, also as `E_TIME`); `window.start ≥ end` | `/time` or the field |
+| `time` | `E_TIME` | reference (post-data without the sources config) | D-12 rule (§3.2) violated; `from ≥ to` when both are absolute or both relative (relative compares offsets; a mixed pair is checked when `fetch`/live resolves it, also as `E_TIME`); `window.start ≥ end` | `/time` or the field |
 | `source-unknown` | `E_SOURCE_UNKNOWN` | reference | `source` not in the sources config (skipped when the config is absent, §4) | `/data/<id>/source` |
-| `query-shape` | `E_QUERY_SHAPE` | reference | `checkQueryShape(type, query)` returns issues; `type` from the config, else from the snapshot `provenance.connector` (that lookup runs in the data phase); skipped if neither exists | `/data/<id>/query<issue.pointer>` |
+| `query-shape` | `E_QUERY_SHAPE` | reference (post-data without the sources config) | `checkQueryShape(type, query)` returns issues; `type` from the config, else from the snapshot `provenance.connector` (then the rule runs in the post-data pass); skipped if neither exists | `/data/<id>/query<issue.pointer>` |
 | `path` | `E_PATH` | reference | `file` resolves outside cwd (after `realpath`) | `/data/<id>/file` |
 | `intent-chart` | `E_INTENT_CHART_MISMATCH` | reference | chart not in the intent → charts table (§3.6) | `/panels/<i>/chart` |
 | `transform-kind` | `E_TRANSFORM_KIND` | semantic | `TransformOutcome` error of that code | `/panels/<i>/transform/<j>/op` |
@@ -1274,7 +1308,7 @@ export interface PageInput {
   version: string;                // miraviz version (generator meta)
 }
 export declare function renderPage(input: PageInput): string;            // deterministic
-export declare function cspFor(mode: 'snapshot' | 'live'): string;
+export declare function cspFor(mode: 'snapshot' | 'live'): string;    // returns CSP_SNAPSHOT or CSP_LIVE (core)
 export declare const TABLE_WIDGET_JS: string;                            // virtualized table; registers window.miravizWidgets.table
 export declare function renderTableSvg(t: TableData, theme: ThemeTokens, width: number, maxRows?: number /* 50 */): SvgNode;
 /** Snapshot: { maxRows: SNAPSHOT_LOG_TABLE_MAX_ROWS, messageMax: SNAPSHOT_LOG_MESSAGE_MAX }.
@@ -1286,7 +1320,7 @@ export declare function logTableData(d: LogData, caps: { maxRows?: number; maxBy
 //   LIVE_LOG_TABLE_MAX_BYTES    = 16777216   (16 MiB of canonical TableData JSON per live response)
 ```
 
-CSP (exact strings):
+CSP (exact strings; declared in core as `CSP_SNAPSHOT` and `CSP_LIVE`):
 - snapshot: `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'`
 - live: `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'`
 
@@ -1370,6 +1404,13 @@ Serializer rules:
   `<g transform="translate(x,y)">`.
 - Composition: header band 72 px, gap `theme.space.gap`. Panel cell width = `(width − (columns+1)·gap)/columns`.
   Rows are as tall as their tallest panel.
+- **Id namespacing in `composeSvg`:** flame, waterfall and table renderers may emit `id`s (e.g. on `clipPath`)
+  without a prefix. `composeSvg` walks every panel body's `SvgElement` nodes (`panelIndex` = the index in
+  `input.panels`, the same index the pipeline passes to `renderOptionSvg`) and rewrites each `id="X"` to
+  `p<panelIndex>-e<n>` (n counts first occurrences in document order from 0), and every reference in an attribute
+  value (`url(#X)`) to match. `SvgRaw` nodes are left alone: `renderOptionSvg` already namespaced them as
+  `p<panelIndex>-<n>` (§5.5), and the `e` keeps the two sets apart. Renderers therefore need not make ids unique across
+  panels, only within their own body.
 
 ```ts
 // ---------- @miraviz/themes ----------
@@ -1675,8 +1716,9 @@ export interface SnapshotFile {
 }
 
 export declare function snapshotPath(cwd: string, specPath: string, dataId: string): string;
-//   → <cwd>/.miraviz/snapshots/<spec path relative to cwd, POSIX, minus ".miraviz.json" (else ".json")>/<dataId>.json
-//   e.g. spec a/x.miraviz.json, entry latency → .miraviz/snapshots/a/x/latency.json  (b/x.miraviz.json cannot collide)
+//   → <cwd>/.miraviz/snapshots/<spec path relative to cwd, POSIX, minus a trailing ".miraviz.json" only>/<dataId>.json
+//   e.g. a/x.miraviz.json → .miraviz/snapshots/a/x/latency.json; a/x.json → .miraviz/snapshots/a/x.json/latency.json
+//   (other extensions are kept, so a/x.json and a/x.miraviz.json never share a directory; b/x.miraviz.json never collides)
 export declare function serializeDataset(d: Dataset): SerializedDataset;
 export declare function deserializeDataset(d: SerializedDataset): Dataset;
 /** E_FILE_NOT_FOUND, E_FILE_TOO_LARGE (MAX_FILE_BYTES), E_PARSE: bad JSON, duplicate keys, miravizSnapshot !== 1, or a
@@ -1715,7 +1757,8 @@ export interface CodeInfo {
   code: DiagnosticCode;
   severity: Severity;
   exit: 0 | 1 | 2 | 3 | 4 | null;          // null: HTTP-only codes
-  http: number;                            // live API status; 422 for every E_* without its own status in the table
+  http: number | null;                     // live API status: null for W_*; 422 for every E_* without its own status;
+                                           // E_REQUEST: 400, and the emitter (server check, §10.2) picks 405 / 413 / 415
   message: string;                         // template; {placeholders} filled by the emitter
   suggestion?: string;                     // template
 }
@@ -1727,7 +1770,8 @@ export declare function exitCodeFor(diagnostics: Diagnostic[]): 0 | 1 | 2 | 3 | 
 When several apply: **3 > 2 > 4 > 1 > 0**. Errors from a backend response never surface as exit 2: connectors wrap
 adapter `E_PARSE` → `F_QUERY` and oversize → `F_LIMIT` (§5.2).
 
-**HTTP status in the live API:** the HTTP column below. An `–` there means **422** (e.g. `E_PARSE` from a file
+**HTTP status in the live API:** the HTTP column below. Warnings (`W_*`) have `http: null`: they never set a status.
+For an error, an `–` there means **422** (e.g. `E_PARSE` from a file
 entry, `E_TRANSFORM_KIND`, `E_UNKNOWN_LABEL`, `E_SIGNAL_CHART_MISMATCH`, `E_FILE_NOT_FOUND`, `E_OUTPUT_TOO_LARGE`
 during "Save snapshot").
 
@@ -1774,7 +1818,7 @@ during "Save snapshot").
 | `W_SNAPSHOTS_NOT_IGNORED` | warning | 0 | – | `.miraviz/ is not in .gitignore; snapshots may contain sensitive data` | `add ".miraviz/" to .gitignore` |
 | `E_TOKEN` | error | – | 401 | `missing or invalid session token` | – |
 | `E_HOST` | error | – | 403 | `host or origin not allowed` | – |
-| `E_REQUEST` | error | – | 400 / 405 / 413 / 415 | `{detail}` (unknown field, bad value, method, size, content type) | – |
+| `E_REQUEST` | error | – | 400 (emitter picks 405 / 413 / 415, §10.2) | `{detail}` (unknown field, bad value, method, size, content type) | – |
 | `E_NOT_FOUND` | error | – | 404 | `not found` | – |
 
 Every code in this table gets a failing-fixture test (CLAUDE.md), except `E_INTERNAL`, which no valid fixture can
@@ -1865,7 +1909,7 @@ Missing `from`/`to` → `spec.time`. Timeless panels (pprof-http, files) ignore 
 - Response body cap 32 MiB: a larger payload → 502 `F_LIMIT`. Log tables are capped earlier (§6), so a log panel
   shows truncation rather than failing.
 - Headers on every response: `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`,
-  `Referrer-Policy: no-referrer`. HTML: `Content-Security-Policy` = the live CSP (§5.8). JSON:
+  `Referrer-Policy: no-referrer`. HTML: `Content-Security-Policy` = `CSP_LIVE` (core, §5.8). JSON:
   `Content-Type: application/json; charset=utf-8` and `Content-Security-Policy: default-src 'none'`.
 - Per-source concurrency (`maxConcurrency`) and timeouts come from the source limits (shared `HttpClient`).
 - Logs (stderr): method, path without query string, status, duration. Never the token, bodies or secrets. Silent
@@ -1976,7 +2020,7 @@ export declare function fnv1a32(s: string): number;
 44. Monotonic-check details for metric type inference (≥ 3 points, ≤ 1 reset).
 45. Units are inferred from metric-name suffixes and the OTLP unit.
 46. Truncation keeps the latest points, the newest logs, and the first series/spans/traces in input order.
-47. ~~Files use DEFAULT_LIMITS~~ **Decided by the user as D-13:** files use `FILE_LIMITS` (200 000 points/series, 5 000 series, 1 000 000 log lines, 100 000 spans/trace, 1 000 traces), bounded by the 500 MB file cap.
+47. ~~Files use DEFAULT_LIMITS~~ **Decided by the user as D-13 (as updated):** `FILE_LIMITS` raises only points per series, to 200 000, bounded by the 500 MB file cap. Series, log lines, spans per trace and traces keep the fetch limits (500 / 100 000 / 10 000 / 100) and truncate with `W_TRUNCATED`.
 48. Tempo search fetches every found trace by id, so search results carry full spans.
 49. A VictoriaLogs stats query is detected only by an explicit `| stats` pipe; the SK2 guide must always write it.
 50. Pyroscope is queried through `SelectMergeProfile` with a hand-encoded protobuf request (Connect, `application/proto`); the response is raw pprof; the query is split at its first `{`.
@@ -2023,7 +2067,7 @@ export declare function fnv1a32(s: string): number;
 91. Ids and source names must start with a letter.
 92. Duplicate JSON keys are rejected (`E_SPEC_PARSE` / `E_SOURCES_CONFIG` / `E_REQUEST`).
 93. Without `miraviz.sources.json`, `validate`/`render` use snapshot provenance for connector types.
-94. SSR SVG ids are rewritten to `p<panelIndex>-<n>`.
+94. SSR SVG ids are rewritten to `p<panelIndex>-<n>`; `composeSvg` rewrites other panel-body ids to `p<panelIndex>-e<n>`.
 95. The HTTP client does not follow redirects, counts decoded bytes, and scrubs secrets from error text.
 96. `sanitizeText` is applied to untrusted text in diagnostics, summaries and terminal output.
 97. Loki pages are at most 5 000 entries, paged backward with boundary de-duplication.
@@ -2032,11 +2076,17 @@ export declare function fnv1a32(s: string): number;
 100. `filter` regexes reject backreferences, lookarounds and nested quantifiers, and match at most the first 1024 chars of a value.
 101. Live `:id` is looked up before body checks; `PageConfig` carries the resolved `ThemeTokens`.
 102. Widget and page behaviours are listed in §5.8, with the data each needs.
+103. Schema unions stay `oneOf` (for type generation); a diagnostic mapper picks the branch by key presence and drops the other branches' errors and Ajv's `if` errors.
+104. `CSP_SNAPSHOT` and `CSP_LIVE` are core constants; `html.cspFor` returns them and `server` sends `CSP_LIVE`.
+105. Without the sources config, the `time` and `query-shape` rules run in a post-data pass after snapshots load.
+106. Snapshot directories strip only a trailing `.miraviz.json` from the spec path.
+107. `CodeInfo.http` is `null` for warnings; `E_REQUEST` defaults to 400 and the server check picks 405/413/415.
 
 ## Questions for the user
 
 None open. The user resolved D-11 to D-15 (D-13, D-14 and D-15 came from the qa review of this PR):
-- **D-13** (file limits): §2 `FILE_LIMITS`, §5.1.
+- **D-13** (file limits): §2 `FILE_LIMITS` raises only points per series (200 000); the other limits equal the fetch
+  limits (§5.1).
 - **D-14** (ECharts bundle): one prebuilt `ECHARTS_BUNDLE_JS` with every chart type, inlined only when a page has an
   ECharts panel (§1.1, §5.5, §5.8).
 - **D-15** (panel `data`): a string or a list of 1–4 data ids (§3.6).
@@ -2072,7 +2122,7 @@ it was chosen; it is named below.
 - **Q08:** `Id`/`SourceName` start with a letter (§3.1). Records are null-prototype with sorted keys; output always
   goes through `canonicalJson`/explicit sorts (§2).
 - **Q09:** duplicate keys → `E_SPEC_PARSE` (spec), `E_SOURCES_CONFIG` (sources), `E_REQUEST` (live body) (§3.2, §4, §10.2).
-- **Q10:** `if/then/else` on required keys instead of `oneOf`; errors come only from the selected branch, as defined
+- **Q10:** (superseded by N1) `if/then/else` on required keys instead of `oneOf`; errors come only from the selected branch, as defined
   for data entries, transforms and trace queries (§3.1, §3.4).
 - **Q11:** `Spec` keeps `query: Record<string, unknown>`. Query types are generated with `unreachableDefinitions: true`
   and narrowed with `isQueryOf` (§3.4).
@@ -2125,3 +2175,23 @@ it was chosen; it is named below.
   (§5.8); `fetch --data <file id>` → `E_USAGE` (§5.10, §9); lazy source resolution (§4); `E_COUNTER_NO_RATE`
   suggestion mentions the `metricType` override; `E_INTERNAL` exempt from the fixture rule and tested by injection
   (§8); the examples build copy step is owned by X1 (§9).
+- **N1:** unions are `oneOf` again so json-schema-to-typescript generates `DataEntry` and the trace-query unions; the
+  Q10 noise is handled by the diagnostic mapper, which picks the branch by `source` / `traceId` presence and drops the
+  other branch's errors (§3.1, §3.4, §5.6).
+- **N2:** `CSP_SNAPSHOT` and `CSP_LIVE` declared in core; `cspFor` returns them; `server` sends `CSP_LIVE` (§1.3, §5.8, §10.3).
+- **N3:** the "never oneOf" line is reworded; any subschema with `if` carries `type: "object"` and `properties`, and
+  the mapper drops Ajv's own `if` errors (§3.1).
+- **N4:** `raster → core` allowed, type-only, for `RasterizeFn` (§1.2).
+- **N5:** `QueryByType`, `QueryOf<T extends ConnectorType>` and a generic `isQueryOf` declared; trace queries split into
+  named by-id/search interfaces; every query `$defs` schema and branch has a `title` equal to its TS name (§3.4, §3.5).
+- **N6:** without the sources config, `time` and `query-shape` (`needsConnectorType`) run in a post-data pass after
+  snapshots load; `runRules` accepts `'post-data'` (§3.3, §4, §5.6).
+- **N7:** `composeSvg` rewrites ids in every panel body's `SvgElement` nodes to `p<panelIndex>-e<n>` with `url(#…)`
+  references; ECharts `SvgRaw` keeps its `p<panelIndex>-<n>` ids (§5.9).
+- **N8:** D-13 updated as the user decided: `FILE_LIMITS` raises only points per series (200 000); series, log lines,
+  spans per trace and traces use the fetch limits (500 / 100 000 / 10 000 / 100) with `W_TRUNCATED` (§2, choice 47).
+- **N9:** header cites D-01..D-15; X1 added to the §3, §5, §8 and §9 consumer rows (§0).
+- **N10:** `snapshotPath` strips only a trailing `.miraviz.json`, so `a/x.json` and `a/x.miraviz.json` map to
+  different directories (§7). `specName` for output files is unchanged.
+- **N11:** `CodeInfo.http` is `number | null` (null for `W_*`); `E_REQUEST` is 400 by default and the emitting server
+  check picks 405 / 413 / 415 (§8).
