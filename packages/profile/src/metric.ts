@@ -135,9 +135,14 @@ function stats(d: MetricData): Stats {
   };
 }
 
+const ZONED_ISO = /^\d{4}-\d\d-\d\d(?:T\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:\d\d))?$/;
+
 /** Snapshot range strings are unchecked input: re-emit as ISO when they parse, else sanitize (Q01). */
 export function isoOrSanitized(text: string): string {
-  const ms = Date.parse(text);
+  // Only a calendar date or a date-time that carries Z or an offset is zone-safe; anything else would be read as
+  // local time by Date.parse (plan §10.3), so it is sanitized instead.
+  // eslint-disable-next-line no-restricted-properties -- zone-safe: the text is zone-checked or suffixed with Z above
+  const ms = ZONED_ISO.test(text) ? Date.parse(text) : NaN;
   return Number.isFinite(ms) && Math.abs(ms) <= MAX_MS
     ? new Date(ms).toISOString()
     : sanitizeText(text, 40);

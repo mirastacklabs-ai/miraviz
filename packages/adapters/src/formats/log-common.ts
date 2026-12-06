@@ -47,6 +47,7 @@ export function parseLogTime(v: unknown): number | undefined {
   let iso = s.replace(/^(\d{4}-\d\d-\d\d) /, "$1T").replace(",", ".");
   const hasTime = iso.includes("T");
   if (hasTime && !HAS_ZONE.test(iso)) iso += "Z";
+  // eslint-disable-next-line no-restricted-properties -- zone-safe: the text is zone-checked or suffixed with Z above
   const ms = Date.parse(iso);
   return Number.isNaN(ms) ? undefined : inRange(Math.floor(ms));
 }
