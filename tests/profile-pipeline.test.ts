@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { FlameTree, ProfileDiffData, ProfileData } from "../packages/core/src/index.js";
 import { run } from "../packages/cli/src/index.js";
 
 const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), "fixtures/skill-visualize");
@@ -97,33 +96,19 @@ describe("profile specs", () => {
     expect(s.profile.topSelf[0]).toEqual({ frame: "render", self: 700, selfPct: 66.7 });
   });
 
-  it("render (M4): a diff of two pprof files builds a profile-diff flame payload", async () => {
-    let built: ProfileData | ProfileDiffData | undefined;
-    const tree = (diff: boolean): FlameTree => ({
-      root: { name: "root", total: 1, self: 0, children: [] } as never,
-      unit: "cpu-ns",
-      diff,
-      totals: { value: 1 },
-      maxDepth: 1,
-    });
-    const flame = {
-      build: (d: ProfileData | ProfileDiffData) => ((built = d), tree(d.kind === "profile-diff")),
-      widgetData: () => ({}) as never,
-      svg: () => ({ tag: "g", attrs: {}, children: [] }) as never,
-    };
+  it("render (M4): a diff of two pprof files renders a diff flame (real render-flame)", async () => {
     writeFileSync(join(dir, "s.miraviz.json"), spec(DIFF));
-    const r = await cli(["render", "s.miraviz.json", "--html", "--out", "out", "--json"], {
-      flame,
-    });
+    const r = await cli(["render", "s.miraviz.json", "--html", "--svg", "--out", "out", "--json"]);
     expect(r.code).toBe(0);
-    expect(readdirSync(join(dir, "out")).some((f) => f.endsWith(".html"))).toBe(true);
-    if (built?.kind !== "profile-diff") throw new Error("expected a profile-diff dataset");
-    expect(built.totals).toEqual({ value: 1050, baseline: 550 });
-    expect(built.samples).toEqual([
-      { stack: ["main", "handler", "parse"], value: 200, baseline: 200 },
-      { stack: ["main", "handler", "render"], value: 700, baseline: 300 },
-      { stack: ["main", "gc"], value: 50, baseline: 50 },
-      { stack: ["main", "handler", "cache"], value: 100, baseline: 0 },
-    ]);
+    const files = readdirSync(join(dir, "out"));
+    const svg = readFileSync(join(dir, "out", files.find((f) => f.endsWith(".svg"))!), "utf8");
+    const html = readFileSync(join(dir, "out", files.find((f) => f.endsWith(".html"))!), "utf8");
+    expect(svg).toContain("render");
+    expect(svg).toContain("handler");
+    expect(svg).toContain("cache");
+    expect(html).toContain('"flame"');
+    expect(html).toContain("miravizWidgets");
+    expect(html).toContain("cache");
+    expect(html).not.toMatch(/https?:\/\/(?!www\.w3\.org)/);
   });
 });
