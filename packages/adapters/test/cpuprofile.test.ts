@@ -58,6 +58,44 @@ describe("cpuprofile adapter", () => {
     const r = await parse(prof({ samples: [3, 4], timeDeltas: [0, -5] }));
     expect((r.dataset as { samples: unknown[] }).samples).toEqual([]);
   });
+  it("E_PARSE (quickly) on a 200k-node linear chain, and on a cycle", async () => {
+    const n = 200_000;
+    const chain = Array.from({ length: n }, (_, i) => ({
+      id: i + 1,
+      callFrame: { functionName: `f${i}` },
+      ...(i > 0 ? { parent: i } : {}),
+    }));
+    const t0 = Date.now();
+    expect(await code(parse(prof({ nodes: chain, samples: [n], timeDeltas: [5] })))).toBe(
+      "E_PARSE",
+    );
+    expect(Date.now() - t0).toBeLessThan(20_000);
+    const cyc = [
+      { id: 1, callFrame: { functionName: "a" }, parent: 2 },
+      { id: 2, callFrame: { functionName: "b" }, parent: 1 },
+    ];
+    expect(await code(parse(prof({ nodes: cyc, samples: [1], timeDeltas: [5] })))).toBe("E_PARSE");
+  });
+
+  it("accepts a chain at the depth cap and rounds ns to integers", async () => {
+    const n = 100_000;
+    const chain = Array.from({ length: n }, (_, i) => ({
+      id: i + 1,
+      callFrame: { functionName: "f" },
+      ...(i > 0 ? { parent: i } : {}),
+    }));
+    expect(await code(parse(prof({ nodes: chain, samples: [n], timeDeltas: [5] })))).toBe("ok");
+    const r = await parse(prof({ samples: [3], timeDeltas: [1.0004] }));
+    expect((r.dataset as { samples: Array<{ value: number }> }).samples[0]?.value).toBe(1000);
+  });
+
+  it("E_PARSE when summed values pass 2^53", async () => {
+    const big = Number.MAX_SAFE_INTEGER / 1000;
+    expect(await code(parse(prof({ samples: [3, 3], timeDeltas: [big * 0.6, big * 0.6] })))).toBe(
+      "E_PARSE",
+    );
+  });
+
   it("is deterministic across chunking", async () => {
     const t = prof();
     expect(JSON.stringify(await parse(t))).toBe(

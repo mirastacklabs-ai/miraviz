@@ -1,6 +1,6 @@
 import { MiravizError } from "@miraviz/core";
 import type { Adapter, ProfileSample } from "@miraviz/core";
-import { NO_TRUNCATION, capBytes, headText } from "./profile-common.js";
+import { NO_TRUNCATION, addSafe, capBytes, headText } from "./profile-common.js";
 
 const MAX_LINE_BYTES = 1024 * 1024;
 const LINE = /^(\S.*) (\d+)$/;
@@ -32,6 +32,7 @@ export const collapsedAdapter: Adapter = {
     let carryBytes = 0;
     let first = true;
     let sawStack = false;
+    let total = 0;
 
     const handle = (raw: string): void => {
       lineNo++;
@@ -41,6 +42,8 @@ export const collapsedAdapter: Adapter = {
         if (line.charCodeAt(0) === 0xfeff) line = line.slice(1);
       }
       if (line.trim() === "") return;
+      if (raw.length > MAX_LINE_BYTES || Buffer.byteLength(raw) > MAX_LINE_BYTES)
+        throw bad(`line ${lineNo} is longer than ${MAX_LINE_BYTES} bytes`);
       const m = LINE.exec(line);
       if (!m) throw bad(`line ${lineNo} is not "<frame>;<frame> <count>"`);
       sawStack = true;
@@ -49,18 +52,25 @@ export const collapsedAdapter: Adapter = {
       const value = Number(m[2]);
       if (!Number.isSafeInteger(value)) throw bad(`line ${lineNo} has a count that is too large`);
       if (value <= 0) return;
+      total = addSafe(total, value, "collapsed");
       const key = stack.join(";");
       const hit = byStack.get(key);
       if (hit) hit.value += value;
       else byStack.set(key, { stack, value });
     };
     const feed = (text: string): void => {
-      const parts = (carry + text).split("\n");
-      carry = parts.pop() as string;
-      carryBytes = Buffer.byteLength(carry);
+      if (!text.includes("\n")) {
+        // No line break: just extend the partial line (no re-splitting, so 1-byte chunks stay linear).
+        carry += text;
+        carryBytes += Buffer.byteLength(text);
+      } else {
+        const parts = (carry + text).split("\n");
+        carry = parts.pop() as string;
+        carryBytes = Buffer.byteLength(carry);
+        for (const p of parts) handle(p);
+      }
       if (carryBytes > MAX_LINE_BYTES)
         throw bad(`line ${lineNo + 1} is longer than ${MAX_LINE_BYTES} bytes`);
-      for (const p of parts) handle(p);
     };
 
     try {
@@ -69,7 +79,8 @@ export const collapsedAdapter: Adapter = {
       }
       feed(decoder.decode());
     } catch (e) {
-      if (e instanceof TypeError) throw new MiravizError("E_PARSE", "invalid UTF-8 in input");
+      if ((e as { code?: string }).code === "ERR_ENCODING_INVALID_ENCODED_DATA")
+        throw new MiravizError("E_PARSE", "invalid UTF-8 in input");
       throw e;
     }
     if (carry !== "") handle(carry);

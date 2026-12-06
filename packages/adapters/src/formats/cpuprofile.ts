@@ -1,6 +1,6 @@
 import { MiravizError, streamJsonArray } from "@miraviz/core";
 import type { Adapter, JsonValue, ProfileSample } from "@miraviz/core";
-import { NO_TRUNCATION, headText } from "./profile-common.js";
+import { MAX_STACK_DEPTH, NO_TRUNCATION, addSafe, headText, scaled } from "./profile-common.js";
 
 function bad(detail: string): MiravizError {
   return new MiravizError("E_PARSE", `invalid cpuprofile: ${detail}`);
@@ -68,33 +68,50 @@ export const cpuprofileAdapter: Adapter = {
     if (samples.length !== deltas.length) throw bad("samples and timeDeltas differ in length");
     for (const [c, p] of children) if (!parent.has(c)) parent.set(c, p);
 
+    // Walks up from the node until a cached ancestor stack (or the root); builds the stack from it.
     const stacks = new Map<number, string[]>();
     const stackOf = (id: number): string[] => {
       const cached = stacks.get(id);
       if (cached) return cached;
-      const chain: string[] = [];
+      const chain: number[] = [];
+      let base: string[] = [];
       const seen = new Set<number>();
       for (let cur: number | undefined = id; cur !== undefined; cur = parent.get(cur)) {
-        const n = names.get(cur);
-        if (n === undefined) throw bad(`unknown node id ${cur}`);
+        const hit = stacks.get(cur);
+        if (hit) {
+          base = hit;
+          break;
+        }
+        if (!names.has(cur)) throw bad(`unknown node id ${cur}`);
         if (seen.has(cur)) throw bad(`node ${cur} is its own ancestor`);
         seen.add(cur);
-        chain.push(n);
+        chain.push(cur);
+        if (chain.length + base.length > MAX_STACK_DEPTH) {
+          throw bad(`stack deeper than ${MAX_STACK_DEPTH} frames`);
+        }
       }
-      chain.reverse();
-      stacks.set(id, chain);
-      return chain;
+      if (chain.length + base.length > MAX_STACK_DEPTH) {
+        throw bad(`stack deeper than ${MAX_STACK_DEPTH} frames`);
+      }
+      const out = base.slice();
+      for (let k = chain.length - 1; k >= 0; k--) out.push(names.get(chain[k] as number) as string);
+      stacks.set(id, out);
+      return out;
     };
 
-    // Samples of one node share a stack; their values are summed in first-seen node order.
+    // Samples of one node share a stack; their values are summed in first-seen node order. The sample and
+    // timeDeltas arrays arrive as separate arrays (either order, possibly before nodes), so both are held;
+    // each is a flat array of numbers.
     const byNode = new Map<number, ProfileSample>();
+    let total = 0;
     samples.forEach((id, i) => {
-      const ns = (deltas[i] as number) * 1000;
+      const ns = scaled(deltas[i] as number, 1000, "cpu-ns", "cpuprofile");
       const hit = byNode.get(id);
       if (ns <= 0) {
         stackOf(id); // still validates the node
         return;
       }
+      total = addSafe(total, ns, "cpuprofile");
       if (hit) hit.value += ns;
       else byNode.set(id, { stack: stackOf(id), value: ns });
     });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { collapsedAdapter } from "../src/formats/collapsed.js";
-import { OPTS, chunks } from "./helpers.js";
+import { OPTS, chunks, one } from "./helpers.js";
 
 const parse = (t: string, opts = OPTS) => collapsedAdapter.parse(chunks(t, 5), opts);
 const enc = (t: string) => ({ head: new TextEncoder().encode(t) });
@@ -53,6 +53,18 @@ describe("collapsed adapter", () => {
       await code(collapsedAdapter.parse(chunks(Uint8Array.of(0x61, 0xff, 0x20, 0x31), 2), OPTS)),
     ).toBe("E_PARSE");
     expect(await code(parse("a".repeat(1024 * 1024 + 10)))).toBe("E_PARSE");
+  });
+  it("enforces the 1 MiB line cap on every line, whatever the chunking", async () => {
+    const long = `${"a".repeat(1024 * 1024 + 1)} 1\n`;
+    const text = `ok 1\n${long}`;
+    expect(await code(collapsedAdapter.parse(one(text), OPTS))).toBe("E_PARSE");
+    expect(await code(collapsedAdapter.parse(chunks(text, 1), OPTS))).toBe("E_PARSE");
+    expect(await code(collapsedAdapter.parse(chunks(text, 4096), OPTS))).toBe("E_PARSE");
+    const fine = `${"a".repeat(1000)} 1\n`;
+    expect(await code(collapsedAdapter.parse(chunks(fine, 1), OPTS))).toBe("ok");
+  });
+  it("E_PARSE when counts sum past 2^53", async () => {
+    expect(await code(parse("a 9007199254740991\na 1\n"))).toBe("E_PARSE");
   });
   it("E_FILE_TOO_LARGE over the byte cap", async () => {
     expect(await code(parse("a;b 1\nc;d 2\n", { ...OPTS, maxBytes: 5 }))).toBe("E_FILE_TOO_LARGE");

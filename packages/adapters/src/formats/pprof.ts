@@ -1,7 +1,18 @@
+import { Readable } from "node:stream";
 import { gunzipSync, constants, createGunzip } from "node:zlib";
 import { MiravizError, protoReader } from "@miraviz/core";
 import type { Adapter, ProfileSample } from "@miraviz/core";
-import { NO_TRUNCATION, collect, scaled, unitInfo } from "./profile-common.js";
+import {
+  MAX_STACK_DEPTH,
+  NO_TRUNCATION,
+  addSafe,
+  capBytes,
+  scaled,
+  unitInfo,
+} from "./profile-common.js";
+
+/** detect() inflates at most about this much of the head. */
+const DETECT_OUTPUT_BYTES = 1024 * 1024;
 
 // pprof Profile (profile.proto) field numbers.
 const P_SAMPLE_TYPE = 1;
@@ -17,9 +28,19 @@ function bad(detail: string): MiravizError {
 
 const isGzip = (b: Uint8Array): boolean => b.byteLength >= 2 && b[0] === 0x1f && b[1] === 0x8b;
 
-/** Repeated varint field: either one unpacked varint or a packed length-delimited run. */
-function pushVarints(out: bigint[], f: { wireType: number; value: bigint | Uint8Array }): void {
+/** Repeated varint field: either one unpacked varint or a packed length-delimited run. More than `max`
+ *  elements is E_PARSE. */
+function pushVarints(
+  out: bigint[],
+  f: { wireType: number; value: bigint | Uint8Array },
+  max: number,
+  what: string,
+): void {
+  const room = (): void => {
+    if (out.length >= max) throw bad(`sample has more than ${max} ${what}`);
+  };
   if (typeof f.value === "bigint") {
+    room();
     out.push(f.value);
     return;
   }
@@ -33,6 +54,7 @@ function pushVarints(out: bigint[], f: { wireType: number; value: bigint | Uint8
       shift += 7n;
       if (shift > 63n) throw bad("varint longer than 10 bytes");
     } else {
+      room();
       out.push(v);
       v = 0n;
       shift = 0n;
@@ -132,22 +154,28 @@ function decode(buf: Uint8Array): { samples: ProfileSample[]; unit: "cpu-ns" | "
   };
 
   const samples: ProfileSample[] = [];
+  let total = 0;
   for (const msg of sampleMsgs) {
     const locIds: bigint[] = [];
     const vals: bigint[] = [];
     const sr = protoReader(msg);
     for (let g = sr.next(); g !== null; g = sr.next()) {
-      if (g.field === 1) pushVarints(locIds, g);
-      else if (g.field === 2) pushVarints(vals, g);
+      if (g.field === 1) pushVarints(locIds, g, MAX_STACK_DEPTH, "locations");
+      else if (g.field === 2) pushVarints(vals, g, sampleTypes.length, "values (sample types)");
     }
-    if (vals.length !== sampleTypes.length)
-      throw bad("sample value count differs from sample types");
-    const raw = BigInt.asIntN(64, vals[idx] as bigint);
+    // The pprof spec allows a short value list: missing values are 0.
+    const raw = idx < vals.length ? BigInt.asIntN(64, vals[idx] as bigint) : 0n;
     if (raw <= 0n || locIds.length === 0) continue;
+    if (raw > BigInt(Number.MAX_SAFE_INTEGER)) throw bad("sample value is too large");
     const stack: string[] = [];
     // location_id[0] is the leaf, so walk from the end.
-    for (let i = locIds.length - 1; i >= 0; i--) stack.push(...framesOf(locIds[i] as bigint));
-    samples.push({ stack, value: scaled(Number(raw), scale) });
+    for (let i = locIds.length - 1; i >= 0; i--) {
+      for (const fr of framesOf(locIds[i] as bigint)) stack.push(fr);
+      if (stack.length > MAX_STACK_DEPTH) throw bad(`stack deeper than ${MAX_STACK_DEPTH} frames`);
+    }
+    const value = scaled(Number(raw), scale, unit, "pprof");
+    total = addSafe(total, value, "pprof");
+    samples.push({ stack, value });
   }
   return { samples, unit };
 }
@@ -169,32 +197,116 @@ function looksLikeProfile(prefix: Uint8Array): boolean {
   return ok > 0 && sawProfileField;
 }
 
+/** Inflates a gzip head with output bounded to about DETECT_OUTPUT_BYTES. When the whole head would inflate
+ *  past that, the longest head prefix that still fits is used (output is monotonic in the input prefix, so a
+ *  binary search finds it; every attempt is bounded by maxOutputLength). Throws on corrupt data. */
+function inflatePrefix(head: Uint8Array): Uint8Array {
+  const tryInflate = (n: number): Uint8Array | null => {
+    try {
+      return gunzipSync(head.subarray(0, n), {
+        finishFlush: constants.Z_SYNC_FLUSH,
+        maxOutputLength: DETECT_OUTPUT_BYTES,
+      });
+    } catch (e) {
+      if ((e as { code?: string }).code === "ERR_BUFFER_TOO_LARGE") return null;
+      throw e;
+    }
+  };
+  const whole = tryInflate(head.byteLength);
+  if (whole !== null) return whole;
+  let lo = 0;
+  let hi = head.byteLength; // hi is known to overflow
+  let best: Uint8Array = new Uint8Array(0);
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    const out = tryInflate(mid);
+    if (out === null) hi = mid;
+    else {
+      lo = mid;
+      best = out;
+    }
+  }
+  return best;
+}
+
+/** Gunzips chunks into one growing buffer (capped at maxBytes), consuming and releasing `parts` as it goes. */
+async function inflateParts(
+  parts: Array<Uint8Array | undefined>,
+  maxBytes: number,
+): Promise<Uint8Array> {
+  const gz = createGunzip();
+  async function* drain(): AsyncGenerator<Uint8Array> {
+    for (let i = 0; i < parts.length; i++) {
+      yield parts[i] as Uint8Array;
+      parts[i] = undefined;
+    }
+    parts.length = 0;
+  }
+  const src = Readable.from(drain());
+  src.on("error", (e) => gz.destroy(e));
+  src.pipe(gz);
+  let buf = new Uint8Array(1 << 16);
+  let len = 0;
+  for await (const chunk of gz as AsyncIterable<Uint8Array>) {
+    if (len + chunk.byteLength > maxBytes) {
+      throw new MiravizError("E_FILE_TOO_LARGE", `input exceeds the limit of ${maxBytes} bytes`);
+    }
+    if (len + chunk.byteLength > buf.byteLength) {
+      const next = new Uint8Array(
+        Math.min(Math.max(buf.byteLength * 2, len + chunk.byteLength), maxBytes),
+      );
+      next.set(buf.subarray(0, len));
+      buf = next;
+    }
+    buf.set(chunk, len);
+    len += chunk.byteLength;
+  }
+  return buf.subarray(0, len);
+}
+
 export const pprofAdapter: Adapter = {
   format: "pprof",
   kind: "profile",
   detect({ head }) {
     try {
       if (!isGzip(head)) return false;
-      const prefix = gunzipSync(head, { finishFlush: constants.Z_SYNC_FLUSH });
-      return looksLikeProfile(prefix);
+      return looksLikeProfile(inflatePrefix(head));
     } catch {
       return false;
     }
   },
   async parse(input, opts) {
     // Both raw and gzip input are accepted (Pyroscope returns raw protobuf). Both the compressed and the
-    // decompressed size are held to maxBytes.
-    const raw = await collect(input, opts.maxBytes);
-    let buf = raw;
-    if (isGzip(raw)) {
+    // decompressed size are held to maxBytes. The whole decompressed profile is one record (contracts §5.1).
+    const parts: Array<Uint8Array | undefined> = [];
+    let size = 0;
+    for await (const chunk of capBytes(input, opts.maxBytes)) {
+      parts.push(chunk);
+      size += chunk.byteLength;
+    }
+    const first2: number[] = [];
+    for (const c of parts) {
+      for (let k = 0; k < (c as Uint8Array).byteLength && first2.length < 2; k++) {
+        first2.push((c as Uint8Array)[k] as number);
+      }
+      if (first2.length === 2) break;
+    }
+    let buf: Uint8Array;
+    if (isGzip(Uint8Array.from(first2))) {
       try {
-        const gz = createGunzip();
-        gz.end(raw);
-        buf = await collect(gz as AsyncIterable<Uint8Array>, opts.maxBytes);
+        buf = await inflateParts(parts, opts.maxBytes); // releases the compressed chunks as it consumes them
       } catch (e) {
         if (e instanceof MiravizError) throw e;
         throw bad("not a valid gzip stream");
       }
+    } else {
+      buf = new Uint8Array(size);
+      let off = 0;
+      for (const c of parts) {
+        buf.set(c as Uint8Array, off);
+        off += (c as Uint8Array).byteLength;
+      }
+      parts.length = 0;
     }
     return {
       format: "pprof",

@@ -1,6 +1,6 @@
 import { MiravizError, streamJsonArray } from "@miraviz/core";
 import type { Adapter, JsonValue, ProfileSample } from "@miraviz/core";
-import { NO_TRUNCATION, headText, scaled, unitInfo } from "./profile-common.js";
+import { NO_TRUNCATION, addSafe, headText, scaled, unitInfo } from "./profile-common.js";
 
 function bad(detail: string): MiravizError {
   return new MiravizError("E_PARSE", `invalid speedscope: ${detail}`);
@@ -58,6 +58,7 @@ export const speedscopeAdapter: Adapter = {
     };
 
     const samples: ProfileSample[] = [];
+    let total = 0;
     if (profile.type === "sampled") {
       const s = profile.samples;
       const w = profile.weights;
@@ -70,8 +71,11 @@ export const speedscopeAdapter: Adapter = {
         const value = scaled(
           w === undefined ? 1 : num((w as JsonValue[])[i], `weight ${i}`),
           scale,
+          unit,
+          "speedscope",
         );
         if (value <= 0 || st.length === 0) return;
+        total = addSafe(total, value, "speedscope");
         samples.push({ stack: st.map((f) => name(f, `sample ${i}`)), value });
       });
     } else if (profile.type === "evented") {
@@ -83,8 +87,9 @@ export const speedscopeAdapter: Adapter = {
       let prev = 0;
       let started = false;
       const flush = (at: number): void => {
-        const value = scaled(at - prev, scale);
+        const value = scaled(at - prev, scale, unit, "speedscope");
         if (open.length > 0 && value > 0) {
+          total = addSafe(total, value, "speedscope");
           const key = JSON.stringify(open);
           const hit = byStack.get(key);
           if (hit) hit.value += value;

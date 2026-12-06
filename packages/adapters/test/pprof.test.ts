@@ -122,6 +122,29 @@ describe("pprof adapter", () => {
     expect((r.dataset as { samples: unknown[] }).samples).toEqual([{ stack: ["main"], value: 9 }]);
   });
 
+  it("treats missing trailing values as 0 (short value list)", async () => {
+    const short = { locs: [1n], values: [5n] };
+    const a = await parse(cpuPprof({ samples: [short, { locs: [2n, 1n], values: [1n, 7n] }] }));
+    // default type is the last one: the short sample has no value for it and is dropped
+    expect((a.dataset as { samples: unknown[] }).samples).toEqual([
+      { stack: ["main", "work"], value: 7 },
+    ]);
+    const b = await parse(cpuPprof({ defaultSampleType: 1, samples: [short] }));
+    expect((b.dataset as { samples: unknown[] }).samples).toEqual([{ stack: ["main"], value: 5 }]);
+  });
+
+  it("rounds scaled cpu-ns values to integers", async () => {
+    const b = buildPprof({
+      strings: ["", "cpu", "microseconds", "f"],
+      sampleTypes: [[1, 2]],
+      functions: [[1n, 3]],
+      locations: [[1n, 1n, [1n]]],
+      samples: [{ locs: [1n], values: [3n] }],
+    });
+    const v = (await parse(b)).dataset as { samples: Array<{ value: number }> };
+    expect(Number.isInteger(v.samples[0]?.value)).toBe(true);
+  });
+
   it("is deterministic across chunking", async () => {
     const raw = gz(cpuPprof());
     const a = await pprofAdapter.parse(chunks(raw, 1), OPTS);
@@ -147,10 +170,36 @@ describe("pprof adapter", () => {
         "E_PARSE",
       );
     });
-    it("E_PARSE: value count differs from sample types", async () => {
-      expect(await code(parse(cpuPprof({ samples: [{ locs: [1n], values: [1n] }] })))).toBe(
+    it("E_PARSE: more values than sample types (packed and unpacked)", async () => {
+      for (const packed of [false, true]) {
+        const s = { locs: [1n], values: [1n, 1n, 1n], packed };
+        expect(await code(parse(cpuPprof({ samples: [s] })))).toBe("E_PARSE");
+      }
+    });
+    it("E_PARSE: stack with more than 100k locations", async () => {
+      const locs = Array.from({ length: 100_001 }, () => 1n);
+      const s = { locs, values: [1n, 1n], packed: true };
+      expect(await code(parse(cpuPprof({ samples: [s] })))).toBe("E_PARSE");
+      const ok = { locs: locs.slice(1), values: [1n, 1n], packed: true };
+      expect(await code(parse(cpuPprof({ samples: [ok] })))).toBe("ok");
+    });
+    it("E_PARSE: inlined expansion past 100k frames", async () => {
+      const funcs = Array.from({ length: 60_000 }, () => 1n);
+      const locations: Array<[bigint, bigint, bigint[]]> = [
+        [1n, 1n, funcs],
+        [2n, 2n, funcs],
+      ];
+      const s = { locs: [1n, 2n], values: [1n, 1n] };
+      expect(await code(parse(cpuPprof({ locations, samples: [s] })))).toBe("E_PARSE");
+    });
+    it("E_PARSE: sample value that is too large or sums past 2^53", async () => {
+      const big = 2n ** 53n;
+      expect(await code(parse(cpuPprof({ samples: [{ locs: [1n], values: [1n, big] }] })))).toBe(
         "E_PARSE",
       );
+      const half = 2n ** 52n;
+      const s = (v: bigint) => ({ locs: [1n], values: [1n, v] });
+      expect(await code(parse(cpuPprof({ samples: [s(half), s(half), s(half)] })))).toBe("E_PARSE");
     });
     it("E_FILE_TOO_LARGE: compressed bytes over the cap", async () => {
       const g = gz(cpuPprof());
@@ -175,6 +224,21 @@ describe("pprof adapter", () => {
       expect(pprofAdapter.detect(head(gz("a;b 1\n")))).toBe(false);
       expect(pprofAdapter.detect(head(Uint8Array.of(0x1f, 0x8b, 0, 0)))).toBe(false);
       expect(pprofAdapter.detect(head(new Uint8Array(0)))).toBe(false);
+    });
+    it("detects a legitimate large profile (head inflates past the 1 MiB bound)", () => {
+      const samples = Array.from({ length: 150_000 }, () => ({ locs: [1n], values: [1n, 1n] }));
+      const raw = cpuPprof({ samples });
+      const g = gz(raw);
+      expect(raw.length).toBeGreaterThan(1024 * 1024);
+      expect(g.length).toBeLessThan(65536);
+      expect(pprofAdapter.detect({ head: g })).toBe(true);
+    });
+    it("a gzip bomb head is bounded, pure and never throws", () => {
+      const bomb = gz(new Uint8Array(40 * 1024 * 1024));
+      expect(bomb.length).toBeLessThan(65536);
+      expect(pprofAdapter.detect({ head: bomb })).toBe(false);
+      const prefixed = gz(Buffer.concat([cpuPprof(), new Uint8Array(40 * 1024 * 1024)]));
+      expect(pprofAdapter.detect({ head: prefixed })).toBe(true);
     });
     it("detects from a truncated head", () => {
       const g = gz(cpuPprof());

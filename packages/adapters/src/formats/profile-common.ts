@@ -61,8 +61,23 @@ export function unitInfo(unit: string): { unit: ProfileUnit; scale: number } {
   }
 }
 
-export function scaled(value: number, scale: number): number {
-  return scale === 1 ? value : Math.round(value * scale);
+/** Deepest stack accepted from any profile format (frames). Exceeding it is E_PARSE. */
+export const MAX_STACK_DEPTH = 100_000;
+
+/** Scales a raw sample value to the dataset unit. The value must be finite; cpu-ns values are rounded to
+ *  integers (count/bytes are left as given); the result must not exceed Number.MAX_SAFE_INTEGER. */
+export function scaled(value: number, scale: number, unit: ProfileUnit, format: string): number {
+  if (!Number.isFinite(value)) throw parseError(format, "sample value is not a finite number");
+  const v = unit === "cpu-ns" ? Math.round(value * scale) : value * scale;
+  if (Math.abs(v) > Number.MAX_SAFE_INTEGER) throw parseError(format, "sample value is too large");
+  return v;
+}
+
+/** Adds to a running sum, throwing E_PARSE when it passes Number.MAX_SAFE_INTEGER. */
+export function addSafe(sum: number, add: number, format: string): number {
+  const s = sum + add;
+  if (s > Number.MAX_SAFE_INTEGER) throw parseError(format, "sample values sum past 2^53 - 1");
+  return s;
 }
 
 /** Decodes the head as UTF-8 text, tolerating a cut multi-byte tail; strips a BOM. */

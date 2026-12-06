@@ -44,6 +44,17 @@ describe("speedscope adapter", () => {
     });
     expect(await samplesOf(mk("none"))).toMatchObject({ unit: "count" });
   });
+  it("rounds cpu-ns values, leaves bytes/count as given, rejects sums past 2^53", async () => {
+    const mk = (unit: string, weights: number[]) =>
+      doc([{ type: "sampled", unit, samples: weights.map(() => [0]), weights }]);
+    const ns = await samplesOf(mk("nanoseconds", [1.6]));
+    expect(ns.samples).toEqual([{ stack: ["main"], value: 2 }]);
+    const b = await samplesOf(mk("bytes", [1.5]));
+    expect(b.samples).toEqual([{ stack: ["main"], value: 1.5 }]);
+    const big = Number.MAX_SAFE_INTEGER;
+    expect(await code(parse(mk("none", [big, big])))).toBe("E_PARSE");
+    expect(await code(parse(mk("nanoseconds", [big * 2])))).toBe("E_PARSE");
+  });
   it("sampled without weights counts 1 each", async () => {
     const d = await samplesOf(doc([{ type: "sampled", unit: "none", samples: [[0], [1]] }]));
     expect(d.samples).toEqual([
