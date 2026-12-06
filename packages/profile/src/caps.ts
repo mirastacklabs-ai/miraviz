@@ -17,6 +17,7 @@ export interface Caps {
   templates: number;
   services: number;
   topSelf: number;
+  frameChars: number;
 }
 
 export const INITIAL_CAPS: Readonly<Caps> = Object.freeze({
@@ -34,6 +35,7 @@ export const INITIAL_CAPS: Readonly<Caps> = Object.freeze({
   templates: 10,
   services: 20,
   topSelf: 10,
+  frameChars: 120,
 });
 
 const STRING_CAPS = [
@@ -45,6 +47,7 @@ const STRING_CAPS = [
   "labelName",
   "sampleChars",
   "templateChars",
+  "frameChars",
 ] as const;
 const LIST_CAPS = ["sampleItems", "labels", "hints", "templates", "services", "topSelf"] as const;
 

@@ -8,6 +8,7 @@ import {
   normalizeLevel,
   parseDuration,
   parseTimeExpr,
+  roundSig,
   type Labels,
   type LogData,
   type LogEntry,
@@ -121,7 +122,7 @@ export function frameTime(d: ProfileData, self: boolean): ReturnType<typeof metr
   }
   const series = [...sums.entries()]
     .sort((a, b) => cmp(a[0], b[0]))
-    .map(([frame, v]): MetricSeries => ({ labels: { frame }, points: [[0, v]] }));
+    .map(([frame, v]): MetricSeries => ({ labels: { frame }, points: [[0, roundSig(v, 12)]] }));
   return metric(series, { type: "gauge", unit: PROFILE_UNIT[d.unit] }, d.truncation);
 }
 
@@ -174,8 +175,12 @@ export function diff(d: ProfileData, p: P<"diff">, ctx: TransformContext): Profi
   return {
     kind: "profile-diff",
     unit: d.unit,
-    samples: [...merged.values()],
-    totals: { value: tv, baseline: tb },
+    samples: [...merged.values()].map((m) => ({
+      ...m,
+      value: roundSig(m.value, 12),
+      baseline: roundSig(m.baseline, 12),
+    })),
+    totals: { value: roundSig(tv, 12), baseline: roundSig(tb, 12) },
     truncation: mergeTruncation(d.truncation, base.truncation),
   };
 }

@@ -223,7 +223,7 @@ Labels in `by` / `label` must exist at that step (`E_UNKNOWN_LABEL`). Ops run in
 | `self_time` `total_time` | none                                                                                                                                               | profile -> metric       | per-frame self or total time                                                                                                    |
 | `diff`                   | `baseline`: data id of another profile entry (`E_UNKNOWN_DATA_REF`)                                                                                | profile -> profile-diff | flame diff vs baseline; same unit required                                                                                      |
 
-```json-fragment
+```json
 {
   "version": "1",
   "title": "CPU regression",

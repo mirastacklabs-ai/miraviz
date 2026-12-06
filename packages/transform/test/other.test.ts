@@ -346,3 +346,40 @@ describe("applyTransforms", () => {
     );
   });
 });
+
+describe("profile transforms are input-order independent", () => {
+  const base: Array<[string[], number]> = [
+    [["a", "b"], 3],
+    [["a", "c"], 2],
+    [["a", "b"], 4],
+    [["a"], 5],
+  ];
+  it("self_time and total_time series are identical for permuted samples", () => {
+    for (const op of ["self_time", "total_time"] as const) {
+      const a = runMetric(prof(base), [{ op }]);
+      const b = runMetric(prof([...base].reverse()), [{ op }]);
+      expect(b).toEqual(a);
+    }
+  });
+});
+
+describe("profile sums are order independent with fractional values (Q04/Q08)", () => {
+  const vals = [0.1, 0.2, 0.3, 0.7, 1e-3, 123456.789];
+  const mk = (order: number[]) =>
+    prof(order.map((i) => [["a", "b"], vals[i] as number] as [string[], number]));
+  it("self_time/total_time", () => {
+    const fwd = [0, 1, 2, 3, 4, 5];
+    for (const op of ["self_time", "total_time"] as const) {
+      const a = runMetric(mk(fwd), [{ op }]);
+      expect(runMetric(mk([...fwd].reverse()), [{ op }])).toEqual(a);
+      expect(runMetric(mk([3, 0, 5, 2, 1, 4]), [{ op }])).toEqual(a);
+    }
+  });
+  it("diff totals", () => {
+    const fwd = [0, 1, 2, 3, 4, 5];
+    const base = { entries: { b: mk(fwd) } };
+    const a = run(mk(fwd), [{ op: "diff", baseline: "b" }], base);
+    const b = run(mk([5, 4, 3, 2, 1, 0]), [{ op: "diff", baseline: "b" }], base);
+    expect(b).toEqual(a);
+  });
+});
