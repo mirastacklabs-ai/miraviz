@@ -1,8 +1,9 @@
 // Widget scripts inlined by renderPage, one per widget used on the page (contracts §5.8).
-// TABLE_WIDGET_JS lives in table-widget.ts (LG3); the flame / waterfall widgets to PR3 / TR3. Until those land, each is a stub that
-// registers a widget showing "not implemented"; the owning task replaces the stub (import FLAME_WIDGET_JS from
-// @miraviz/render-flame, WATERFALL_WIDGET_JS from @miraviz/render-trace) without changing renderPage.
+// TABLE_WIDGET_JS lives in table-widget.ts (LG3) and FLAME_WIDGET_JS belongs to PR3 (stub until it lands: it registers a
+// widget showing "not implemented"; the owning task replaces it without changing renderPage). The waterfall widget is
+// WATERFALL_WIDGET_JS from @miraviz/render-trace (TR3).
 import type { WidgetType } from "@miraviz/core";
+import { WATERFALL_WIDGET_JS } from "@miraviz/render-trace";
 import { TABLE_WIDGET_JS } from "./table-widget.js";
 
 function stub(name: string): string {
@@ -15,7 +16,6 @@ function stub(name: string): string {
 
 export { TABLE_WIDGET_JS };
 const FLAME_WIDGET_JS: string = stub("flame");
-const WATERFALL_WIDGET_JS: string = stub("waterfall");
 
 /** Fixed order, so the page bytes do not depend on panel order. */
 export const WIDGET_SCRIPTS: ReadonlyArray<readonly [Exclude<WidgetType, "echarts">, string]> = [

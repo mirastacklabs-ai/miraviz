@@ -1,4 +1,5 @@
 // contracts §9: `miraviz validate <spec>` end to end (real adapters, profile and transform stages; no injected fakes).
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -115,6 +116,11 @@ describe("miraviz validate", () => {
     expect(r.err).toBe(
       'error E_UNKNOWN_DATA_REF spec.miraviz.json#/panels/0/data: data entry "upp" does not exist (did you mean "up"?)\n',
     );
+  });
+
+  it("a FIFO spec does not hang (exit 2)", async () => {
+    execFileSync("mkfifo", [join(cwd, "fifo.miraviz.json")]);
+    expect((await exec(["validate", "fifo.miraviz.json", "--json"])).code).toBe(2);
   });
 
   it("a missing spec or a usage error exits 2", async () => {
