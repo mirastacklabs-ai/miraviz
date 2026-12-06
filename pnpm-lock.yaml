@@ -98,6 +98,9 @@ importers:
       '@miraviz/render-flame':
         specifier: workspace:*
         version: link:../render-flame
+      '@miraviz/render-trace':
+        specifier: workspace:*
+        version: link:../render-trace
       '@miraviz/themes':
         specifier: workspace:*
         version: link:../themes
@@ -139,7 +142,14 @@ importers:
         specifier: workspace:*
         version: link:../themes
 
-  packages/render-trace: {}
+  packages/render-trace:
+    dependencies:
+      '@miraviz/core':
+        specifier: workspace:*
+        version: link:../core
+      '@miraviz/themes':
+        specifier: workspace:*
+        version: link:../themes
 
   packages/server: {}
 

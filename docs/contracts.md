@@ -1315,6 +1315,7 @@ export interface TraceListRow {
 }
 export declare function buildWaterfall(d: TraceData): WaterfallData;                             // §6
 export declare function renderWaterfallSvg(w: WaterfallData, theme: ThemeTokens, width: number): SvgNode;
+export declare function waterfallSvgHeight(w: WaterfallData, theme: ThemeTokens): number;       // D-66; +1 row when traceCount > 1
 export declare const WATERFALL_WIDGET_JS: string;   // registers window.miravizWidgets.waterfall
 export declare function traceList(d: TraceData): TraceListRow[];                                // startMs desc, then traceId
 export declare function traceListTable(rows: TraceListRow[]): TableData;                        // §6
@@ -1329,7 +1330,10 @@ Rules:
 - Trace: root = a span whose `parentId` is absent or not in the trace (several → earliest start, then spanId). Trace
   duration = max `endNs` − min `startNs`. Span order: DFS pre-order, children by `startNs` then `spanId`.
   **Critical path:** from the root, repeatedly step to the child with the latest `endNs` (ties: smallest spanId), and
-  mark each span on the way. SVG waterfall shows at most 500 span rows, then one row `+N more spans`.
+  mark each span on the way (spans already on the path are skipped, D-66). SVG waterfall shows at most 500 span rows,
+  then one row `+N more spans`. When `traceCount > 1` the widget head and an SVG header row read "trace 1 of N".
+  Span names, attribute keys and span/trace ids are cut to 256 UTF-16 units, surrogate-safe (D-67); an empty
+  service is shown as `(unknown)` (D-66). Duplicate spanIds resolve by a total order, not input order (D-66).
 - Flame caps (D-71, D-72): at most `FLAME_MAX_DEPTH` = 128 rows and `FLAME_MAX_FRAMES` = 10 000 frames, applied
   breadth-first (by depth, then x order) to the SVG and to the widget data alike; `renderFlameSvg` returns a nested
   `<svg>` of per-frame `<g><title><rect><text>`. Colours: FNV-1a 32-bit over UTF-8, mod the flame palette; diff fill
