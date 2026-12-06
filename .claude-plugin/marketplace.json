@@ -1,0 +1,13 @@
+{
+  "name": "miraviz",
+  "owner": { "name": "The miraviz Authors" },
+  "description": "miraviz: turn observability data into interactive HTML, SVG and PNG.",
+  "plugins": [
+    {
+      "name": "miraviz",
+      "version": "0.0.0",
+      "source": "./plugin",
+      "description": "Turn metrics, logs, traces and profiles into interactive charts via a deterministic CLI."
+    }
+  ]
+}
