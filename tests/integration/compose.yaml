@@ -47,7 +47,10 @@ services:
       GOMEMLIMIT: 400MiB
     healthcheck:
       <<: *hc
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3100/ready | grep -q ready"]
+      test: ["CMD", "/hc/busybox", "wget", "-qO-", "http://127.0.0.1:3100/ready"]
+    volumes: [hc-tools:/hc:ro]
+    depends_on:
+      hc-tools: { condition: service_completed_successfully }
 
   victorialogs:
     profiles: [logs]
@@ -57,7 +60,10 @@ services:
     mem_limit: 256m
     healthcheck:
       <<: *hc
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9428/health"]
+      test: ["CMD", "/hc/busybox", "wget", "-qO-", "http://127.0.0.1:9428/health"]
+    volumes: [hc-tools:/hc:ro]
+    depends_on:
+      hc-tools: { condition: service_completed_successfully }
 
   elasticsearch:
     profiles: [logs]
@@ -117,7 +123,7 @@ services:
   # ------------------------------------------------------------ profile: traces
   # one-shot: copies a static busybox into a volume so scratch images (VictoriaTraces, Tempo) can have a healthcheck
   hc-tools:
-    profiles: [traces, profiles]
+    profiles: [traces, profiles, logs]
     image: busybox:1.37.0-musl
     command: ["cp", "/bin/busybox", "/hc/busybox"]
     volumes: [hc-tools:/hc]
