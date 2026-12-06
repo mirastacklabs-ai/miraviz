@@ -1338,3 +1338,233 @@ export declare function rasterize(svg: string, opts?: { scale?: number /* defaul
 ```
 Uses `@resvg/resvg-wasm` with bundled Inter (Regular, Bold) and JetBrains Mono (Regular). System fonts are off, so
 output is deterministic. CJK glyphs render as boxes (D-04).
+
+---
+
+## 6. Panel payload format (snapshot HTML and live API)
+
+One per-panel shape, `PanelPayload = { config, data }`, is used everywhere:
+- **Snapshot HTML:** `miraviz-config` holds a `PageConfig` whose `panels[i]` are the payloads' `config`.
+  `miraviz-data` holds a `PageData` whose `panels[id]` are the payloads' `data`.
+- **Live API:** `POST /api/panels/:id/data` returns one `PanelPayload` (§10). The live page starts with `PageConfig`
+  (same as snapshot, plus `live`) and an empty `PageData`.
+
+```ts
+// @miraviz/core: payload
+export type WidgetType = 'echarts' | 'flame' | 'waterfall' | 'table';
+
+export interface PageConfig {
+  v: 1;
+  mode: 'snapshot' | 'live';
+  version: string;                         // miraviz version
+  title: string; ask: string;
+  theme: ThemeName;
+  columns: 1 | 2 | 3 | 4;
+  header: {
+    sources: string[];                     // per data entry: "<file basename>" or "<source> (<connector>)"; spec data order
+    range: { from: string; to: string } | null;   // ISO (§11): union of the loaded ranges (provenance ranges, else data extent)
+  };
+  panels: PanelConfig[];                   // spec order
+  live?: LiveConfig;                       // live mode only
+}
+export interface PanelConfig {
+  id: string; title: string; rationale: string;
+  intent: Intent; chart: Chart;
+  widget: WidgetType;                      // chart → widget table below
+  timeAxis: boolean;                       // joins the 'mv-time' sync group
+  height: number;                          // px, from theme sizes (flame/waterfall: computed)
+  dataIds: string[];
+  option?: EChartsOptionJson;              // widget 'echarts' only; series[i].data removed (splitOption)
+}
+export interface PageData { v: 1; panels: Record<string, PanelData> }
+export interface PanelData {
+  truncation: Truncation;                  // union over the panel's inputs
+  range: { fromMs: number; toMs: number } | null;
+  notices: string[];                       // plain text shown on the panel, e.g. "showing 10,000 of 100,000 lines", "trace 1 of 7"
+  warnings: Diagnostic[];                  // W_TRUNCATED and other W_* for this panel
+  seriesData?: JsonValue[][];              // widget 'echarts': seriesData[i] === original option.series[i].data
+  widget?: FlameWidgetData | WaterfallData | TableData;   // the other widgets
+}
+export interface PanelPayload { config: PanelConfig; data: PanelData }
+
+export declare function splitOption(o: EChartsOptionJson): { option: EChartsOptionJson; seriesData: JsonValue[][] };
+export declare function joinOption(o: EChartsOptionJson, seriesData: JsonValue[][]): EChartsOptionJson;   // browser-safe
+
+// ---------- widget data ----------
+export interface FlameWidgetData {
+  unit: ProfileUnit; diff: boolean;
+  totals: { value: number; baseline?: number };
+  names: string[];                         // unique frame names, sorted
+  /** Pre-order DFS, children by name. Non-diff: [nameIdx, depth, total, self].
+   *  Diff: [nameIdx, depth, total, self, baselineTotal, baselineSelf]. Root ("all") is depth 0. */
+  nodes: number[][];
+}
+export interface WaterfallSpan {
+  id: string;                              // spanId
+  parent: number;                          // index into spans, −1 for the root
+  depth: number;
+  name: string;
+  service: number;                         // index into services
+  startUs: number;                         // offset from trace start, µs, 3 decimals
+  durationUs: number;                      // 3 decimals
+  status: SpanStatus;
+  critical: boolean;
+  attrs: Array<[string, string]>;          // ≤ 32, keys sorted, values stringified and cut to 256 chars
+}
+export interface WaterfallData {
+  traceId: string;
+  start: string;                           // ISO (§11)
+  durationUs: number;
+  traceCount: number;                      // traces in the data; the waterfall shows one (§3.6)
+  services: string[];                      // sorted
+  spans: WaterfallSpan[];                  // pre-order (§5.7)
+}
+export interface TableColumn { key: string; label: string; type: 'time' | 'text' | 'number' | 'level' | 'duration' }
+export interface TableData {
+  columns: TableColumn[];
+  rows: Array<Array<string | number | null>>;   // time = tsMs, duration = ms
+  totalRows: number;                       // rows before the cap
+  truncated: boolean;                      // rows.length < totalRows
+}
+
+// ---------- live only ----------
+export interface LiveConfig {
+  apiBase: '/api';
+  initialRange: { from: string; to: string } | null;     // spec.time TimeExprs
+  timePresets: string[];                   // ['now-5m','now-15m','now-1h','now-6h','now-24h','now-7d']
+  refreshIntervalsSec: number[];           // [10, 30, 60, 300]; auto-refresh is off by default, minimum 10 s
+  entries: Record<string, {
+    type: ConnectorType | 'file';
+    source?: string;                       // current source name
+    options: string[];                     // configured sources of the same type, sorted (names only)
+    timeless: boolean;                     // pprof-http or file
+  }>;
+  panels: Record<string, { timeless: boolean }>;   // true → "capture again" button instead of the time picker (pprof-http)
+}
+```
+
+Chart → widget: `table` → `table`, `waterfall` → `waterfall`, `flamegraph` → `flame`, everything else → `echarts`. The
+trace-list `scatter` uses `traceListScatterOption`. `timeAxis` is true for the time-axis charts of §3.7 and the
+trace `scatter`.
+
+Table columns:
+- log (`logTableData`): `ts` time, `level` level (normalized), `message` text (cut to 2000 chars), `labels` text
+  (`k=v` pairs, sorted, space-separated). Snapshot rows ≤ `SNAPSHOT_LOG_TABLE_MAX_ROWS` newest (D-11). Live rows =
+  all fetched lines (≤ `maxLogLines`). When capped, the notice is `showing <rows> of <total> lines`
+  (numbers with `,` thousands separators).
+- trace (`traceListTable`): `start` time, `traceId` text, `service` text, `root` text, `duration` duration, `spans`
+  number, `errors` number.
+
+---
+
+## 7. Snapshot file format (`.miraviz/snapshots/*.json`)
+
+```ts
+// @miraviz/snapshot
+export interface SerializedSpan extends Omit<Span, 'startNs' | 'endNs'> { startNs: string; endNs: string }   // decimal integer strings
+export type SerializedDataset =
+  | MetricData | LogData | ProfileData
+  | { kind: 'trace'; spans: SerializedSpan[]; truncation: Truncation };
+
+export interface SnapshotFile {
+  miravizSnapshot: 1;                      // format version; the detection key (plan §5.2)
+  miravizVersion: string;                  // CLI version that wrote it
+  spec: { file: string; dataId: string };  // spec path relative to cwd (POSIX), data entry id
+  provenance: SourceProvenance;            // §2: source, connector, flavor, query, range, fetchedAt, format
+  data: SerializedDataset;
+}
+
+export declare function snapshotPath(cwd: string, specPath: string, dataId: string): string;
+//   → <cwd>/.miraviz/snapshots/<specName>.<dataId>.json
+export declare function serializeDataset(d: Dataset): SerializedDataset;
+export declare function deserializeDataset(d: SerializedDataset): Dataset;
+export declare function readSnapshot(path: string): Promise<SnapshotFile>;    // E_FILE_NOT_FOUND, E_FILE_TOO_LARGE, E_PARSE (bad JSON or miravizSnapshot !== 1)
+export declare function writeSnapshot(path: string, s: SnapshotFile): Promise<void>;   // mkdir -p; temp file + rename; canonical JSON (§11)
+```
+- Snapshots never contain secrets: `provenance` has the source **name** only, never the URL, headers or env values.
+- A snapshot is found by path only (spec name + data id). `render` and `validate` use it for every source entry.
+  `profile <snapshot>` reports `SummarySource` with the provenance.
+
+---
+
+## 8. Error code registry
+
+`@miraviz/core` exports:
+
+```ts
+export type ErrorCode =
+  // plan §9
+  | 'E_COUNTER_NO_RATE' | 'E_HIST_RAW_BUCKETS' | 'E_TOO_MANY_SERIES' | 'E_INTENT_CHART_MISMATCH'
+  | 'E_SIGNAL_CHART_MISMATCH' | 'E_UNKNOWN_LABEL' | 'E_UNIT_MIX' | 'E_SOURCE_UNKNOWN' | 'E_QUERY_SHAPE' | 'E_NO_SNAPSHOT'
+  // added by A2 (see "Choices")
+  | 'E_SPEC_PARSE' | 'E_SCHEMA' | 'E_UNKNOWN_FIELD' | 'E_DUPLICATE_ID' | 'E_UNKNOWN_DATA_REF' | 'E_TIME'
+  | 'E_TRANSFORM_KIND' | 'E_SOURCE_TYPE'
+  | 'E_USAGE' | 'E_PATH' | 'E_FILE_NOT_FOUND' | 'E_FILE_EXISTS' | 'E_FILE_TOO_LARGE' | 'E_FORMAT_UNKNOWN'
+  | 'E_PARSE' | 'E_SOURCES_CONFIG' | 'E_OUTPUT_TOO_LARGE' | 'E_INTERNAL';
+export type WarningCode =
+  | 'W_LOG_SCALE' | 'W_GAPS' | 'W_STACKED_GAUGE' | 'W_TRUNCATED' | 'W_STALE_SNAPSHOT'   // plan §9
+  | 'W_SNAPSHOTS_NOT_IGNORED';                                                         // added
+export type ServerErrorCode = 'E_TOKEN' | 'E_HOST' | 'E_REQUEST' | 'E_NOT_FOUND';      // live API only (§10)
+
+export interface CodeInfo {
+  code: DiagnosticCode;
+  severity: Severity;
+  exit: 0 | 1 | 2 | 3 | 4 | null;          // null: HTTP-only codes
+  http?: number;                           // live API status
+  message: string;                         // template; {placeholders} filled by the emitter
+  suggestion?: string;                     // template
+}
+export declare const ERROR_CODES: Readonly<Record<DiagnosticCode, CodeInfo>>;
+export declare function exitCodeFor(diagnostics: Diagnostic[]): 0 | 1 | 2 | 3 | 4;
+```
+
+**Exit codes (plan §11):** 0 ok (warnings allowed), 1 validation error, 2 input error, 3 internal, 4 backend error.
+When several apply: **3 > 2 > 4 > 1 > 0**.
+
+| Code | Sev | Exit | HTTP | Message template | Suggestion template |
+|---|---|---|---|---|---|
+| `E_SPEC_PARSE` | error | 1 | – | `spec is not valid JSON: {detail} at {line}:{col}` | `fix the JSON syntax` |
+| `E_SCHEMA` | error | 1 | – | `{pointer}: {detail}` (e.g. `must be ≤ 200 chars`, `must be one of …`) | did-you-mean over the enum, or the allowed range |
+| `E_UNKNOWN_FIELD` | error | 1 | – | `unknown field "{name}"` | `did you mean "{x}"?` or `allowed: {fields}` |
+| `E_DUPLICATE_ID` | error | 1 | – | `panel id "{id}" is used more than once` | `use a unique kebab-case id` |
+| `E_UNKNOWN_DATA_REF` | error | 1 | – | `data entry "{id}" does not exist` | `did you mean "{x}"?` / `defined: {ids}` |
+| `E_TIME` | error | 1 | – | `time is required: data entry "{id}" uses a time-ranged source` / `time range is empty: from ≥ to` | `add "time": {"from": "now-1h", "to": "now"}` / `swap from and to` |
+| `E_TRANSFORM_KIND` | error | 1 | – | `{op} does not apply to {kind} data` | `{op} accepts {kinds}` |
+| `E_SOURCE_TYPE` | error | 1 | – | `source "{name}" is {type}, but data entry "{id}" was written for {specType}` | `pick a source of type {specType}: {names}` |
+| `E_COUNTER_NO_RATE` | error | 1 | – | `"{id}" is a counter plotted raw` | `add rate in the query (rate(x[5m])) or {"op": "rate"} as the first transform` |
+| `E_HIST_RAW_BUCKETS` | error | 1 | – | `histogram buckets plotted directly on {chart}` | `add {"op": "histogram_quantile", "q": 0.95} or use intent distribution with chart heatmap` |
+| `E_TOO_MANY_SERIES` | error | 1 | – | `{n} series on {chart} (max 20)` | `add {"op": "topk", "k": 10, "by": "max"} or {"op": "sum", "by": [...]}` |
+| `E_INTENT_CHART_MISMATCH` | error | 1 | – | `chart "{chart}" is not allowed for intent "{intent}"` | `use one of: {charts}` |
+| `E_SIGNAL_CHART_MISMATCH` | error | 1 | – | `chart "{chart}" cannot show {kind} data` | `for {kind} use: {charts}` (plus `add bucketize` / `add diff` / `add group_by_level` where §3.6 says) |
+| `E_UNKNOWN_LABEL` | error | 1 | – | `label "{label}" is not in the data at this step` | `did you mean "{x}"?` / `labels: {labels}` |
+| `E_UNIT_MIX` | error | 1 | – | `units {u1} and {u2} share one axis` | `use chart line-dual-axis or split into two panels` |
+| `E_SOURCE_UNKNOWN` | error | 1 | 400 | `source "{name}" is not in miraviz.sources.json` | `did you mean "{x}"?` / `run miraviz sources list` |
+| `E_QUERY_SHAPE` | error | 1 | – | `query for {type}: {issue}` | `expected {shape}` |
+| `E_NO_SNAPSHOT` | error | 1 | – | `data entry "{id}" has not been fetched` | `run miraviz fetch {spec} --data {id}` |
+| `E_USAGE` | error | 2 | – | `{detail}` (unknown command/flag, missing argument, bad flag value, port in use) | `run miraviz {command} --help` |
+| `E_PATH` | error | 2 | – | `path "{path}" is outside the working directory` | `move the file under {cwd} or use --out for outputs` |
+| `E_FILE_NOT_FOUND` | error | 2 | – | `file "{path}" not found` | did-you-mean over sibling names |
+| `E_FILE_EXISTS` | error | 2 | – | `"{path}" already exists` | `choose another name or delete it first` |
+| `E_FILE_TOO_LARGE` | error | 2 | – | `"{path}" is {size}; the limit is {max}` | `export a shorter range or aggregate before exporting` |
+| `E_FORMAT_UNKNOWN` | error | 2 | – | `cannot detect the format of "{path}"` | `supported: {formats}` |
+| `E_PARSE` | error | 2 | – | `"{path}" is not valid {format}: {detail}` | `check the export; re-export from the source` |
+| `E_SOURCES_CONFIG` | error | 2 | – | `miraviz.sources.json: {detail}` | did-you-mean / `see the sources reference` |
+| `E_OUTPUT_TOO_LARGE` | error | 2 | – | `{format} output would be {size}; the limit is 25 MiB` | `reduce series (topk), range (window) or log lines` |
+| `E_INTERNAL` | error | 3 | 500 | `internal error: {detail}` | `please report this with the spec` |
+| `F_AUTH` | error | 4 | 502 | `{source}: authentication failed ({status})` / `env var {NAME} is not set` | `check auth in miraviz.sources.json and the env var in .env.local` |
+| `F_TIMEOUT` | error | 4 | 504 | `{source}: no response within {ms} ms` | `narrow the time range or raise limits.timeoutMs` |
+| `F_QUERY` | error | 4 | 502 | `{source}: query failed: {backend message}` | `fix the query (see the query guide for {type})` |
+| `F_UNREACHABLE` | error | 4 | 502 | `{source}: cannot reach {host}: {reason}` | `check the url and that the backend is running; miraviz sources test {source}` |
+| `F_LIMIT` | error | 4 | 502 | `{source}: response exceeds {limit}` | `aggregate in the query (sum by, rate), narrow the range, or pin a larger step` |
+| `W_LOG_SCALE` | warning | 0 | – | `values span {x} orders of magnitude` | `set encoding.y.scale to "log"` |
+| `W_GAPS` | warning | 0 | – | `{p}% of points are missing` | `check scrape gaps, or resample to a coarser step` |
+| `W_STACKED_GAUGE` | warning | 0 | – | `stacking gauge values that may not add up` | `use line/area, or stack rates and counts only` |
+| `W_TRUNCATED` | warning | 0 | – | `data was truncated at {limit}={max}` | `aggregate in the query or narrow the range` |
+| `W_STALE_SNAPSHOT` | warning | 0 | – | `snapshot for "{id}" was fetched with a different {query\|source}` | `run miraviz fetch {spec} --data {id}` |
+| `W_SNAPSHOTS_NOT_IGNORED` | warning | 0 | – | `.miraviz/ is not in .gitignore; snapshots may contain sensitive data` | `add ".miraviz/" to .gitignore` |
+| `E_TOKEN` | error | – | 401 | `missing or invalid session token` | – |
+| `E_HOST` | error | – | 403 | `host or origin not allowed` | – |
+| `E_REQUEST` | error | – | 400 / 405 / 413 / 415 | `{detail}` (unknown field, bad value, method, size, content type) | – |
+| `E_NOT_FOUND` | error | – | 404 | `not found` | – |
+
+Every code in this table gets a failing-fixture test (CLAUDE.md).
