@@ -14,3 +14,4 @@ export * from "./svg/index.js";
 export * from "./pipeline/index.js";
 export * from "./spec/index.js";
 export * from "./sources/index.js";
+export * from "./validator/index.js";
