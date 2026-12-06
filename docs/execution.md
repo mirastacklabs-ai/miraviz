@@ -39,7 +39,7 @@ Status legend: ⬜ todo · 🟡 in progress · 🔍 in review · ✅ done · ⛔
 | A3 | M0 | Monorepo scaffold, tooling, CI, plugin manifests, launcher, CLI skeleton | sonnet | 3 | — | T+0 → 3h | Mon 07 Dec | ✅ | [#1](https://github.com/mirastacklabs-ai/miraviz/pull/1) |
 | A6 | M0 | Acceptance: plugin install + `miraviz --version` | sonnet | 0.75 | A3 | T+3 → 3.75h | Mon 07 Dec | ✅ | verified locally |
 | A2 | M0 | Interface contracts: data model, full spec schema, adapter/connector/renderer/transform APIs, error registry | opus | 4.5 | A1 | T+0.5 → 5h | Mon 07 Dec | ✅ | [#2](https://github.com/mirastacklabs-ai/miraviz/pull/2) |
-| A4 | M0 | schema/v1.json + type generation + spec parse | sonnet | 3 | A2, A3 | T+5 → 8h | Mon 07 Dec | 🟡 | |
+| A4 | M0 | schema/v1.json + type generation + spec parse | sonnet | 3 | A2, A3 | T+5 → 8h | Mon 07 Dec | 🔍 | [#5](https://github.com/mirastacklabs-ai/miraviz/pull/5) |
 | A5 | M0 | Core packages: model types, SvgNode serializer, themes, golden-test harness, shared helpers (contracts Q26), pipeline skeleton | sonnet | 6 | A2, A3 | T+5 → 8h | **Mon 07 Dec** | ✅ | [#3](https://github.com/mirastacklabs-ai/miraviz/pull/3) |
 | A5b | M0 | Core test hardening (A5 test-review follow-up, 21 items) | sonnet | 2 | A5 | T+8 → 10h | Tue 08 Dec | 🟡 | |
 | MT4 | M1 | render-echarts: line, area, bar, stat | sonnet | 4.5 | A4, A5 | T+8 → 12.5h | Tue 08 Dec | ⬜ | |
@@ -116,9 +116,9 @@ after this point. A PR may or may not exist yet.
 
 | Task | Branch | State at handoff | Next step for the orchestrator |
 |---|---|---|---|
-| A4 | `task/A4-schema` | Rebasing on A5; swapping `contracts/spec.ts` → `export * from './spec.generated.js'`; adding the 256 KiB spec cap (`E_FILE_TOO_LARGE`) and filter-regex checks (`E_SCHEMA`) in `parseSpec` | CI → qa-reviewer → fix P0/P1 → merge. Check the reported hand-written vs generated type diffs. |
-| P7 | `task/P7-connectors` | Connector framework (critical path) | CI → qa-reviewer (security focus: secret scrubbing, redirects, gzip bomb, path injection) → merge. |
-| A5b | `task/A5b-core-tests` | 21 core test-hardening items; source bugs the tests expose get fixed | CI → quick check of any source fixes → merge. |
+| **A4** | `task/A4-schema` (PR #5, CI green) | Done by the agent: 556 tests; generated types match A5's hand-written ones exactly; 256 KiB cap + filter-regex checks added. It added a one-line import-graph exception so core can import `schema/v1.json` (accepted; alternatively copy the schema into core at build time) | qa-reviewer → fix P0/P1 → merge. A4 unblocks P1, MT4, MT2, P2, P6, SK1. |
+| **P7** | `task/P7-connectors` | Connector framework (critical path) | CI → qa-reviewer (security focus: secret scrubbing, redirects, gzip bomb, path injection) → merge. |
+| **A5b** | `task/A5b-core-tests` | 21 core test-hardening items; source bugs the tests expose get fixed | CI → quick check of any source fixes → merge. |
 
 **On resume:**
 1. Check `gh pr list`, `git worktree list`, `docker ps` (only the `miraviz-it` project is ours) and `pgrep -fl "docker pull|it.sh"` for stray waiters.
