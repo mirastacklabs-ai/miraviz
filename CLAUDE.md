@@ -1,0 +1,61 @@
+# miraviz — project rules
+
+Claude Code plugin + deterministic CLI that turns observability data (metrics, logs, traces, profiles) into
+interactive HTML / SVG / PNG. Built entirely by Claude agents, orchestrated from the main session.
+
+## Source of truth (follow religiously)
+- `docs/plan.md` is the spec. Build exactly what it says: no extra features, no skipped requirements,
+  and no reinterpretation.
+- `docs/execution.md` is the tracker. Work only on tasks listed there, in dependency order. Never start a task
+  whose dependencies are not ✅.
+- Read the relevant plan sections (and the task row) before planning or coding any task. Repeat them in every
+  subagent brief: briefs are the agent's only context.
+- **Deviation = stop.** If the plan is wrong, ambiguous, or impossible, stop and ask the user (AskUserQuestion).
+  Never decide silently. Once the user decides, record the change in `DECISIONS.md` (decision, options,
+  reason) and update `plan.md` / `execution.md` in the same PR.
+- Open decisions in plan §14 are the user's. Never assume an answer.
+
+## Non-negotiables from the plan
+- Claude (incl. the skill at runtime) never reads raw data or snapshots and never writes chart code,
+  SVG, HTML or numbers. The CLI profiles, validates and renders.
+- `render` never touches the network. Network access only in `fetch`, `sources test`, `serve --live`.
+- Determinism: same spec + data + version gives byte-identical output. No `Date.now()`, no randomness,
+  stable ordering. Enforced by golden tests.
+- Snapshot HTML: no network, strict CSP. Live page: `connect-src 'self'` only. Live server: 127.0.0.1,
+  session token, Host check, runs only spec-defined queries.
+- Secrets: env-var names only in `miraviz.sources.json`. Values go in gitignored `.env.local` and never appear
+  in specs, snapshots, logs, pages or commits.
+- Escape all untrusted labels/messages. Respect all size caps (profile ≤ 4 KB, fetch limits, file limits).
+- Every error code in plan §9 has a failing-fixture test.
+
+## Tracker discipline (`docs/execution.md`)
+- On start: set the task to 🟡. In review: 🔍. Merged with green CI: ✅ and add the PR link. Blocked: ⛔ plus a reason.
+- Milestone row turns ✅ only when its plan §13 acceptance criteria are verified (command output, not belief).
+- If a critical-path task slips, re-baseline the ETAs and add a Change log row. Never edit history silently.
+
+## Task workflow
+1. Opus plans the task (or uses the A2 contracts). A Sonnet subagent implements it in its own git worktree,
+   on branch `task/<ID>-<slug>`.
+2. Tests first (TDD). All tests green in the container before review.
+3. `qa-reviewer` reviews read-only (P0–P3). Fix every P0/P1 before merge.
+4. Open a PR titled `<ID>: <task>`, CI green, squash-merge, delete the branch and worktree.
+5. At most 4 implementer lanes at once. Docker integration tasks (P11, MT7, PR5, TR5, LG5, C1) run one at a time.
+- Interfaces frozen by A2 change only via the deviation rule above.
+- Publishing (npm, marketplace, docs site) and any force-push need explicit user approval each time.
+
+## Build & test: containers only
+Nothing gets installed on the host. Node/pnpm run in a container (Node ≥ 22.12):
+```
+docker run --rm -v "$PWD":/w -w /w node:22-bookworm sh -c "corepack enable && pnpm install && pnpm test"
+```
+- A3 adds wrapper scripts (e.g. `scripts/dev.sh <pnpm args>`) and documents them here. After that, use them.
+- Integration backends: the docker compose stack from P11 only. Never point tests at real or shared endpoints.
+- Long runs: one background waiter, tailing the log, that exits on success, on failure
+  (`FAIL|ERROR|Traceback|exit [1-9]`) or on job death. Stop compose stacks when done.
+
+## Conventions
+- pnpm workspaces, TypeScript, tsup, vitest, eslint, prettier, changesets. Layout per plan §4.
+- `schema/v1.json` is the source of truth; TS types are generated from it, never hand-edited.
+- Conventional commits (`feat(adapters): ...`, `docs(plan): ...`). Stage files by name.
+- Third-party licences go in `THIRD_PARTY_NOTICES.md`; decisions in `DECISIONS.md`.
+- Keep this file under ~100 lines. Long explanations go in `docs/`.
