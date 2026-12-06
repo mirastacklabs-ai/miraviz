@@ -540,7 +540,7 @@ every entry of a panel MUST end with the same kind.
 |---|---|---|
 | trend, ranking, comparison, composition, correlation, single-value | `metric` | – |
 | distribution | `metric` | `histogram`/`heatmap` need `meta.type` = `histogram` (suggest `bucketize`); `boxplot` any type |
-| log-volume | `metric` | from a LogQL/LogsQL metric query, or log data plus `group_by_level` / `count_over_time` (suggest `group_by_level`) |
+| log-volume | `metric` | from a LogQL/LogsQL metric query (metric data counts only from a loki/victorialogs source or a log entry; a file's metric data is rejected, D-50), or log data plus `group_by_level` / `count_over_time` (suggest `group_by_level`) |
 | log-table | `log` | – |
 | trace-waterfall, trace-list | `trace` | – |
 | flame | `profile` | – |
@@ -1212,7 +1212,9 @@ export interface Rule {
 export declare const RULES: readonly Rule[];
 
 export declare function parseSpec(text: string, file: string): { spec?: Spec; diagnostics: Diagnostic[] };   // E_SPEC_PARSE, E_SCHEMA, E_UNKNOWN_FIELD
-export declare function runRules(ctx: RuleContext, phase: Rule['phase'] | 'post-data'): Diagnostic[];
+export declare function runRules(ctx: RuleContext, phase: Rule['phase'] | 'post-data', rules?: readonly Rule[] /* default RULES; tests, MT5 (D-48) */): Diagnostic[];
+/** Data phase (pure): load diagnostics (re-sanitized), E_NO_SNAPSHOT, W_STALE_SNAPSHOT, W_TRUNCATED. `truncations` (id → Truncation) supplies `{limit}={max}` (D-48). */
+export declare function checkEntryStates(ctx: RuleContext, truncations?: Readonly<Record<string, Truncation>>): Diagnostic[];
 export declare function sortDiagnostics(d: Diagnostic[]): Diagnostic[];
 export declare function didYouMean(input: string, candidates: readonly string[], max?: number /* 3 */): string[];
 
@@ -1241,7 +1243,11 @@ Phases, in order. Each phase runs only if the earlier phases produced no errors,
    inputs are not all loaded are skipped.
 
 Sort order: errors before warnings; then by pointer, comparing segments left to right (both numeric → numeric
-order, else UTF-16 string order; a prefix sorts first); then by code.
+order, else UTF-16 string order; a prefix sorts first); then by code; then message, suggestion and `file` (ties, D-52).
+
+Pipeline `validate` (D-53): parse/schema errors and reference errors stop the run. Otherwise it loads every entry
+(data phase), runs the post-data pass, applies the transforms and runs the semantic rules; data-phase errors do not
+stop the semantic phase (panels with an unloaded input are skipped). The result is sorted and cut to 50.
 
 `didYouMean`: case-insensitive Damerau-Levenshtein distance ≤ `max(1, floor(len/3))`. Sorted by distance, then
 candidate. Suggestion text: `did you mean "a", "b"?`.
@@ -1255,7 +1261,7 @@ Rules (binding trigger conditions):
 | `time` | `E_TIME` | reference (post-data without the sources config) | D-12 rule (§3.2) violated; `from ≥ to` when both are absolute or both relative (relative compares offsets; a mixed pair is checked when `fetch`/live resolves it, also as `E_TIME`); `window.start ≥ end` | `/time` or the field |
 | `source-unknown` | `E_SOURCE_UNKNOWN` | reference | `source` not in the sources config (skipped when the config is absent, §4) | `/data/<id>/source` |
 | `query-shape` | `E_QUERY_SHAPE` | reference (post-data without the sources config) | `checkQueryShape(type, query)` returns issues; `type` from the config, else from the snapshot `provenance.connector` (then the rule runs in the post-data pass); skipped if neither exists | `/data/<id>/query<issue.pointer>` |
-| `path` | `E_PATH` | reference | `file` resolves outside cwd (after `realpath`) | `/data/<id>/file` |
+| `path` | `E_PATH` | reference | `file` resolves outside cwd, checked lexically on the normalized spec directory + `file` (D-51); the loader repeats it after `realpath` | `/data/<id>/file` |
 | `intent-chart` | `E_INTENT_CHART_MISMATCH` | reference | chart not in the intent → charts table (§3.6) | `/panels/<i>/chart` |
 | `transform-kind` | `E_TRANSFORM_KIND` | semantic | `TransformOutcome` error of that code | `/panels/<i>/transform/<j>/op` |
 | `unknown-label` | `E_UNKNOWN_LABEL` | semantic | label in `by`, `filter.label` or `encoding.color` missing from the step's `labels` (color: final step) | the label value |
@@ -1820,7 +1826,7 @@ during "Save snapshot").
 | `E_HIST_RAW_BUCKETS` | error | 1 | – | `histogram buckets plotted directly on {chart}` | `add {"op": "histogram_quantile", "q": 0.95} or use intent distribution with chart heatmap` |
 | `E_TOO_MANY_SERIES` | error | 1 | – | `{n} series on {chart} (max 20)` | `add {"op": "topk", "k": 10, "by": "max"} or {"op": "sum", "by": [...]}` |
 | `E_INTENT_CHART_MISMATCH` | error | 1 | – | `chart "{chart}" is not allowed for intent "{intent}"` | `use one of: {charts}` |
-| `E_SIGNAL_CHART_MISMATCH` | error | 1 | – | `chart "{chart}" cannot show {kind} data` | `for {kind} use: {charts}` (plus `add bucketize` / `add diff` / `add group_by_level` where §3.6 says) |
+| `E_SIGNAL_CHART_MISMATCH` | error | 1 | – | `chart "{chart}" cannot show {kind} data`; mixed kinds: `chart "{chart}" cannot mix {a} and {b} data` (D-49) | `for {kind} use: {charts}` (plus `add bucketize` / `add diff` / `add group_by_level` where §3.6 says) |
 | `E_UNKNOWN_LABEL` | error | 1 | – | `label "{label}" is not in the data at this step` | `did you mean "{x}"?` / `labels: {labels}` |
 | `E_UNIT_MIX` | error | 1 | – | `units {u1} and {u2} share one axis` | `use chart line-dual-axis or split into two panels` |
 | `E_SOURCE_UNKNOWN` | error | 1 | 400 | `source "{name}" is not in miraviz.sources.json` | `did you mean "{x}"?` / `run miraviz sources list` |

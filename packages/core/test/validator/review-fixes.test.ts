@@ -168,8 +168,10 @@ describe("Q11 query shape strings list optional fields", () => {
       const s = spec();
       s.data.latency.query = query;
       const c = ctx(s, { sources: { sources: { prom: { type, url: "http://x" } } } as never });
-      return has(runRules(c, "reference"), "E_QUERY_SHAPE", "/data/latency/query")?.suggestion ??
-        runRules(c, "reference").find((x) => x.code === "E_QUERY_SHAPE")?.suggestion;
+      return (
+        has(runRules(c, "reference"), "E_QUERY_SHAPE", "/data/latency/query")?.suggestion ??
+        runRules(c, "reference").find((x) => x.code === "E_QUERY_SHAPE")?.suggestion
+      );
     };
     expect(shapeOf("jaeger", { bogus: 1 })).toContain('"operation"?');
     expect(shapeOf("zipkin", { bogus: 1 })).toContain('"spanName"?');
