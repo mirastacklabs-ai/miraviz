@@ -19,7 +19,12 @@ import type {
   WaterfallData,
   WidgetType,
 } from "../contracts/index.js";
-import { SNAPSHOT_LOG_MESSAGE_MAX, SNAPSHOT_LOG_TABLE_MAX_ROWS } from "../constants.js";
+import {
+  SNAPSHOT_LOG_MESSAGE_MAX,
+  SNAPSHOT_LOG_TABLE_MAX_PAGE_BYTES,
+  SNAPSHOT_LOG_TABLE_MAX_ROWS,
+} from "../constants.js";
+import { logTableNotice } from "../helpers/text.js";
 import { MiravizError } from "../errors.js";
 import { splitOption } from "../payload.js";
 
@@ -86,8 +91,6 @@ export function isTimeAxis(panel: Pick<Panel, "chart" | "intent">): boolean {
     (panel.chart === "scatter" && panel.intent === "trace-list")
   );
 }
-
-const thousands = (n: number): string => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 
 function unionTruncation(inputs: readonly PanelInput[]): Truncation {
   const byLimit = new Map<string, Truncation["hits"][number]>();
@@ -210,13 +213,14 @@ export function buildPanel(
       const log: LogData = single(panel, inputs, "log");
       table = stages.html.logTable(log, {
         maxRows: opts.logMaxRows ?? SNAPSHOT_LOG_TABLE_MAX_ROWS,
+        // D-75: the snapshot path also keeps the page-escaped JSON within budget (live passes its own row cap)
+        ...(opts.logMaxRows === undefined
+          ? { maxPageBytes: SNAPSHOT_LOG_TABLE_MAX_PAGE_BYTES }
+          : {}),
         messageMax: SNAPSHOT_LOG_MESSAGE_MAX,
       });
-      if (table.truncated) {
-        notices.push(
-          `showing ${thousands(table.rows.length)} of ${thousands(table.totalRows)} lines`,
-        );
-      }
+      const notice = logTableNotice(table, log.truncation.truncated);
+      if (notice !== null) notices.push(notice);
     } else {
       table = stages.trace.listTable(stages.trace.list(single(panel, inputs, "trace")));
     }

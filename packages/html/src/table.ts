@@ -1,5 +1,12 @@
 // Log table data (contracts §5.8 / §6) and the static SVG form of a table (LG3). The browser form is table-widget.ts.
-import { formatTime, normalizeLevel } from "@miraviz/core";
+import {
+  MiravizError,
+  SNAPSHOT_LOG_MESSAGE_MAX,
+  SNAPSHOT_LOG_TABLE_MAX_PAGE_BYTES,
+  SNAPSHOT_LOG_TABLE_MAX_ROWS,
+  formatTime,
+  normalizeLevel,
+} from "@miraviz/core";
 import type { LogData, SvgNode, TableData } from "@miraviz/core";
 import type { ThemeTokens } from "@miraviz/themes";
 
@@ -37,30 +44,96 @@ function sortedUnique(values: Iterable<string>): string[] {
   return [...new Set(values)].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 }
 
-/** Log entries (already newest first) → TableData: ts, level (dict), message, labels (dict). Rows are taken newest
- *  first until `maxRows` or `maxBytes` (a conservative estimate of the canonical JSON size) is reached. */
+/** UTF-8 bytes of `JSON.stringify(s)` as embedded in the page (D-75): `<`, `>`, `&` and U+2028/2029 are written as
+ *  six-byte `\\uXXXX` escapes (`escapeJsonForScript`, §5.8). */
+function pageJsonLen(s: string): number {
+  let n = 2; // quotes
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c === 0x3c || c === 0x3e || c === 0x26 || c === 0x2028 || c === 0x2029) n += 6;
+    else if (
+      c === 0x22 ||
+      c === 0x5c ||
+      c === 0x08 ||
+      c === 0x09 ||
+      c === 0x0a ||
+      c === 0x0c ||
+      c === 0x0d
+    )
+      n += 2;
+    else if (c < 0x20) n += 6;
+    else if (c < 0x80) n += 1;
+    else if (c < 0x800) n += 2;
+    else if (c >= 0xd800 && c <= 0xdbff && i + 1 < s.length) {
+      n += 4;
+      i++;
+    } else if (c >= 0xd800 && c <= 0xdfff)
+      n += 6; // lone surrogate: JSON.stringify writes \\udXXX
+    else n += 3;
+  }
+  return n;
+}
+
+function checkCap(name: string, v: number | undefined, min: number): void {
+  if (v === undefined) return;
+  if (!Number.isInteger(v) || v < min)
+    throw new MiravizError(
+      "E_INTERNAL",
+      `logTableData: ${name} must be an integer >= ${min}, got ${String(v)}`,
+    );
+}
+
+/**
+ * Log entries (already newest first) → TableData: ts, level (dict), message, labels (dict). Rows are taken newest
+ * first until a cap is reached; the cut is a plain "newest N" (no sampling), `truncated` / `totalRows` say so.
+ * - snapshot (no `maxBytes`): `maxRows` defaults to `SNAPSHOT_LOG_TABLE_MAX_ROWS` and `maxPageBytes` bounds the
+ *   page-escaped JSON (D-75); `messageMax` defaults to `SNAPSHOT_LOG_MESSAGE_MAX`.
+ * - live (`maxBytes`): a conservative estimate of the canonical JSON size; no row cap unless `maxRows` is given.
+ * Messages are cut to `messageMax` UTF-16 units without an ellipsis (surrogate-safe).
+ * Invalid caps (NaN, negative, non-integer) → `E_INTERNAL`.
+ */
 export function logTableData(
   d: LogData,
-  caps: { maxRows?: number; maxBytes?: number; messageMax: number },
+  caps: { maxRows?: number; maxBytes?: number; maxPageBytes?: number; messageMax?: number } = {},
 ): TableData {
-  const maxRows = caps.maxRows ?? Number.POSITIVE_INFINITY;
+  checkCap("maxRows", caps.maxRows, 0);
+  checkCap("maxBytes", caps.maxBytes, 0);
+  checkCap("maxPageBytes", caps.maxPageBytes, 0);
+  checkCap("messageMax", caps.messageMax, 0);
+  const live = caps.maxBytes !== undefined;
+  const maxRows = caps.maxRows ?? (live ? Number.POSITIVE_INFINITY : SNAPSHOT_LOG_TABLE_MAX_ROWS);
   const maxBytes = caps.maxBytes ?? Number.POSITIVE_INFINITY;
+  const maxPage =
+    caps.maxPageBytes ?? (live ? Number.POSITIVE_INFINITY : SNAPSHOT_LOG_TABLE_MAX_PAGE_BYTES);
+  const messageMax = caps.messageMax ?? SNAPSHOT_LOG_MESSAGE_MAX;
   const taken: Array<{ ts: number; level: string; message: string; labels: string }> = [];
   // fixed part: keys, columns and the dict-free envelope; dict entries are added as they first appear
   let bytes = 512;
+  let page = 512;
   const seenLevels = new Set<string>();
   const seenLabels = new Set<string>();
   for (const e of d.entries) {
     if (taken.length >= maxRows) break;
     const level = normalizeLevel(e.level);
-    const message = cut(e.message, caps.messageMax);
+    const message = cut(e.message, messageMax);
     const labels = labelText(e.labels);
+    const newLevel = !seenLevels.has(level);
+    const newLabels = !seenLabels.has(labels);
     // row: [ts, levelIdx, message, labelsIdx] with indexes counted at their widest (8 digits)
-    let add = 2 + 16 + 2 + 8 + utf8Len(JSON.stringify(message)) + 8 + 4;
-    if (!seenLevels.has(level)) add += utf8Len(level) + 4;
-    if (!seenLabels.has(labels)) add += utf8Len(JSON.stringify(labels)) + 1;
-    if (bytes + add > maxBytes) break;
+    const fixed = 2 + 16 + 2 + 8 + 8 + 4;
+    let add = fixed + utf8Len(JSON.stringify(message));
+    let addPage = fixed + pageJsonLen(message);
+    if (newLevel) {
+      add += utf8Len(level) + 4;
+      addPage += pageJsonLen(level) + 1;
+    }
+    if (newLabels) {
+      add += utf8Len(JSON.stringify(labels)) + 1;
+      addPage += pageJsonLen(labels) + 1;
+    }
+    if (bytes + add > maxBytes || page + addPage > maxPage) break;
     bytes += add;
+    page += addPage;
     seenLevels.add(level);
     seenLabels.add(labels);
     taken.push({ ts: e.ts, level, message, labels });
@@ -87,20 +160,10 @@ export function logTableData(
   };
 }
 
-function thousands(n: number): string {
-  return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-}
-
-/** Panel notice for a capped log table (§6): "showing 10,000 of 100,000 lines"; null when nothing was cut. */
-export function logTableNotice(t: TableData): string | null {
-  return t.truncated
-    ? `showing ${thousands(t.rows.length)} of ${thousands(t.totalRows)} lines`
-    : null;
-}
-
 // ---------- static SVG form ----------
 
 const PAD = 6;
+const MIN_REST = 120;
 
 function cellText(t: TableData, ci: number, v: string | number | null): string {
   const col = t.columns[ci];
@@ -142,7 +205,8 @@ export function renderTableSvg(
   const weight: number[] = t.columns.map((c, i) =>
     fixed[i] === 0 ? (c.key === "message" ? 3 : 1) : 0,
   );
-  const rest = Math.max(0, width - fixed.reduce((a, b) => a + b, 0));
+  // the flexible columns never collapse to 0: below MIN_REST the table is simply wider than `width` and is clipped
+  const rest = Math.max(MIN_REST, width - fixed.reduce((a, b) => a + b, 0));
   const wsum = weight.reduce((a, b) => a + b, 0) || 1;
   const widths = t.columns.map((_, i) =>
     fixed[i] === 0 ? (rest * (weight[i] ?? 0)) / wsum : (fixed[i] as number),

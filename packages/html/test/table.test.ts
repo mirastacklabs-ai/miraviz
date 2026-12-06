@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { describe, expect, it } from "vitest";
-import { canonicalJson, formatTime, serializeSvg } from "@miraviz/core";
+import { MiravizError, canonicalJson, formatTime, serializeSvg } from "@miraviz/core";
 import type { LogData, LogEntry, PanelConfig, PanelData, TableData } from "@miraviz/core";
 import { getTheme } from "@miraviz/themes";
 import {
@@ -358,5 +358,162 @@ describe("page with a table panel", () => {
     expect(html).toContain("miravizWidgets.table");
     expect(html).not.toContain("miravizWidgets.flame");
     expect(TABLE_WIDGET_JS).not.toMatch(/<\/script|<!--/i);
+  });
+});
+
+// ---------- LG3 review fixes (Q01-Q11, D-75, D-76) ----------
+describe("logTableData caps (Q01)", () => {
+  it("defaults to the snapshot caps: 10k rows, 500-unit messages", () => {
+    const t = logTableData(logs(10_050, () => ({ message: "x" })));
+    expect(t.rows).toHaveLength(10_000);
+    expect(t.truncated).toBe(true);
+    const long = logTableData(logs(2, () => ({ message: "x".repeat(900) })));
+    expect((long.rows[0]![2] as string).length).toBe(500);
+    expect(logTableData(logs(3)).rows).toHaveLength(3);
+  });
+  it("rejects NaN, negative and non-integer caps with E_INTERNAL", () => {
+    for (const caps of [
+      { maxRows: Number.NaN },
+      { maxRows: -1 },
+      { maxRows: 1.5 },
+      { maxBytes: -5 },
+      { maxPageBytes: Number.NaN },
+      { messageMax: -1 },
+      { messageMax: 2.5 },
+    ]) {
+      let code = "";
+      try {
+        logTableData(logs(2), caps);
+      } catch (e) {
+        code = (e as MiravizError).diagnostics[0]?.code ?? "";
+      }
+      expect(code).toBe("E_INTERNAL");
+    }
+  });
+  it("a live cap (maxBytes) has no default row cap", () => {
+    const t = logTableData(
+      logs(10_500, () => ({ message: "m" })),
+      { maxBytes: 16_777_216 },
+    );
+    expect(t.rows).toHaveLength(10_500);
+  });
+});
+
+describe("logTableData ordering and cut (Q05, Q06)", () => {
+  it("keeps the newest rows in input order (input is newest first)", () => {
+    const d = logs(10, (i) => ({ message: `m${i}` }));
+    const t = logTableData(d, { maxRows: 3, messageMax: 500 });
+    expect(t.rows.map((r) => r[2])).toEqual(["m0", "m1", "m2"]);
+    expect(t.rows.map((r) => r[0])).toEqual(d.entries.slice(0, 3).map((e) => e.ts));
+    expect(t.totalRows).toBe(10);
+  });
+  it("the message cut is plain (no ellipsis) and never splits a surrogate pair", () => {
+    const t = logTableData(
+      logs(1, () => ({ message: "ab\u{1F600}cd" })),
+      { messageMax: 3 },
+    );
+    expect(t.rows[0]![2]).toBe("ab");
+    const u = logTableData(
+      logs(1, () => ({ message: "abcdef" })),
+      { messageMax: 3 },
+    );
+    expect(u.rows[0]![2]).toBe("abc");
+  });
+});
+
+describe("snapshot page budget (Q02, D-75)", () => {
+  it("10k rows of 500 '<' stay within the budget and the page is under 3 MB", () => {
+    const d = logs(10_000, () => ({ message: "<".repeat(500) }));
+    const t = logTableData(d, { messageMax: 500 });
+    expect(t.rows.length).toBeLessThan(10_000);
+    expect(t.rows.length).toBeGreaterThan(500);
+    const panel = widgetPanel("t", "table");
+    const pd = pageData([panel]);
+    pd.panels["t"] = {
+      truncation: TR as never,
+      range: null,
+      notices: [logTableNotice(t)!],
+      warnings: [],
+      widget: t,
+    };
+    const html = renderPage({
+      mode: "snapshot",
+      config: config([panel]),
+      data: pd,
+      version: "0.0.0-test",
+    });
+    expect(Buffer.byteLength(html)).toBeLessThan(3 * 1024 * 1024);
+    expect(html).toMatch(/showing [\d,]+ of 10,000 lines/);
+    expect(logTableNotice(t)).toBe(
+      `showing ${String(t.rows.length).replace(/\B(?=(\d{3})+$)/, ",")} of 10,000 lines`,
+    );
+  });
+  it("maxPageBytes counts U+2028 and ampersands as six bytes each", () => {
+    const d = logs(100, () => ({ message: " &".repeat(100) }));
+    const t = logTableData(d, { maxPageBytes: 20_000 });
+    expect(t.rows.length).toBeGreaterThan(0);
+    expect(t.rows.length).toBeLessThan(20);
+  });
+});
+
+describe("logTableNotice (Q03, Q04, D-76)", () => {
+  const cutTable = logTableData(logs(20), { maxRows: 5 });
+  it("is null when nothing was cut", () => {
+    expect(logTableNotice(logTableData(logs(2)))).toBeNull();
+  });
+  it("shows shown/total, and says when the fetch itself hit a limit", () => {
+    expect(logTableNotice(cutTable)).toBe("showing 5 of 20 lines");
+    expect(logTableNotice(cutTable, true)).toBe("showing 5 of 20 lines (fetch hit a limit)");
+  });
+});
+
+describe("renderTableSvg narrow width (Q07)", () => {
+  it("the rest columns keep a positive width when width is below the fixed columns", () => {
+    const t = logTableData(logs(3, () => ({ message: "hello world" })));
+    const s = serializeSvg(renderTableSvg(t, getTheme("light"), 100, 3));
+    expect(s).toContain("hello");
+  });
+});
+
+describe("table widget DOM (Q09-Q11)", () => {
+  const big = logTableData(logs(10_000), { messageMax: 500 });
+  it("visible window = ceil(viewport/rowH) + 2 * overscan 8 at the top, and End shows the last row", () => {
+    const { vp, rowEls, tokens } = mount(big, 300);
+    const rh = tokens.size.tableRowHeight;
+    const vh = Math.max(rh, 300 - 28 - rh);
+    expect(rowEls().length).toBe(Math.ceil(vh / rh) + 8);
+    vp.fire("keydown", { key: "End" });
+    expect(vp.scrollTop).toBe(10_000 * rh - vh);
+    const texts = rowEls().map((r) => r.children[2]!.textContent);
+    expect(texts[texts.length - 1]).toBe("line 9999");
+    expect(rowEls().length).toBeLessThanOrEqual(Math.ceil(vh / rh) + 8 + 1);
+    vp.fire("keydown", { key: "ArrowDown" });
+    expect(vp.scrollTop).toBe(10_000 * rh - vh);
+    vp.fire("keydown", { key: "Home" });
+    expect(vp.scrollTop).toBe(0);
+  });
+  it("ARIA: rows, cells, rowindex and rowcount", () => {
+    const { vp, rowEls, el } = mount(big, 300);
+    const r = rowEls()[1]!;
+    expect(r.attrs["role"]).toBe("row");
+    expect(r.attrs["aria-rowindex"]).toBe("3");
+    expect(r.children[0]!.attrs["role"]).toBe("cell");
+    expect(vp.attrs["aria-rowcount"]).toBe("10001");
+    expect(el.find("mv-table-head")!.attrs["role"]).toBe("row");
+  });
+  it("header and body reserve the same scrollbar gutter", () => {
+    const { vp, el } = mount(big, 300);
+    expect(vp.attrs["style"]).toContain("scrollbar-gutter:stable");
+    expect(el.find("mv-table-head")!.attrs["style"]).toContain("scrollbar-gutter:stable");
+  });
+  it("hostile message never becomes markup: only textContent, title or a safe style", () => {
+    const h = logTableData(logs(2, () => ({ message: HOSTILE.repeat(5) })));
+    const { el, created } = mount(h, 300);
+    const texts = el.all().map((e) => e.textContent);
+    expect(texts).toContain(HOSTILE.repeat(5));
+    const tags = new Set(created.map((c) => c.tag));
+    expect([...tags].every((x) => ["div", "input", "span", "p"].includes(x))).toBe(true);
+    for (const c of created)
+      for (const [k, v] of Object.entries(c.attrs)) if (v.includes("<")) expect(k).toBe("title");
   });
 });
