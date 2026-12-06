@@ -4,6 +4,10 @@ export class FakeEl implements El {
   textContent: string | null = null;
   className = "";
   style: { height?: string } = {};
+  value?: string;
+  disabled?: boolean;
+  type?: string;
+  placeholder?: string;
   children: FakeEl[] = [];
   attrs: Record<string, string> = {};
   listeners: Record<string, Array<() => void>> = {};
@@ -38,6 +42,25 @@ export class FakeEl implements El {
   }
   addEventListener(t: string, l: () => void): void {
     (this.listeners[t] ??= []).push(l);
+  }
+  /** Descendants (depth first) carrying the class. */
+  all(cls: string): FakeEl[] {
+    const out: FakeEl[] = [];
+    const walk = (e: FakeEl): void => {
+      for (const c of e.children) {
+        if (c.className.split(" ").includes(cls)) out.push(c);
+        walk(c);
+      }
+    };
+    walk(this);
+    return out;
+  }
+  click(): void {
+    for (const l of this.listeners["click"] ?? []) l();
+  }
+  change(value: string): void {
+    this.value = value;
+    for (const l of this.listeners["change"] ?? []) l();
   }
   /** All text below this element, depth first. */
   text(): string {
@@ -80,6 +103,17 @@ export class FakeChart implements EchartsInstance {
   options: unknown[] = [];
   disposed = 0;
   resized = 0;
+  handlers: Record<string, Array<(p: unknown) => void>> = {};
+  zoomOption: unknown = undefined;
+  on(e: string, h: (p: unknown) => void): void {
+    (this.handlers[e] ??= []).push(h);
+  }
+  getOption(): unknown {
+    return this.zoomOption;
+  }
+  emit(e: string, p: unknown): void {
+    for (const h of this.handlers[e] ?? []) h(p);
+  }
   setOption(o: unknown): void {
     this.options.push(o);
   }
