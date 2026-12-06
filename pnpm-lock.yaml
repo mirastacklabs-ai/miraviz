@@ -56,6 +56,9 @@ importers:
 
   packages/connectors:
     dependencies:
+      '@miraviz/adapters':
+        specifier: workspace:*
+        version: link:../adapters
       '@miraviz/core':
         specifier: workspace:*
         version: link:../core

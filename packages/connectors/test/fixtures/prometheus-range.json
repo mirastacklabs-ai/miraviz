@@ -1,0 +1,45 @@
+{
+  "name": "prometheus query_range, two series (recorded shape)",
+  "interactions": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/query_range",
+        "bodyForm": {
+          "query": "rate(http_requests_total[5m])",
+          "start": "1700000000",
+          "end": "1700000120",
+          "step": "60"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": { "content-type": "application/json" },
+        "bodyJson": {
+          "status": "success",
+          "data": {
+            "resultType": "matrix",
+            "result": [
+              {
+                "metric": { "__name__": "http_requests_total", "job": "api" },
+                "values": [
+                  [1700000000, "1"],
+                  [1700000060, "2"],
+                  [1700000120, "3"]
+                ]
+              },
+              {
+                "metric": { "__name__": "http_requests_total", "job": "web" },
+                "values": [
+                  [1700000000, "5"],
+                  [1700000060, "NaN"],
+                  [1700000120, "7"]
+                ]
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}
