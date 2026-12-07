@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { run } from "../src/index.js";
-import { humanText } from "../src/profile-cmd.js";
+import { humanLines, humanText } from "../src/profile-cmd.js";
 import type { ShapeSummary } from "@miraviz/core";
 
 const hasCtl = (s: string): boolean =>
@@ -153,6 +153,60 @@ describe("profile command", () => {
       const r = await exec(["profile", f]);
       expect(r.code).toBe(0);
       expect(hasCtl(r.out)).toBe(false);
+    }
+  });
+
+  it("humanLines cleans every string again (defence in depth), for log, trace and profile", () => {
+    const bad = "x\u001b[31m\u0007y\u202e";
+    const src = {
+      file: bad,
+      format: "miraviz-snapshot",
+      source: bad,
+      connector: "loki",
+      query: bad,
+      time: { from: bad, to: bad },
+    };
+    const base = { source: src, truncated: false, hints: [bad] };
+    const docs = [
+      {
+        ...base,
+        kind: "log",
+        log: {
+          count: 1,
+          levels: [{ level: bad, count: 1 }],
+          labels: [{ name: bad, cardinality: 1, sample: [bad] }],
+          time: { start: bad, end: bad },
+          templates: [{ template: bad, count: 1 }],
+        },
+      },
+      {
+        ...base,
+        kind: "trace",
+        trace: {
+          traceCount: 1,
+          spanCount: 1,
+          services: [{ name: bad, spans: 1 }],
+          maxDepth: 1,
+          durationMs: { min: 1, max: 2 },
+          time: { start: bad, end: bad },
+        },
+      },
+      {
+        ...base,
+        kind: "profile",
+        profile: {
+          sampleCount: 1,
+          unit: bad,
+          total: 1,
+          maxDepth: 1,
+          topSelf: [{ frame: bad, self: 1, selfPct: 100 }],
+        },
+      },
+    ] as unknown as ShapeSummary[];
+    for (const d of docs) {
+      const text = humanLines(d).join("\n");
+      expect(hasCtl(text), d.kind).toBe(false);
+      expect(text).not.toMatch(/[\u202a-\u202e]/);
     }
   });
 

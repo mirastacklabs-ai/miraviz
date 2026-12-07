@@ -355,7 +355,7 @@ Network access happens only in `fetch`, `sources test` and `serve --live`.
 ### `visualize/SKILL.md`
 - Frontmatter `allowed-tools`: only `Bash(miraviz profile *)`, `Bash(miraviz validate *)`, `Bash(miraviz render *)`,
   `Bash(miraviz init *)`, `Bash(miraviz examples *)`, `Bash(miraviz sources list *)`, `Bash(miraviz fetch *)`,
-  `Bash(miraviz serve *)`, plus `node ${CLAUDE_PLUGIN_ROOT}/bin/miraviz.mjs ...` equivalents, `Read(*.miraviz.json)`, `Read(${CLAUDE_PLUGIN_ROOT}/skills/**)` (spec files and the skill's own references only, D-139),
+  `Bash(miraviz serve *)`, plus `node ${CLAUDE_PLUGIN_ROOT}/bin/miraviz.mjs ...` equivalents, `Read(*.miraviz.json)`, `Read(~/.claude/plugins/cache/*/miraviz/*/skills/**)` (D-139: limits what is auto-approved to spec files and the skill's own references; any other Read needs explicit user approval, and the hard rules forbid asking for it),
   `Write(*.miraviz.json)`.
 - Hard rules: never Read raw data or snapshot files; never write HTML/SVG/JS; never put credentials in a spec;
   always (fetch →) profile → spec → validate → fix → render; every panel needs intent + rationale; prefer 1–4 panels;

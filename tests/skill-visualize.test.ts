@@ -47,7 +47,7 @@ const EXPECTED_TOOLS = [
   ...SUBCOMMANDS.map((s) => `Bash(miraviz ${s} *)`),
   ...SUBCOMMANDS.map((s) => `Bash(node \${CLAUDE_PLUGIN_ROOT}/bin/miraviz.mjs ${s} *)`),
   "Read(*.miraviz.json)",
-  "Read(${CLAUDE_PLUGIN_ROOT}/skills/**)",
+  "Read(~/.claude/plugins/cache/*/miraviz/*/skills/**)",
   "Write(*.miraviz.json)",
 ];
 
@@ -114,7 +114,10 @@ describe("visualize SKILL.md", () => {
     const reads = splitTools(fm["allowed-tools"]!).filter(
       (t) => t === "Read" || t.startsWith("Read("),
     );
-    expect(reads).toEqual(["Read(*.miraviz.json)", "Read(${CLAUDE_PLUGIN_ROOT}/skills/**)"]);
+    expect(reads).toEqual([
+      "Read(*.miraviz.json)",
+      "Read(~/.claude/plugins/cache/*/miraviz/*/skills/**)",
+    ]);
   });
 
   it("stays short and states the hard rules", () => {

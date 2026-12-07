@@ -388,7 +388,7 @@ export interface TimeRange {
 export type DataEntry = FileEntry | SourceEntry;
 export interface FileEntry {
   file: string;                 // 1–1024 chars, relative to the spec file's directory; must resolve under cwd (E_PATH)
-  metricType?: MetricType;      // explicit type override (plan §5.1); metric data only. On a snapshot file (D-135) it fills a recorded type of `unknown`; any other recorded type that differs → `E_SCHEMA` at `/data/<id>/metricType`
+  metricType?: MetricType;      // explicit type override (plan §5.1); metric data only. On a snapshot file (D-135) it fills a recorded type of `unknown`; any other recorded type that differs → `E_SCHEMA` at `/data/<id>/metricType`; `"unknown"` cannot reset a recorded type (it is a conflict too); ignored on non-metric snapshots
 }
 export interface SourceEntry {
   source: string;               // SourceName in miraviz.sources.json (E_SOURCE_UNKNOWN)
