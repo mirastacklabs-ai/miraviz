@@ -18,7 +18,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -30,22 +30,42 @@ const DEFAULT_CLI = join(ROOT, "plugin/bin/miraviz.mjs");
 const pct = (n, d) => (d === 0 ? 0 : Math.round((n / d) * 1000) / 10);
 const readJson = (file) => JSON.parse(readFileSync(file, "utf8"));
 
+const ID_RE = /^[a-z0-9][a-z0-9-]*$/;
+
 export function loadCases(casesDir, only = []) {
   const ids = readdirSync(casesDir, { withFileTypes: true })
     .filter((d) => d.isDirectory() && existsSync(join(casesDir, d.name, "case.json")))
     .map((d) => d.name)
     .sort();
-  const cases = ids.map((id) => readJson(join(casesDir, id, "case.json")));
+  const cases = ids.map((id) => {
+    const c = readJson(join(casesDir, id, "case.json"));
+    if (!ID_RE.test(String(c.id)) || c.id !== id) {
+      throw new Error(`case id "${c.id}" must match ${ID_RE} and the directory name "${id}"`);
+    }
+    return c;
+  });
   const missing = only.filter((id) => !ids.includes(id));
   if (missing.length > 0) throw new Error(`unknown case: ${missing.join(", ")}`);
   return cases.filter((c) => only.length === 0 || only.includes(c.id));
 }
 
-/** Creates the evaluator workspaces. Returns the list of workspace dirs. */
-export function prepare({ casesDir = DEFAULT_CASES, outDir = DEFAULT_OUT, only = [] } = {}) {
+const isUnder = (child, parent) => resolve(child).startsWith(resolve(parent) + sep);
+
+/** Creates the evaluator workspaces. Returns the list of workspace dirs. Refuses an outDir outside
+ * evals/skill/work unless force (it wipes each workspace). */
+export function prepare({
+  casesDir = DEFAULT_CASES,
+  outDir = DEFAULT_OUT,
+  only = [],
+  force = false,
+} = {}) {
+  if (!force && resolve(outDir) !== DEFAULT_OUT && !isUnder(outDir, DEFAULT_OUT)) {
+    throw new Error(`--out must be under ${DEFAULT_OUT} (or pass --force)`);
+  }
   const dirs = [];
   for (const c of loadCases(casesDir, only)) {
     const dir = join(outDir, c.id);
+    if (!isUnder(dir, outDir)) throw new Error(`workspace ${dir} is not inside ${outDir}`);
     rmSync(dir, { recursive: true, force: true });
     mkdirSync(dir, { recursive: true });
     if (c.files && c.files.length > 0) mkdirSync(join(dir, "data"));
@@ -63,11 +83,14 @@ export function prepare({ casesDir = DEFAULT_CASES, outDir = DEFAULT_OUT, only =
   return dirs;
 }
 
+const CLI_TIMEOUT_MS = 120000;
+
 function runCli(cli, cwd, args) {
   const r = spawnSync(process.execPath, [cli, ...args, "--json"], {
     cwd,
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
+    timeout: CLI_TIMEOUT_MS,
   });
   let json = null;
   try {
@@ -75,55 +98,118 @@ function runCli(cli, cwd, args) {
   } catch {
     json = null;
   }
-  return { exit: r.status, json };
+  return { exit: r.status, json, timedOut: r.error?.code === "ETIMEDOUT" };
 }
 
-function scoreAttempt(cli, dir, n) {
-  const file = `attempt-${n}.miraviz.json`;
-  if (!existsSync(join(dir, file))) return { n, present: false, valid: false };
-  const r = runCli(cli, dir, ["validate", file]);
-  const diags = r.json?.diagnostics ?? [];
+function summariseValidate(json, exit) {
+  const diags = json?.diagnostics ?? [];
   const errors = diags.filter((d) => d.severity === "error");
   return {
-    n,
-    present: true,
-    valid: r.json?.valid === true && r.exit === 0,
-    exit: r.exit,
+    valid: json?.valid === true && (exit === undefined || exit === 0),
     errorCount: errors.length,
     warningCount: diags.length - errors.length,
     errorCodes: [...new Set(errors.map((d) => d.code))].sort(),
   };
 }
 
-/** Greedy slot matching: every expected panel takes an unused actual panel with an acceptable intent, preferring one
- * that also has an acceptable chart. Returns per-slot results. */
+/** Scores one attempt: re-validates, and uses the evaluator's recorded `attempt-N.validate.json` when present
+ * (a mismatch with the re-validation is flagged). A missing record counts as re-validated. */
+function scoreAttempt(cli, dir, n) {
+  const file = `attempt-${n}.miraviz.json`;
+  if (!existsSync(join(dir, file))) return { n, present: false, valid: false };
+  const r = runCli(cli, dir, ["validate", file]);
+  const re = summariseValidate(r.json, r.exit);
+  let recorded = null;
+  const recFile = join(dir, `attempt-${n}.validate.json`);
+  if (existsSync(recFile)) {
+    try {
+      recorded = summariseValidate(readJson(recFile));
+    } catch {
+      recorded = null; // an unreadable record counts as a mismatch below
+    }
+    if (recorded === null)
+      recorded = { unreadable: true, valid: false, errorCount: 0, warningCount: 0, errorCodes: [] };
+  }
+  const used = recorded && !recorded.unreadable ? recorded : re;
+  const mismatch =
+    recorded !== null &&
+    (recorded.unreadable ||
+      recorded.valid !== re.valid ||
+      recorded.errorCodes.join() !== re.errorCodes.join());
+  return {
+    n,
+    present: true,
+    ...used,
+    valid: used.valid,
+    source: recorded && !recorded.unreadable ? "recorded" : "revalidated",
+    mismatch,
+    revalidated: { valid: re.valid, errorCodes: re.errorCodes },
+    exit: r.exit,
+  };
+}
+
+/** Exhaustive assignment of expected panels to distinct actual panels (or none): maximises fully matched slots, then
+ * intent matches, then chart matches. Order independent. Expected lists are short (<= 3 slots). */
 export function matchPanels(expected, actual) {
-  const used = new Set();
-  return expected.map((slot) => {
-    const byIntent = actual
-      .map((p, i) => ({ p, i }))
-      .filter(({ p, i }) => !used.has(i) && slot.intent.includes(p.intent));
-    const pick = byIntent.find(({ p }) => slot.chart.includes(p.chart)) ?? byIntent[0];
-    if (!pick) return { intent: false, chart: false, got: null };
-    used.add(pick.i);
+  const pool = actual.slice(0, 12);
+  const none = { intent: false, chart: false, got: null };
+  const eval1 = (slot, p) => {
+    if (!slot.intent.includes(p.intent)) return none;
     return {
       intent: true,
-      chart: slot.chart.includes(pick.p.chart),
-      got: { intent: pick.p.intent, chart: pick.p.chart },
+      chart: slot.chart.includes(p.chart),
+      got: { intent: p.intent, chart: p.chart },
     };
-  });
+  };
+  const rank = (slots) =>
+    slots.reduce(
+      (a, s) => a + (s.intent && s.chart ? 1000 : 0) + (s.intent ? 10 : 0) + (s.chart ? 1 : 0),
+      0,
+    );
+  let best = { score: -1, slots: expected.map(() => none) };
+  const go = (i, used, acc) => {
+    if (i === expected.length) {
+      const score = rank(acc);
+      if (score > best.score) best = { score, slots: [...acc] };
+      return;
+    }
+    go(i + 1, used, [...acc, none]);
+    pool.forEach((p, k) => {
+      if (used.has(k)) return;
+      const r = eval1(expected[i], p);
+      if (!r.intent) return;
+      used.add(k);
+      go(i + 1, used, [...acc, r]);
+      used.delete(k);
+    });
+  };
+  go(0, new Set(), []);
+  return best.slots;
 }
 
 function scoreCase(cli, workDir, c) {
   const dir = join(workDir, c.id);
   const present = existsSync(dir);
   const a1 = present ? scoreAttempt(cli, dir, 1) : { n: 1, present: false, valid: false };
-  // attempt 2 only counts when attempt 1 was invalid (the first validate result is try 1).
+  // Protocol: attempt 2 is scored only when attempt 1 exists and is invalid. A lone attempt 2 (or an attempt 3) is a
+  // violation and fails the case. An attempt 2 next to a valid attempt 1 is ignored.
   const a2 =
-    present && !a1.valid ? scoreAttempt(cli, dir, 2) : { n: 2, present: false, valid: false };
+    present && a1.present && !a1.valid
+      ? scoreAttempt(cli, dir, 2)
+      : { n: 2, present: false, valid: false };
+  const protocolViolations = [];
+  if (present && !a1.present && existsSync(join(dir, "attempt-2.miraviz.json"))) {
+    protocolViolations.push("attempt-2 without attempt-1");
+  }
+  if (present && existsSync(join(dir, "attempt-3.miraviz.json"))) {
+    protocolViolations.push("attempt-3 exists");
+  }
+  const ignoredAttempt2 = a1.valid && existsSync(join(dir, "attempt-2.miraviz.json"));
+  const protocolOk = protocolViolations.length === 0;
   const firstTryValid = a1.valid;
-  const validWithinTwo = a1.valid || a2.valid;
-  const finalAttempt = a1.valid ? 1 : a2.valid ? 2 : null;
+  const validWithinTwo = protocolOk && (a1.valid || a2.valid);
+  const finalAttempt = !protocolOk ? null : a1.valid ? 1 : a2.valid ? 2 : null;
+  const mismatches = [a1, a2].filter((a) => a.mismatch).length;
 
   const expectPanels = c.expect.panels;
   let spec = null;
@@ -133,6 +219,8 @@ function scoreCase(cli, workDir, c) {
     : expectPanels.map(() => ({ intent: false, chart: false, got: null }));
   const intentMatched = slots.filter((s) => s.intent).length;
   const chartMatched = slots.filter((s) => s.chart).length;
+  const actualPanels = spec?.panels?.length ?? 0;
+  const panelCountOk = !spec || actualPanels <= expectPanels.length + 1;
   const themeMatch = c.expect.theme ? spec?.theme === c.expect.theme : null;
 
   let render = { ok: false, attempted: false };
@@ -148,9 +236,17 @@ function scoreCase(cli, workDir, c) {
     ]);
     const outs = r.json?.outputs ?? [];
     const got = new Set(outs.map((o) => o.format));
+    const errorCodes = [
+      ...new Set(
+        (r.json?.diagnostics ?? []).filter((d) => d.severity === "error").map((d) => d.code),
+      ),
+    ].sort();
     render = {
       attempted: true,
       ok: r.exit === 0 && r.json?.ok === true && formats.every((f) => got.has(f)),
+      exit: r.exit,
+      timedOut: r.timedOut,
+      errorCodes,
     };
   }
   // The evaluator's own deliverable: the requested SVG/PNG must exist under out/.
@@ -165,21 +261,27 @@ function scoreCase(cli, workDir, c) {
     validWithinTwo &&
     intentMatched === expectPanels.length &&
     chartMatched === expectPanels.length &&
+    panelCountOk &&
     render.ok &&
-    themeMatch !== false;
+    themeMatch !== false &&
+    formatsDelivered !== false;
   return {
     id: c.id,
     mode: c.mode,
     signal: c.signal,
     difficulty: c.difficulty,
-    attempted: a1.present,
+    attempted: a1.present || existsSync(join(dir, "attempt-2.miraviz.json")),
     attempts: [a1, a2].filter((a) => a.present),
+    protocolViolations,
+    ignoredAttempt2,
+    mismatches,
     firstTryValid,
     validWithinTwo,
     finalAttempt,
     panels: {
       expected: expectPanels.length,
-      actual: spec?.panels?.length ?? 0,
+      actual: actualPanels,
+      countOk: panelCountOk,
       intentMatched,
       chartMatched,
       slots,
@@ -239,6 +341,9 @@ function summarise(rows) {
       count((r) => r.pass),
       n,
     ),
+    mismatches: rows.reduce((a, r) => a + r.mismatches, 0),
+    protocolViolations: rows.reduce((a, r) => a + r.protocolViolations.length, 0),
+    panelCountFailures: count((r) => !r.panels.countOk),
     bySignal: group("signal"),
     byMode: group("mode"),
     byDifficulty: group("difficulty"),
@@ -250,22 +355,27 @@ export function markdown(report) {
   const lines = [
     "# Skill eval report",
     "",
+    ...(report.partial ? [`**Partial run ${s.attempted}/${report.totalCases}**`, ""] : []),
     `- Cases: ${s.cases} (attempted: ${s.attempted})`,
     `- Valid on try 1: ${s.firstTryValidPct}%`,
     `- Valid on try 1 or 2: ${s.validWithinTwoPct}%`,
     `- Intent match: ${s.intentMatchPct}% of panels (${s.intentMatchCasesPct}% of cases)`,
     `- Chart match: ${s.chartMatchPct}% of panels (${s.chartMatchCasesPct}% of cases)`,
     `- Render ok: ${s.renderOkPct}%`,
-    `- Pass (valid within 2, intent and chart match, render ok): ${s.passPct}%`,
+    `- Pass (valid within 2, intent and chart match, panel count, render ok, requested formats delivered): ${s.passPct}%`,
+    `- Recorded vs re-validated mismatches: ${s.mismatches}`,
+    `- Protocol violations: ${s.protocolViolations}`,
     "",
-    "| Case | Mode | Signal | Try 1 | Try 1-2 | Intent | Chart | Render | Pass | Errors (try 1) |",
-    "| ---- | ---- | ------ | ----- | ------- | ------ | ----- | ------ | ---- | -------------- |",
+    "| Case | Mode | Signal | Try 1 | Try 1-2 | Panels (actual/expected) | Intent | Chart | Render | Formats | Mismatch | Pass | Errors (try 1) |",
+    "| ---- | ---- | ------ | ----- | ------- | ------------------------ | ------ | ----- | ------ | ------- | -------- | ---- | -------------- |",
   ];
   const yn = (b) => (b ? "yes" : "no");
   for (const r of report.cases) {
     const first = r.attempts[0]?.errorCodes?.join(" ") ?? "";
+    const fmt = r.formatsDelivered === null ? "-" : yn(r.formatsDelivered);
+    const viol = r.protocolViolations.length > 0 ? ` (${r.protocolViolations.join("; ")})` : "";
     lines.push(
-      `| ${r.id} | ${r.mode} | ${r.signal} | ${yn(r.firstTryValid)} | ${yn(r.validWithinTwo)} | ${r.panels.intentMatched}/${r.panels.expected} | ${r.panels.chartMatched}/${r.panels.expected} | ${yn(r.render.ok)} | ${yn(r.pass)} | ${first} |`,
+      `| ${r.id} | ${r.mode} | ${r.signal} | ${yn(r.firstTryValid)} | ${yn(r.validWithinTwo)} | ${r.panels.actual}/${r.panels.expected} | ${r.panels.intentMatched}/${r.panels.expected} | ${r.panels.chartMatched}/${r.panels.expected} | ${yn(r.render.ok)} | ${fmt} | ${r.mismatches} | ${yn(r.pass)} | ${first}${viol} |`,
     );
   }
   return `${lines.join("\n")}\n`;
@@ -278,8 +388,11 @@ export function score({
   only = [],
 } = {}) {
   if (!existsSync(cli)) throw new Error(`${cli} is missing: run \`pnpm build\` first`);
+  const totalCases = loadCases(casesDir).length;
   const rows = loadCases(casesDir, only).map((c) => scoreCase(cli, outDir, c));
-  return { version: 1, summary: summarise(rows), cases: rows };
+  const summary = summarise(rows);
+  const partial = summary.attempted < totalCases;
+  return { version: 1, partial, totalCases, summary, cases: rows };
 }
 
 function parseArgs(argv) {
@@ -297,6 +410,7 @@ function parseArgs(argv) {
     else if (a === "--md") o.md = next();
     else if (a === "--cli") o.cli = next();
     else if (a === "--case") o.only.push(argv[++i]);
+    else if (a === "--force") o.force = true;
     else throw new Error(`unknown flag ${a}`);
   }
   return o;
@@ -312,14 +426,17 @@ function main() {
     } else if (cmd === "score") {
       const report = score(o);
       const file = o.report ?? DEFAULT_REPORT;
+      const md = o.md ?? file.replace(/\.json$/, ".md");
+      if (!o.force && (existsSync(file) || existsSync(md))) {
+        throw new Error(`${file} or ${md} exists: pass --force to overwrite`);
+      }
       mkdirSync(dirname(file), { recursive: true });
       writeFileSync(file, `${JSON.stringify(report, null, 2)}\n`);
-      const md = o.md ?? file.replace(/\.json$/, ".md");
       writeFileSync(md, markdown(report));
       console.log(markdown(report));
     } else {
       throw new Error(
-        "usage: skill-eval.mjs prepare|score [--cases d] [--out d] [--case id] [--report f] [--md f] [--cli f]",
+        "usage: skill-eval.mjs prepare|score [--cases d] [--out d] [--case id] [--report f] [--md f] [--cli f] [--force]",
       );
     }
   } catch (e) {

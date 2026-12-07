@@ -54,7 +54,8 @@ Spec and data paths are relative to the workspace and must stay under it. Do not
   report it as failed and stop (SKILL.md: stop after two failed fixes).
 - Render only a valid spec, into `evals/skill/work/<id>/out`: `render <attempt> --out out --json`, adding `--svg` or
   `--png` only if the ask requests it (`--theme dark` only if the ask says dark; also set `"theme": "dark"` in the spec).
-- Never edit or delete attempt files after validating them. Keep the Bash output of every validate for your report.
+- Save every validate result: redirect the command's stdout into `attempt-N.validate.json` next to the attempt (for example `scripts/skill-eval-cli.sh evals/skill/work/<id> validate attempt-1.miraviz.json --json > evals/skill/work/<id>/attempt-1.validate.json`), then read that file. The scorer uses the recorded result for try 1 and try 2, re-validates anyway and flags any mismatch. Do not edit or delete attempt or record files afterwards.
+- Write attempt 2 only after attempt 1 exists and its record says invalid. An attempt 2 without attempt 1, or an attempt 3, fails the case.
 
 ## Live cases
 
@@ -82,3 +83,9 @@ scripts/dev.sh skill-eval score          # writes evals/skill/report.json and re
 `score` re-validates every attempt, re-renders the final valid spec (HTML plus the case's SVG/PNG), and compares the
 panels to `case.json` expectations. Intent and chart are matched per expected panel in any order; several charts may be
 acceptable per panel. `scripts/dev.sh skill-eval prepare [--case <id>...]` (re)creates the workspaces (it wipes them).
+
+`score` uses each recorded `attempt-N.validate.json` (a missing record counts as re-validated) and reports any mismatch with
+its own re-validation. A case passes only if it is valid within two tries, every expected panel matches intent and chart
+(best assignment, any order), the spec has at most one panel more than expected, the render succeeds and the requested
+SVG/PNG exists under `out/`. It refuses to overwrite an existing report unless `--force`, and marks partial runs.
+`prepare` refuses an `--out` outside `evals/skill/work` unless `--force`.

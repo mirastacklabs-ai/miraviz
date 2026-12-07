@@ -1,5 +1,6 @@
 // C2 (D-154..D-156): the skill-eval dataset is well-formed and the harness scores dummy attempts correctly.
 // The dummy attempts in tests/fixtures/skill-eval test the harness only; they are not eval answers.
+import { spawnSync } from "node:child_process";
 import {
   cpSync,
   existsSync,
@@ -8,6 +9,7 @@ import {
   readdirSync,
   rmSync,
   statSync,
+  writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -170,6 +172,7 @@ describe("skill eval harness (self-test with dummy attempts)", () => {
     const dirsOut = prepare({
       casesDir: CASES,
       outDir: out,
+      force: true,
       only: ["f01-p95-latency", "l03-loki-volume"],
     }) as string[];
     expect(dirsOut).toHaveLength(2);
@@ -242,5 +245,131 @@ describe("skill eval harness (self-test with dummy attempts)", () => {
       firstTryValidPct: 0,
       passPct: 0,
     });
+  });
+
+  const fresh = (name: string): string => {
+    const work = join(tmp, name);
+    cpSync(join(FIX, "work"), work, { recursive: true });
+    return work;
+  };
+  const run = (work: string) =>
+    score({ casesDir: join(FIX, "cases"), outDir: work, cli: CLI }) as {
+      partial: boolean;
+      summary: Record<string, number>;
+      cases: Array<Record<string, unknown>>;
+    };
+
+  it("uses a recorded validate result and flags a mismatch with the re-validation (Q02)", () => {
+    const work = fresh("recorded");
+    // matches the re-validation: counted as recorded, no mismatch
+    writeFileSync(
+      join(work, "t1-valid-first/attempt-1.validate.json"),
+      JSON.stringify({ ok: true, valid: true, errorCount: 0, warningCount: 0, diagnostics: [] }),
+    );
+    // claims valid, but the CLI says invalid: the record is used, the mismatch is counted
+    writeFileSync(
+      join(work, "t2-fixed-second/attempt-1.validate.json"),
+      JSON.stringify({ ok: true, valid: true, diagnostics: [] }),
+    );
+    const report = run(work);
+    const [t1, t2] = report.cases as Array<{
+      attempts: Array<{ source: string; mismatch: boolean }>;
+      firstTryValid: boolean;
+    }>;
+    expect(t1?.attempts[0]).toMatchObject({ source: "recorded", mismatch: false });
+    expect(t2?.attempts[0]).toMatchObject({ source: "recorded", mismatch: true });
+    expect(t2?.firstTryValid).toBe(true);
+    expect(report.summary.mismatches).toBe(1);
+    expect(markdown(report)).toContain("Recorded vs re-validated mismatches: 1");
+  });
+
+  it("fails a lone attempt-2 and an attempt-3 as protocol violations (Q03)", () => {
+    const work = fresh("protocol");
+    rmSync(join(work, "t2-fixed-second/attempt-1.miraviz.json"));
+    cpSync(
+      join(work, "t1-valid-first/attempt-1.miraviz.json"),
+      join(work, "t1-valid-first/attempt-3.miraviz.json"),
+    );
+    const report = run(work);
+    const [t1, t2] = report.cases as Array<{
+      validWithinTwo: boolean;
+      pass: boolean;
+      protocolViolations: string[];
+    }>;
+    expect(t2).toMatchObject({ validWithinTwo: false, pass: false });
+    expect(t2?.protocolViolations).toEqual(["attempt-2 without attempt-1"]);
+    expect(t1).toMatchObject({ validWithinTwo: false, pass: false });
+    expect(t1?.protocolViolations).toEqual(["attempt-3 exists"]);
+    expect(report.summary.protocolViolations).toBe(2);
+  });
+
+  it("assigns panels to slots exhaustively, maximising fully matched slots (Q04)", () => {
+    // greedy would give slot 0 the first line panel and leave slot 1 with an area it rejects
+    const slots = matchPanels(
+      [
+        { intent: ["trend"], chart: ["line", "area"] },
+        { intent: ["trend"], chart: ["line"] },
+      ],
+      [
+        { intent: "trend", chart: "line" },
+        { intent: "trend", chart: "area" },
+      ],
+    ) as Array<{ intent: boolean; chart: boolean; got: { chart: string } | null }>;
+    expect(slots.map((s) => [s.intent, s.chart, s.got?.chart])).toEqual([
+      [true, true, "area"],
+      [true, true, "line"],
+    ]);
+  });
+
+  it("fails a spec with more than one extra panel and shows actual/expected (Q05)", () => {
+    const work = fresh("extra");
+    const f = join(work, "t1-valid-first/attempt-1.miraviz.json");
+    const spec = JSON.parse(readFileSync(f, "utf8")) as { panels: Array<{ id: string }> };
+    const p = spec.panels[0] as { id: string };
+    spec.panels = [p, { ...p, id: "b" }, { ...p, id: "c" }];
+    writeFileSync(f, JSON.stringify(spec));
+    const report = run(work);
+    const t1 = report.cases[0] as { pass: boolean; panels: { actual: number; countOk: boolean } };
+    expect(t1.panels).toMatchObject({ actual: 3, countOk: false });
+    expect(t1.pass).toBe(false);
+    expect(markdown(report)).toContain("| 3/1 |");
+  });
+
+  it("refuses a bad case id, an outside --out without --force, and report overwrite (Q06, Q12)", () => {
+    const cases = join(tmp, "badcases");
+    cpSync(join(FIX, "cases/t1-valid-first"), join(cases, "t1-valid-first"), { recursive: true });
+    writeFileSync(
+      join(cases, "t1-valid-first/case.json"),
+      readFileSync(join(FIX, "cases/t1-valid-first/case.json"), "utf8").replace(
+        '"t1-valid-first"',
+        '"../x"',
+      ),
+    );
+    expect(() => prepare({ casesDir: cases, outDir: join(tmp, "o"), force: true })).toThrow(
+      /must match/,
+    );
+    expect(() => prepare({ casesDir: join(FIX, "cases"), outDir: join(tmp, "outside") })).toThrow(
+      /must be under/,
+    );
+    const work = fresh("overwrite");
+    const args = ["scripts/skill-eval.mjs", "score", "--cases", join(FIX, "cases"), "--out", work];
+    const report = join(tmp, "r.json");
+    const go = (extra: string[]) =>
+      spawnSync(process.execPath, [...args, "--report", report, ...extra], {
+        cwd: ROOT,
+        encoding: "utf8",
+      });
+    expect(go([]).status).toBe(0);
+    const again = go([]);
+    expect(again.status).toBe(1);
+    expect(again.stderr).toContain("--force");
+    expect(go(["--force"]).status).toBe(0);
+    expect(readFileSync(report, "utf8")).toContain('"partial": false');
+  });
+
+  it("marks a partial run (Q13)", () => {
+    const report = run(join(tmp, "nowhere2"));
+    expect(report.partial).toBe(true);
+    expect(markdown(report)).toContain("Partial run 0/2");
   });
 });
