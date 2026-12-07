@@ -2,7 +2,7 @@
 name: visualize
 description: Turn observability data (metrics, logs, traces, profiles) from a file or a configured live source (Prometheus, VictoriaMetrics, Loki, VictoriaLogs, Elasticsearch/OpenSearch, Jaeger, Tempo, Zipkin, Pyroscope, pprof) into an interactive HTML chart, SVG or PNG. Use when the user asks to plot, chart, graph, visualize or explain a metric, a latency or error trend, log volume, a trace or a flame graph, from an export file or a source. You write a small JSON spec; the miraviz CLI profiles, validates and renders it.
 argument-hint: <what to show, e.g. "p95 latency per service over the last day" ./latency.json> or <ask> --source <name>
-allowed-tools: Bash(miraviz profile *) Bash(miraviz validate *) Bash(miraviz render *) Bash(miraviz init *) Bash(miraviz examples *) Bash(miraviz sources list *) Bash(miraviz fetch *) Bash(miraviz serve *) Bash(node ${CLAUDE_PLUGIN_ROOT}/bin/miraviz.mjs profile *) Bash(node ${CLAUDE_PLUGIN_ROOT}/bin/miraviz.mjs validate *) Bash(node ${CLAUDE_PLUGIN_ROOT}/bin/miraviz.mjs render *) Bash(node ${CLAUDE_PLUGIN_ROOT}/bin/miraviz.mjs init *) Bash(node ${CLAUDE_PLUGIN_ROOT}/bin/miraviz.mjs examples *) Bash(node ${CLAUDE_PLUGIN_ROOT}/bin/miraviz.mjs sources list *) Bash(node ${CLAUDE_PLUGIN_ROOT}/bin/miraviz.mjs fetch *) Bash(node ${CLAUDE_PLUGIN_ROOT}/bin/miraviz.mjs serve *) Read Write(*.miraviz.json)
+allowed-tools: Bash(miraviz profile *) Bash(miraviz validate *) Bash(miraviz render *) Bash(miraviz init *) Bash(miraviz examples *) Bash(miraviz sources list *) Bash(miraviz fetch *) Bash(miraviz serve *) Bash(node ${CLAUDE_PLUGIN_ROOT}/bin/miraviz.mjs profile *) Bash(node ${CLAUDE_PLUGIN_ROOT}/bin/miraviz.mjs validate *) Bash(node ${CLAUDE_PLUGIN_ROOT}/bin/miraviz.mjs render *) Bash(node ${CLAUDE_PLUGIN_ROOT}/bin/miraviz.mjs init *) Bash(node ${CLAUDE_PLUGIN_ROOT}/bin/miraviz.mjs examples *) Bash(node ${CLAUDE_PLUGIN_ROOT}/bin/miraviz.mjs sources list *) Bash(node ${CLAUDE_PLUGIN_ROOT}/bin/miraviz.mjs fetch *) Bash(node ${CLAUDE_PLUGIN_ROOT}/bin/miraviz.mjs serve *) Read(*.miraviz.json) Read(~/.claude/plugins/cache/*/miraviz/*/skills/**) Write(*.miraviz.json)
 ---
 
 # miraviz visualize
@@ -129,7 +129,7 @@ reads, or spec changes).
 
 Output: `{ ok, valid, errorCount, warningCount, diagnostics: [{ code, severity, pointer, message, suggestion?, file? }], truncated }`.
 Exit codes: 0 ok (warnings allowed), 1 spec errors, 2 input errors (file, format, path), 3 internal; 4 (backend
-error) comes from `fetch` only, never from `validate`, `render` or `profile`.
+error) comes from `fetch` (and `sources test`), never from `validate`, `render` or `profile`.
 
 1. Fix errors first, in the order given (sorted by pointer). `pointer` is an RFC 6901 path into the spec
    (`/panels/0/chart`); `suggestion` is usually the exact fix.

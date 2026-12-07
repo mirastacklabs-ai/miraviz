@@ -8,9 +8,18 @@ let engineEnabled = false;
 
 /**
  * Compiles a `filter` regex value as `^(?:value)$` with V8's linear-time engine (flag `l`, D-18). The flag is
- * enabled once per process. Throws a `SyntaxError` when the pattern is invalid or the linear engine refuses it.
+ * enabled once per process. Throws a `SyntaxError` when the pattern is longer than 256, fails the scan checks
+ * (backreference, lookaround, nested quantifier, unbalanced `)`; D-133), is invalid, or the linear engine refuses it.
  */
 export function compileFilterRegex(value: string): RegExp {
+  // C3 Q10: every caller gets the length and scan checks (an unbalanced `)` would escape the anchors).
+  const problem =
+    value.length > MAX_LENGTH ? `must be at most ${MAX_LENGTH} characters` : scanProblem(value);
+  if (problem !== undefined) throw new SyntaxError(`filter regex ${problem}`);
+  return compileAnchored(value);
+}
+
+function compileAnchored(value: string): RegExp {
   if (!engineEnabled) {
     setFlagsFromString("--enable-experimental-regexp-engine");
     engineEnabled = true;
@@ -29,7 +38,7 @@ export function filterRegexProblem(value: string): string | undefined {
 
 function compileProblem(value: string): string | undefined {
   try {
-    compileFilterRegex(value);
+    compileAnchored(value);
   } catch {
     return "must be a valid regular expression";
   }
@@ -70,6 +79,8 @@ function scanProblem(value: string): string | undefined {
       continue;
     }
     if (c === ")") {
+      // A `)` with no open group would close the `^(?:` wrapper and leave the rest unanchored (`a)|(.*`).
+      if (stack.length === 1) return "must have balanced parentheses";
       const inner = stack.pop() ?? false;
       const rest = value.slice(i + 1);
       const quantified = /^[*+?]/.test(rest) || QUANT_BRACES.test(rest);

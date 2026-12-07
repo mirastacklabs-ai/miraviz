@@ -292,20 +292,23 @@ describe("pprof bounds", () => {
 
 /** A chain of nodes 1..depth (node d has depth d) plus `extra` leaves under node `under`. */
 function chain(depth: number, under: number, extra: number) {
-  const names = new Map<number, string>();
-  const parent = new Map<number, number>();
+  const ids: number[] = [];
+  const names: string[] = [];
+  const parents: number[] = [];
   for (let i = 1; i <= depth; i++) {
-    names.set(i, `f${i}`);
-    if (i > 1) parent.set(i, i - 1);
+    ids.push(i);
+    names.push(`f${i}`);
+    parents.push(i > 1 ? i - 1 : NaN);
   }
   const leaves: number[] = [];
   for (let k = 0; k < extra; k++) {
     const id = depth + 1 + k;
-    names.set(id, `leaf${k}`);
-    parent.set(id, under);
+    ids.push(id);
+    names.push(`leaf${k}`);
+    parents.push(under);
     leaves.push(id);
   }
-  return { names, parent, childParent: new Map<number, number>(), leaves };
+  return { ids, names, parents, childIds: [], childOwners: [], leaves };
 }
 const cstats = (): CpuprofileStats => ({ stacksBuilt: 0, framesBuilt: 0 });
 

@@ -4,6 +4,7 @@ import { lstat, mkdir, open, realpath, rename, unlink } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { MAX_FILE_BYTES, MiravizError, canonicalJson, isMiravizError } from "@miraviz/core";
 import type { ReadSnapshotFn, WriteSnapshotFn } from "@miraviz/core";
+import { canonicalJsonBytes } from "./size.js";
 import { parseSnapshotBytes } from "./validate.js";
 
 const inside = (root: string, p: string): boolean => {
@@ -31,10 +32,11 @@ export function withFile(e: unknown, path: string): unknown {
   });
 }
 
-function tooLarge(shown: string, size: number): MiravizError {
+function tooLarge(shown: string, size: number, atLeast = false): MiravizError {
+  const is = atLeast ? "is over" : "is";
   return new MiravizError(
     "E_FILE_TOO_LARGE",
-    `"${shown}" is ${(size / 1048576).toFixed(1)} MiB; the limit is ${MAX_FILE_BYTES / 1048576} MiB`,
+    `"${shown}" ${is} ${(size / 1048576).toFixed(1)} MiB; the limit is ${MAX_FILE_BYTES / 1048576} MiB`,
     { suggestion: "export a shorter range or aggregate before exporting", file: shown },
   );
 }
@@ -158,10 +160,15 @@ export const writeSnapshot: WriteSnapshotFn = async (path, s, cwd) => {
   const shown = shownPath(cwd, abs);
   const root = await rootReal(cwd);
   if (!inside(resolve(cwd), abs) && !inside(root, abs)) throw outside(shown);
+  // D-131: the serialized size is counted first, without building any string, and the walk stops once it passes
+  // MAX_FILE_BYTES; a profile within the frame budget can still serialize to GBs (shared stacks repeat their names).
   let json: string;
   try {
+    const size = canonicalJsonBytes(s, MAX_FILE_BYTES);
+    if (size > MAX_FILE_BYTES) throw tooLarge(shown, MAX_FILE_BYTES, true);
     json = canonicalJson(s);
-  } catch {
+  } catch (e) {
+    if (isMiravizError(e)) throw e;
     throw new MiravizError("E_INTERNAL", "snapshot holds a value that cannot be serialized");
   }
   const bytes = new TextEncoder().encode(json);

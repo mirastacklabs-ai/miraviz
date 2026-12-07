@@ -3,7 +3,14 @@ import { open, realpath } from "node:fs/promises";
 import type { FileHandle } from "node:fs/promises";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { MiravizError, isMiravizError } from "@miraviz/core";
-import type { Diagnostic, FormatId, ParseFileFn, ParseStreamFn } from "@miraviz/core";
+import type {
+  Dataset,
+  Diagnostic,
+  FormatId,
+  MetricType,
+  ParseFileFn,
+  ParseStreamFn,
+} from "@miraviz/core";
 import { parseSnapshotStream } from "./formats/miraviz-snapshot.js";
 import { deserializeDataset } from "@miraviz/snapshot";
 import { detectFormat } from "./detect.js";
@@ -45,10 +52,11 @@ function outside(path: string, cwd: string): MiravizError {
   });
 }
 
-function notFound(path: string, unreadable = false): MiravizError {
+function notFound(path: string, unreadable: boolean | string = false): MiravizError {
+  const why = unreadable === true ? "unreadable" : unreadable === false ? "" : unreadable;
   return new MiravizError(
     "E_FILE_NOT_FOUND",
-    unreadable ? `file "${path}" not found (unreadable)` : `file "${path}" not found`,
+    why !== "" ? `file "${path}" not found (${why})` : `file "${path}" not found`,
     { file: path },
   );
 }
@@ -63,7 +71,27 @@ function mapFsError(e: unknown, path: string, cwd: string): unknown {
   return notFound(path, true); // EACCES, EPERM, EMFILE, EIO, ...
 }
 
+/** `metricType` on a snapshot `file` entry (D-135): fills an unknown type, may not contradict a recorded one. */
+function applyTypeOverride(dataset: Dataset, override: MetricType | undefined): Dataset {
+  if (override === undefined || dataset.kind !== "metric") return dataset;
+  const recorded = dataset.meta.type;
+  if (recorded === override) return dataset;
+  if (recorded !== "unknown") {
+    throw new MiravizError(
+      "E_SCHEMA",
+      `"metricType" is "${override}" but the snapshot records the type "${recorded}"`,
+      {
+        pointer: "/metricType",
+        suggestion: `remove "metricType", or use "${recorded}"; a snapshot's recorded type cannot be overridden`,
+      },
+    );
+  }
+  return { ...dataset, meta: { ...dataset.meta, type: override } };
+}
+
 const NOFOLLOW = (constants as { O_NOFOLLOW?: number }).O_NOFOLLOW ?? 0;
+// C3 D-Q04: a FIFO (or other special file) must not block open(); it is rejected by the isFile() check below.
+const NONBLOCK = (constants as { O_NONBLOCK?: number }).O_NONBLOCK ?? 0;
 
 /** Path rules (E_PATH, E_FILE_NOT_FOUND), size check by stat (E_FILE_TOO_LARGE), detect, parse. */
 export const parseFile: ParseFileFn = async (rawPath, opts) => {
@@ -91,13 +119,13 @@ export const parseFile: ParseFileFn = async (rawPath, opts) => {
   // One open: stat, head and the full stream all use the same descriptor (no check/use race).
   let fh: FileHandle;
   try {
-    fh = await open(real, constants.O_RDONLY | NOFOLLOW);
+    fh = await open(real, constants.O_RDONLY | NONBLOCK | NOFOLLOW);
   } catch (e) {
     throw mapFsError(e, path, opts.cwd);
   }
   try {
     const st = await fh.stat();
-    if (!st.isFile()) throw notFound(path);
+    if (!st.isFile()) throw notFound(path, st.isDirectory() ? false : "not a regular file");
     if (st.size > opts.maxBytes) {
       throw new MiravizError(
         "E_FILE_TOO_LARGE",
@@ -122,7 +150,8 @@ export const parseFile: ParseFileFn = async (rawPath, opts) => {
       if (format === "miraviz-snapshot") {
         // A snapshot carries its own SourceProvenance (contracts §5.1, §7).
         const snap = await parseSnapshotStream(countBytes(stream, opts.maxBytes), opts.limits);
-        return { dataset: deserializeDataset(snap.data), provenance: snap.provenance };
+        const dataset = applyTypeOverride(deserializeDataset(snap.data), opts.metricTypeOverride);
+        return { dataset, provenance: snap.provenance };
       }
       const parsed = await parseStream(format, stream, opts);
       return {

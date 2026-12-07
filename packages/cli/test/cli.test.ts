@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { ExitCode, VERSION, run } from "../src/index.js";
 import { fail } from "../src/sources-cmd.js";
@@ -6,15 +9,17 @@ import pkg from "../package.json" with { type: "json" };
 const hasCtl = (s: string): boolean =>
   [...s].some((c) => (c.charCodeAt(0) < 32 && c !== "\n") || c.charCodeAt(0) === 127);
 
-async function exec(argv: string[]) {
+async function execIn(cwd: string | undefined, argv: string[]) {
   let out = "";
   let err = "";
-  const code = await run(argv, {
-    out: (s) => (out += s),
-    err: (s) => (err += s),
-  });
+  const code = await run(
+    argv,
+    { out: (s) => (out += s), err: (s) => (err += s) },
+    cwd === undefined ? {} : { cwd },
+  );
   return { code, out, err };
 }
+const exec = (argv: string[]) => execIn(undefined, argv);
 
 describe("cli skeleton", () => {
   it("exposes exit code constants", async () => {
@@ -31,7 +36,7 @@ describe("cli skeleton", () => {
   it("--version --json prints machine-readable output", async () => {
     const r = await exec(["--version", "--json"]);
     expect(r.code).toBe(0);
-    expect(JSON.parse(r.out)).toEqual({ version: pkg.version });
+    expect(JSON.parse(r.out)).toEqual({ ok: true, version: pkg.version });
   });
 
   it("--help lists every command", async () => {
@@ -101,6 +106,25 @@ describe("cli skeleton", () => {
     expect(x.pointer.length).toBeLessThanOrEqual(300);
     expect(x.file.length).toBeLessThanOrEqual(128);
     expect(x.message.startsWith("mok")).toBe(true);
+  });
+
+  it("both --json success envelopes carry ok: true, and the help documents ./-x.json for dash paths", async () => {
+    expect(JSON.parse((await exec(["--help", "--json"])).out).ok).toBe(true);
+    expect(JSON.parse((await exec(["--version", "--json"])).out).ok).toBe(true);
+    expect((await exec(["--help"])).out).toContain("./-x.json");
+  });
+
+  it("a path starting with '-' is a flag; ./-x.json reaches the file", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "miraviz-dash-"));
+    try {
+      writeFileSync(join(dir, "-x.json"), "{}");
+      const flagged = await execIn(dir, ["profile", "-x.json", "--json"]);
+      expect(JSON.parse(flagged.out).diagnostics[0].code).toBe("E_USAGE");
+      const viaDot = await execIn(dir, ["profile", "./-x.json", "--json"]);
+      expect(JSON.parse(viaDot.out).diagnostics[0].code).not.toBe("E_USAGE");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("--help --json is one JSON document listing the usage", async () => {

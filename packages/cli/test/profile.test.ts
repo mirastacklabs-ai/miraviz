@@ -1,9 +1,17 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  truncateSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { run } from "../src/index.js";
-import { humanText } from "../src/profile-cmd.js";
+import { humanLines, humanText } from "../src/profile-cmd.js";
 import type { ShapeSummary } from "@miraviz/core";
 
 const hasCtl = (s: string): boolean =>
@@ -94,6 +102,112 @@ describe("profile command", () => {
         "",
       ].join("\n"),
     );
+  });
+
+  it("human output covers every kind (log, trace, profile)", async () => {
+    const fix = join(__dirname, "../../../tests/fixtures/skill-visualize");
+    for (const [file, kind, expected] of [
+      ["app-logs.ndjson", "log", ["log.count: ", "log.time.start: "]],
+      ["traces.json", "trace", ["trace.traceCount: ", "trace.spanCount: "]],
+      [
+        "cpu-before.pprof",
+        "profile",
+        [
+          "profile.sampleCount: ",
+          "profile.unit: ",
+          "profile.total: ",
+          "profile.maxDepth: ",
+          "profile.topSelf[0]: ",
+        ],
+      ],
+    ] as const) {
+      cpSync(join(fix, file), join(cwd, file));
+      const r = await exec(["profile", file]);
+      expect(r.code).toBe(0);
+      expect(r.out.startsWith(`kind: ${kind}\n`)).toBe(true);
+      for (const e of expected) expect(r.out).toContain(`\n${e}`);
+    }
+    const p = await exec(["profile", "cpu-before.pprof"]);
+    expect(p.out).toMatch(/\nprofile\.topSelf\[0\]: \S.* self=[\d.e+-]+ selfPct=[\d.e+-]+\n/);
+  });
+
+  it("control and ANSI characters in frames, labels, templates, services never reach the terminal", async () => {
+    put("c.collapsed", "main;\u001b[31mevil\u0007frame 5\nmain;ok 3\n");
+    put(
+      "l.ndjson",
+      '{"ts":"2024-01-01T00:00:00Z","level":"info","msg":"user \\u001b[31m42\\u0007 done","svc\\u001b":"a\\u001b[0mb"}\n',
+    );
+    put("m.json", {
+      status: "success",
+      data: {
+        resultType: "matrix",
+        result: [
+          {
+            metric: { __name__: "x\u001b[31m", "j\u0007": "v\u001b[0m" },
+            values: [[1700000000, "1"]],
+          },
+        ],
+      },
+    });
+    for (const f of ["c.collapsed", "l.ndjson", "m.json"]) {
+      const r = await exec(["profile", f]);
+      expect(r.code).toBe(0);
+      expect(hasCtl(r.out)).toBe(false);
+    }
+  });
+
+  it("humanLines cleans every string again (defence in depth), for log, trace and profile", () => {
+    const bad = "x\u001b[31m\u0007y\u202e";
+    const src = {
+      file: bad,
+      format: "miraviz-snapshot",
+      source: bad,
+      connector: "loki",
+      query: bad,
+      time: { from: bad, to: bad },
+    };
+    const base = { source: src, truncated: false, hints: [bad] };
+    const docs = [
+      {
+        ...base,
+        kind: "log",
+        log: {
+          count: 1,
+          levels: [{ level: bad, count: 1 }],
+          labels: [{ name: bad, cardinality: 1, sample: [bad] }],
+          time: { start: bad, end: bad },
+          templates: [{ template: bad, count: 1 }],
+        },
+      },
+      {
+        ...base,
+        kind: "trace",
+        trace: {
+          traceCount: 1,
+          spanCount: 1,
+          services: [{ name: bad, spans: 1 }],
+          maxDepth: 1,
+          durationMs: { min: 1, max: 2 },
+          time: { start: bad, end: bad },
+        },
+      },
+      {
+        ...base,
+        kind: "profile",
+        profile: {
+          sampleCount: 1,
+          unit: bad,
+          total: 1,
+          maxDepth: 1,
+          topSelf: [{ frame: bad, self: 1, selfPct: 100 }],
+        },
+      },
+    ] as unknown as ShapeSummary[];
+    for (const d of docs) {
+      const text = humanLines(d).join("\n");
+      expect(hasCtl(text), d.kind).toBe(false);
+      expect(text).not.toMatch(/[\u202a-\u202e]/);
+    }
   });
 
   it("human output over 4096 bytes keeps whole lines and says what was dropped", () => {

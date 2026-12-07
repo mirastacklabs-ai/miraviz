@@ -123,13 +123,18 @@ export declare function niceCeil(n: number): number;                            
 export declare function sanitizeText(s: string, max: number): string;                    // §11 "Untrusted text"
 export declare function escapeHtml(s: string): string;                                  // & < > " ' (browser-safe)
 export declare function nullProtoRecord<V>(entries: Iterable<[string, V]>): Record<string, V>;   // Object.create(null), keys inserted sorted
-export declare function compileFilterRegex(value: string): RegExp;                          // §3.7 filter regex, V8 linear engine (flag `l`, D-18); throws SyntaxError. Used by parseSpec and MT2
+export declare function compileFilterRegex(value: string): RegExp;                          // §3.7 filter regex, V8 linear engine (flag `l`, D-18); throws SyntaxError, also for the length/scan checks incl. an unbalanced `)` (D-133). Used by parseSpec and MT2
 
 /** Streaming JSON (MT1, LG1, TR1, PR1): emits each element of the array at `path` (e.g. ['data','result'])
  *  without holding the whole document; other top-level members are collected as small values (≤ 1 MiB each). */
 export interface JsonStreamEvent { path: Array<string | number>; value: JsonValue }
 export declare function streamJsonArray(input: AsyncIterable<Uint8Array>, arrayPaths: Array<Array<string>>,
-  opts: { maxBytes: number }): AsyncIterable<JsonStreamEvent>;
+  opts: { maxBytes: number; maxElementBytes?: number }): AsyncIterable<JsonStreamEvent>;
+//   each streamed element ≤ maxElementBytes UTF-8 bytes (default and ceiling MAX_ELEMENT_BYTES = 128 MiB), checked before
+//   it is parsed, else E_PARSE "invalid JSON: value larger than N bytes" (D-129); every value read whole also holds at most
+//   MAX_ELEMENT_VALUES value units (`{` = 4, `[` and `,` = 1, outside strings), else E_PARSE "… value units"
+export declare const MAX_ELEMENT_BYTES: number;   // 134217728
+export declare const MAX_ELEMENT_VALUES: number;  // 16777216
 export declare function readJsonLines(input: AsyncIterable<Uint8Array>, opts: { maxBytes: number; maxLineBytes: number }): AsyncIterable<JsonValue>;
 
 /** Minimal protobuf wire-format reader/writer (PR1 pprof, PR4 Pyroscope request). */
@@ -388,7 +393,7 @@ export interface TimeRange {
 export type DataEntry = FileEntry | SourceEntry;
 export interface FileEntry {
   file: string;                 // 1–1024 chars, relative to the spec file's directory; must resolve under cwd (E_PATH)
-  metricType?: MetricType;      // explicit type override (plan §5.1); metric data only
+  metricType?: MetricType;      // explicit type override (plan §5.1); metric data only. On a snapshot file (D-135) it fills a recorded type of `unknown`; any other recorded type that differs → `E_SCHEMA` at `/data/<id>/metricType`; `"unknown"` cannot reset a recorded type (it is a conflict too); ignored on non-metric snapshots
 }
 export interface SourceEntry {
   source: string;               // SourceName in miraviz.sources.json (E_SOURCE_UNKNOWN)
@@ -545,7 +550,7 @@ every entry of a panel MUST end with the same kind.
 |---|---|---|
 | trend, ranking, comparison, composition, correlation, single-value | `metric` | – |
 | distribution | `metric` | `histogram`/`heatmap` need `meta.type` = `histogram` (suggest `bucketize`); `boxplot` any type |
-| log-volume | `metric` | from a LogQL/LogsQL metric query (metric data counts only from a loki/victorialogs source or a log entry; a file's metric data is rejected, D-50), or log data plus `group_by_level` / `count_over_time` (suggest `group_by_level`) |
+| log-volume | `metric` | from a LogQL/LogsQL metric query (metric data counts only from a loki/victorialogs source, a log entry, or a `file` entry holding a snapshot whose provenance connector is loki/victorialogs; any other file's metric data is rejected, D-50, D-134), or log data plus `group_by_level` / `count_over_time` (suggest `group_by_level`) |
 | log-table | `log` | – |
 | trace-waterfall, trace-list | `trace` | – |
 | flame | `profile` | – |
@@ -862,7 +867,12 @@ Key sniffing on the ≤ 64 KiB head may use a tolerant prefix scan. A wrong gues
   or `0x<address>` if none. Inlined functions expand root → leaf.
 - **collapsed:** `a;b;c 123` → stack `["a","b","c"]`, value 123, unit `count`. Duplicate stacks are summed.
 - **speedscope:** first profile only. Unit `nanoseconds|microseconds|milliseconds|seconds` → `cpu-ns`, `bytes` →
-  `bytes`, else `count`.
+  `bytes`, else `count`. Sampled samples with the same stack (by frame name) are summed (D-130): matched exactly through
+  a 32-bit-hash index that grows on a full bucket; a stack stays unmerged only when 8 kept stacks share its full hash
+  (as pprof) or the index is at 2^22 buckets with its bucket full. Evented open stacks are matched the same way.
+- **collapsed and speedscope bounds (D-130):** as pprof / `.cpuprofile` (D-115): root-most 100 000 frames
+  (`maxStackDepth`), every new distinct stack charged its length + 8 against the 2 000 000-frame budget (past it, new
+  stacks are dropped and flagged and later ones only merge), speedscope `shared.frames` ≤ 4 194 304 (`E_PARSE`).
 - **cpuprofile:** sample value = its `timeDeltas` entry (µs) × 1000 → `cpu-ns`. Stack from the node parent chain.
   Frame = `functionName` or `(anonymous)`.
 
@@ -1061,8 +1071,8 @@ PR5 additions (D-115, D-116, D-117):
   2 000 000-frame budget, before its stack is built; once a new sample does not fit, later samples only merge into kept
   ones. pprof samples with the same walked location sequence merge (values summed, first-seen order), as `.cpuprofile`
   samples of one node do; a merge-hash bucket holds at most 8 samples, and a sample matching none of a full bucket stays a
-  separate (unmerged) sample, so the merge costs at most 8 compares per sample. pprof tables (strings, functions, locations, sample types) and `.cpuprofile` nodes and
-  distinct child ids are capped at 4 194 304 entries each, `.cpuprofile` samples/timeDeltas at 33 554 432; more is
+  separate (unmerged) sample, so the merge costs at most 8 compares per sample. pprof tables (strings, functions, locations, sample types) and `.cpuprofile` node entries and
+  child listings (duplicates included, D-132) are capped at 4 194 304 entries each, `.cpuprofile` samples/timeDeltas at 33 554 432; more is
   `E_PARSE`. A packed varint over 64 bits is `E_PARSE`. A frame name longer than 1024 code points (any profile format) keeps its first 1024
   plus `…` and adds `maxFrameNameLength` (max 1024) to `truncation.hits` when a kept stack holds one (`LimitName`
   gains it; older builds reject such snapshots). `buildFlameTree` builds at most 500 000 nodes
@@ -1921,7 +1931,7 @@ export declare function deserializeDataset(d: SerializedDataset): Dataset;
  *  structural mismatch with SnapshotFile (checked field by field: types, enums, required keys; label/attr records
  *  built with nullProtoRecord). */
 export declare function readSnapshot(path: string, cwd: string): Promise<SnapshotFile>;   // realpath under cwd else E_PATH (ELOOP too); regular files only (D-32)
-export declare function writeSnapshot(path: string, s: SnapshotFile, cwd: string): Promise<void>;   // mkdir -p; temp file (mode 0600, fsync) + rename; canonical JSON (§11); realpath under cwd (§5.10); mkdir/open/rename failures (ENOSPC, EACCES, EISDIR, ENOTDIR…) → E_PATH (D-32, D-34)
+export declare function writeSnapshot(path: string, s: SnapshotFile, cwd: string): Promise<void>;   // canonical JSON size counted first, without building it: over MAX_FILE_BYTES → E_FILE_TOO_LARGE before mkdir (D-131); mkdir -p; temp file (mode 0600, fsync) + rename; canonical JSON (§11); realpath under cwd (§5.10); mkdir/open/rename failures (ENOSPC, EACCES, EISDIR, ENOTDIR…) → E_PATH (D-32, D-34)
 // Validation also checks: provenance.query via checkQueryShape(connector, query) and ≤ 64 KiB canonical JSON; range ints with
 // fromMs < toMs and |ms| ≤ MAX_MS; metric/log timestamps ints ≤ MAX_MS; connector and format consistent with data.kind (loki and victorialogs: log or metric, D-86; every other connector exactly one kind);
 // truncation.hits[].max an integer ≥ 1, meta.step > 0, span endNs ≥ startNs, profile sample value ≥ 0 (D-145).
@@ -2033,7 +2043,8 @@ trigger. Its test injects a throwing stage through `PipelineDeps`.
 ## 9. CLI contracts (`miraviz`)
 
 General:
-- `miraviz --version` prints `<version>\n` and exits 0. `--help` on any command prints usage and exits 0.
+- `miraviz --version` prints `<version>\n` and exits 0; with `--json` the document is `{ ok: true, version }`. `--help` on any command prints usage and exits 0; with `--json` it is `{ ok: true, usage: string[] }` (D-136).
+- A word starting with `-` is always a flag and there is no `--` end-of-options marker; a file named `-x.json` is passed as `./-x.json` (D-136).
 - An unknown command or flag, a missing argument or a bad flag value → `E_USAGE` (exit 2).
 - **`--json`** (every command): stdout gets exactly one compact canonical JSON document (§11) plus `\n`. Nothing is
   written to stderr except on a crash (the live server's request log is silenced too). Without `--json`: readable
@@ -2048,13 +2059,13 @@ General:
 
 | Command | Args / flags | `--json` success output | Exit |
 |---|---|---|---|
-| `profile <data-file\|snapshot>` | `--json` | `ShapeSummary` (§5.4), no envelope | 0; 2 input errors |
+| `profile <data-file\|snapshot>` | `--json` | `ShapeSummary` (§5.4), no envelope; human output is the same summary as `key: value` lines, per kind including `profile.sampleCount`, `.unit`, `.total`, `.maxDepth`, `profile.topSelf[i]: <frame> self=<n> selfPct=<p>` (D-138) | 0; 2 input errors |
 | `sources list` | `--json` | `{ ok: true, file: "miraviz.sources.json", sources: Array<{ name, type, flavor?, url, auth: Auth['type'], headers: string[] /* names only */ }> }` (sorted by name) | 0; 2 `E_SOURCES_CONFIG` |
 | `sources test <name>` | `--json` | `{ ok: boolean, result: ProbeResult }` | 0 ok; 4 probe failed; 1 `E_SOURCE_UNKNOWN`; 2 config |
 | `fetch <spec>` | `--data <id>` (repeatable; source entries only, a file entry → `E_USAGE`), `--from <TimeExpr> --to <TimeExpr>` (both or neither), `--source <dataId>=<name>` (repeatable; same connector type, else `E_SOURCE_TYPE`), `--json` | `{ ok: boolean, entries: FetchEntryResult[], diagnostics: Diagnostic[] }` (`ok` = no errors) | 0; 1 spec errors (nothing fetched); 2; 4 any `F_*` (successful entries are still written) |
 | `validate <spec>` | `--json` | `{ ok: boolean /* = valid */, valid, errorCount, warningCount, diagnostics, truncated }` | 0 valid (warnings allowed); 1; 2 |
 | `render <spec>` | `--html` `--svg` `--png` (any mix; none → HTML only, D-03), `--theme light\|dark`, `--out <dir>` (created if missing), `--json` | `{ ok: true, outputs: Array<{ format, file, bytes }>, diagnostics /* warnings */ }` | 0; 1; 2 |
-| `init <spec>` (X1) | `--from <data-file\|source>`, `--json` | `{ ok: true, file, from?: { file } \| { source } }` | 0; 2 (`E_FILE_EXISTS`, `E_FILE_NOT_FOUND`) |
+| `init <spec>` (X1) | `--from <data-file\|source>`, `--json` | `{ ok: true, file, from?: { file } \| { source } }`; the containment check (`E_PATH`) runs before the existence check, so a path outside cwd never reveals whether it exists (D-138) | 0; 2 (`E_FILE_EXISTS`, `E_FILE_NOT_FOUND`) |
 | `examples list` (X1) | `--json` | `{ ok: true, examples: Array<{ name, title, kind, intent, chart }> }` (sorted by name) | 0 |
 | `examples show <name>` (X1) | `--json` | `{ ok: true, name, title, description, spec: Spec, files: string[] }` | 0; 2 (`E_USAGE` if `name` does not match `Id`; `E_FILE_NOT_FOUND` if unknown) |
 | `examples copy <name>` (X1) | `--json` | `{ ok: true, dir, files: string[] }`: copies the spec and data into `<cwd>/<name>/` | 0; 2 (`E_USAGE`, `E_FILE_EXISTS`) |
@@ -2412,6 +2423,14 @@ it was chosen; it is named below.
   different directories (§7). `specName` for output files is unchanged.
 - **N11:** `CodeInfo.http` is `number | null` (null for `W_*`); `E_REQUEST` is 400 by default and the emitting server
   check picks 405 / 413 / 415 (§8).
+- **C3a review (D-129..D-133):** `streamJsonArray` gains `opts.maxElementBytes` and core exports `MAX_ELEMENT_BYTES`
+  (128 MiB ceiling; `.cpuprofile` 64 MiB) (§1.4). speedscope and collapsed get the D-115 depth cap, frame budget and
+  frame-table cap; speedscope sampled stacks merge (§5.1.2). `.cpuprofile` renumbers ids by sorting (no number-keyed
+  Maps); its caps count node entries and child listings. `writeSnapshot` counts the canonical JSON size before
+  serializing (§7); `canonicalJson` writes array holes as `null`. Streamed values are capped at `MAX_ELEMENT_VALUES`. Metric timestamps (`toEpochMs`, `nanosToMs`) must be safe integers with |ms| ≤ `MAX_MS`, else
+  `E_PARSE`. `compileFilterRegex` runs the filter scan checks, which now reject an unbalanced `)` (§1.4, §3.7).
+  `parseFile` opens data files with `O_NONBLOCK`, so a FIFO is `E_FILE_NOT_FOUND` "(not a regular file)" at once. `count_over_time`
+  zero-fills only safe-integer bucket ranges.
 - **LG1:** §5.1 'one record' = one element of the array streamed by `streamJsonArray` (e.g. one `resourceLogs` element, one Loki stream); such an element is held whole.
 - **A4 review (D-18):** `filter` regexes compile via `compileFilterRegex` with V8's linear engine (§1.4, §3.7). A leading
   UTF-8 BOM is ignored by `parseSpec`. The `$defs` key is the literal `query/<type>` (pointer `#/$defs/query~1<type>`,
