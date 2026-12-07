@@ -571,6 +571,7 @@ So `log` + `trace-list` + `table`, `trace` + `log-table` + `table` and `metric` 
 | `boxplot` | one box per series (min, q1, median, q3, max of non-null points; linear interpolation) |
 | `stat` | one tile per series: last non-null value with the unit |
 | `gauge` | one gauge per series: last non-null value. Range [0,100] for `percent`, [0,1] for `ratio`, else [0, `niceCeil(max)`] |
+|  | **M7c detail (D-125, D-126, D-127):** `bar-horizontal`: nulls last, ties by name, largest bar on top, one ECharts series `s0` (`value`). `bar-grouped`: series names are computed jointly over all entries, categories in first-appearance order; ECharts series named by data id; a missing name is null; the first series wins on a repeated name. `gauge`: the range max is that series' own max of non-null points (`niceCeil`; 1 if none or <= 0); unit = `encoding.y.unit` else dataset unit; tile grid as `stat`. `area-stacked`/`bar-stacked`: series aligned to the union of timestamps (null gaps), shared `stack`, stacked area opacity 0.6; `bar-stacked` has no level grouping |
 | `table` (log) | `logTableData` (§5.8): columns time, level, message, labels; newest first. **D-11:** snapshot HTML/SVG embeds at most `SNAPSHOT_LOG_TABLE_MAX_ROWS` (10 000) newest rows, with messages cut to `SNAPSHOT_LOG_MESSAGE_MAX` (500) chars and a visible notice "showing 10,000 of N lines". Live: §6. A `log-volume` panel is always computed from all lines |
 | `table` (trace) | `traceListTable` (§5.7): one row per trace |
 | `waterfall` | the longest trace in the data (ties: smallest `traceId`); header notes "1 of N" when N > 1 |
@@ -1371,7 +1372,7 @@ Rules (binding trigger conditions):
 | `signal-chart` | `E_SIGNAL_CHART_MISMATCH` | semantic | (final kind, intent, chart) not allowed by the §3.6 intent→kind table and its extra conditions, or the inputs end with different kinds | `/panels/<i>/chart` |
 | `counter-no-rate` | `E_COUNTER_NO_RATE` | semantic | final `metricType` = `counter` | `/panels/<i>/data` |
 | `hist-raw-buckets` | `E_HIST_RAW_BUCKETS` | semantic | final `metricType` = `histogram` and chart ∉ {`histogram`, `heatmap`} | `/panels/<i>/chart` |
-| `too-many-series` | `E_TOO_MANY_SERIES` | semantic | chart ∈ {`line`, `area`, `area-stacked`, `line-dual-axis`} and series on one axis > 20 | `/panels/<i>/chart` |
+| `too-many-series` | `E_TOO_MANY_SERIES` | semantic | chart ∈ {`line`, `area`, `area-stacked`, `bar-stacked`, `line-dual-axis`} and series on one axis > 20 | `/panels/<i>/chart` |
 | `unit-mix` | `E_UNIT_MIX` | semantic | inputs sharing one value axis have different effective units (`encoding` unit if set, else dataset unit; absent ≠ present) | `/panels/<i>/data` |
 | `log-scale` | `W_LOG_SCALE` | semantic | chart has a numeric value axis (`line`, `area`, `area-stacked`, `bar`, `bar-stacked`, `bar-horizontal`, `bar-grouped`, `line-dual-axis`, `scatter`, `boxplot`), final `spanOrders` > 3, and that axis' `scale` ≠ `log` | `/panels/<i>/encoding` |
 | `gaps` | `W_GAPS` | semantic | final `gapsPct` > 5 | `/panels/<i>/data` |
@@ -2199,7 +2200,7 @@ export declare function fnv1a32(s: string): number;
 32. Gauge range: [0,100] for percent, [0,1] for ratio, else [0, niceCeil(max)].
 33. When data holds several traces, the waterfall shows the longest one and notes "1 of N".
 34. Scatter correlation joins points on equal timestamp and labels; data[0] → x, data[1] → y.
-35. `E_TOO_MANY_SERIES` applies to `line`, `area`, `area-stacked` and `line-dual-axis` (per axis).
+35. `E_TOO_MANY_SERIES` applies to `line`, `area`, `area-stacked`, `bar-stacked` (D-128) and `line-dual-axis` (per axis).
 36. The level normalization table and the OTLP severity-number mapping in §3.7.
 37. Sources config is read from cwd only; `flavor` exists only for `prometheus`/`elasticsearch`; VictoriaTraces = `jaeger` with a URL prefix.
 38. `apikey` auth is allowed only for `elasticsearch`; `headers` may not carry auth, cookie or transport headers (full list in §4).

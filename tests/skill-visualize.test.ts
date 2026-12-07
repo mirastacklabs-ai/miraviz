@@ -46,7 +46,8 @@ const SUBCOMMANDS = [
 const EXPECTED_TOOLS = [
   ...SUBCOMMANDS.map((s) => `Bash(miraviz ${s} *)`),
   ...SUBCOMMANDS.map((s) => `Bash(node \${CLAUDE_PLUGIN_ROOT}/bin/miraviz.mjs ${s} *)`),
-  "Read",
+  "Read(*.miraviz.json)",
+  "Read(${CLAUDE_PLUGIN_ROOT}/skills/**)",
   "Write(*.miraviz.json)",
 ];
 
@@ -107,6 +108,13 @@ describe("visualize SKILL.md", () => {
 
   it("allowed-tools equals exactly the plan §12 list", () => {
     expect(splitTools(fm["allowed-tools"]!)).toEqual(EXPECTED_TOOLS);
+  });
+
+  it("Read is scoped to spec files and the skill's own references, never bare (D-139)", () => {
+    const reads = splitTools(fm["allowed-tools"]!).filter(
+      (t) => t === "Read" || t.startsWith("Read("),
+    );
+    expect(reads).toEqual(["Read(*.miraviz.json)", "Read(${CLAUDE_PLUGIN_ROOT}/skills/**)"]);
   });
 
   it("stays short and states the hard rules", () => {

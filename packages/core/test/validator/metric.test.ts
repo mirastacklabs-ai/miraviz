@@ -104,6 +104,14 @@ describe("E_TOO_MANY_SERIES", () => {
     );
     expect(only(sem(s, panelState(0, ["latency", n(20)])), "E_TOO_MANY_SERIES")).toEqual([]);
   });
+  it("bar-stacked has the same cap as area-stacked (D-128)", () => {
+    const s = panelSpec({ intent: "composition", chart: "bar-stacked" });
+    expect(
+      has(sem(s, panelState(0, ["latency", n(120)])), "E_TOO_MANY_SERIES", "/panels/0/chart")
+        ?.message,
+    ).toBe("120 series on bar-stacked (max 20)");
+    expect(only(sem(s, panelState(0, ["latency", n(20)])), "E_TOO_MANY_SERIES")).toEqual([]);
+  });
   it("sums inputs that share one axis, counts them per axis on line-dual-axis", () => {
     const shared = panelSpec({}, ["latency", "archive"]);
     expect(
@@ -124,11 +132,11 @@ describe("E_TOO_MANY_SERIES", () => {
       "25 series on line-dual-axis (max 20)",
     );
   });
-  it("applies to area and area-stacked, not bar or table charts", () => {
+  it("applies to area, area-stacked and bar-stacked, not other bar charts", () => {
     for (const [intent, chart, expected] of [
       ["trend", "area", 1],
       ["composition", "area-stacked", 1],
-      ["composition", "bar-stacked", 0],
+      ["composition", "bar-stacked", 1],
       ["ranking", "bar-horizontal", 0],
     ] as const) {
       const d = sem(panelSpec({ intent, chart }), panelState(0, ["latency", n(30)]));
