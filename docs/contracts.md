@@ -1032,6 +1032,10 @@ PR5 additions (D-115, D-116, D-117):
   keep-last (the dropped leaf-side ids are not validated). A budget of 10 000 000 frames across all samples drops later
   samples and flags `maxStackDepth`. Older builds reject snapshots carrying `maxStackDepth`. `LimitName` gains
   `maxStackDepth`; `FetchLimitName` is the subset configurable in `FetchLimits` (used by trace helpers).
+- **Hostile-input bounds (D-115):** every kept sample is charged its kept stack length against the 10 000 000-frame
+  budget, before its stack is built. pprof tables (strings, functions, locations, sample types) and `.cpuprofile` nodes
+  and distinct child ids are capped at 4 194 304 entries each, `.cpuprofile` samples/timeDeltas at 33 554 432; more is
+  `E_PARSE`. A packed varint over 64 bits is `E_PARSE`.
 - **Guards:** a non-object `query` is `F_QUERY`; `HttpRequest.extraTimeoutMs` is clamped to ≤ 60 000 ms; the pprof adapter
   destroys its input stream in a `finally`.
 - Integration tests: `tests/integration/profiles/` (profile `profiles` of `scripts/it.sh`).

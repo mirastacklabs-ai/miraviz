@@ -55,6 +55,14 @@ export const MAX_STACK_DEPTH = 100_000;
  *  dropped and flagged with `maxStackDepth` (D-115). */
 export const MAX_TOTAL_FRAMES = 10_000_000;
 
+/** Entries per table of one profile (pprof strings, functions, locations, sample types; `.cpuprofile` nodes). More is
+ *  E_PARSE. Bounds the index memory to a few tens of MB per table whatever the input (D-115). */
+export const MAX_PROFILE_ENTRIES = 1 << 22;
+
+/** Samples (and timeDeltas) of one `.cpuprofile`. More is E_PARSE; keeps both arrays far below V8's array-length
+ *  limit (D-115). */
+export const MAX_CPUPROFILE_SAMPLES = 1 << 25;
+
 export const STACK_DEPTH_TRUNCATION: Truncation = {
   truncated: true,
   hits: [{ limit: "maxStackDepth", max: MAX_STACK_DEPTH }],

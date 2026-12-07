@@ -3,6 +3,7 @@ import { gunzipSync, constants, createGunzip } from "node:zlib";
 import { MiravizError, protoReader } from "@miraviz/core";
 import type { Adapter, ProfileSample } from "@miraviz/core";
 import {
+  MAX_PROFILE_ENTRIES,
   MAX_STACK_DEPTH,
   MAX_TOTAL_FRAMES,
   NO_TRUNCATION,
@@ -30,210 +31,480 @@ function bad(detail: string): MiravizError {
 
 const isGzip = (b: Uint8Array): boolean => b.byteLength >= 2 && b[0] === 0x1f && b[1] === 0x8b;
 
-/** Keep-last mode for a repeated varint field: only the last `n` elements are kept (the rest are counted in
- *  `dropped`, never decoded into BigInts), so memory stays bounded by `n` however long the field is. */
-interface Tail {
-  n: number;
-  dropped: number;
+// ---------------------------------------------------------------------------------------------------------------
+// Allocation-free protobuf wire scanning (D-115). A 64-bit value is held as two uint32 halves (lo, hi), so no
+// BigInt is built per field and ids compare exactly.
+
+/** Output of `varintAt`: the low and high 32 bits of the varint just read. */
+let VLO = 0;
+let VHI = 0;
+
+/** Reads the varint at buf[p] (not past `end`) into VLO/VHI and returns the position after it. Truncated and
+ *  over-64-bit varints are E_PARSE, as in core's protoReader. */
+function varintAt(buf: Uint8Array, p: number, end: number): number {
+  let lo = 0;
+  let hi = 0;
+  for (let n = 0; n < 10; n++) {
+    if (p >= end) throw bad("truncated varint");
+    const b = buf[p++] as number;
+    if (n === 9 && b > 1) throw bad("varint does not fit in 64 bits");
+    const v = b & 0x7f;
+    if (n < 4) lo |= v << (7 * n);
+    else if (n === 4) {
+      lo |= (v & 0x0f) << 28;
+      hi = v >>> 4;
+    } else hi |= v << (7 * n - 32);
+    if ((b & 0x80) === 0) {
+      VLO = lo >>> 0;
+      VHI = hi >>> 0;
+      return p;
+    }
+  }
+  throw bad("varint does not fit in 64 bits"); // unreachable: the 10th byte is ≤ 1
 }
 
-/** Repeated varint field: either one unpacked varint or a packed length-delimited run. More than `max`
- *  elements is E_PARSE; with `tail`, the first elements beyond the last `tail.n` are dropped instead. */
-function pushVarints(
-  out: bigint[],
-  f: { wireType: number; value: bigint | Uint8Array },
-  max: number,
-  what: string,
-  tail?: Tail,
-): void {
-  const room = (): void => {
-    if (!tail && out.length >= max) throw bad(`sample has more than ${max} ${what}`);
-  };
-  const trim = (): void => {
-    if (tail && out.length > 2 * tail.n) {
-      tail.dropped += out.length - tail.n;
-      out.splice(0, out.length - tail.n);
-    }
-  };
-  if (typeof f.value === "bigint") {
-    room();
-    out.push(f.value);
-    trim();
-    return;
-  }
-  const b = f.value;
-  // Pass 1 (no allocation): validate varint lengths and count elements.
+/** Counts the varints of a packed run without decoding them. Truncated and over-64-bit varints are E_PARSE. */
+function countPacked(buf: Uint8Array, start: number, end: number): number {
   let count = 0;
   let run = 0;
-  for (let i = 0; i < b.length; i++) {
-    if ((b[i] as number) & 0x80) {
-      if (++run >= 10) throw bad("varint longer than 10 bytes");
-    } else {
+  for (let i = start; i < end; i++) {
+    const b = buf[i] as number;
+    if (run === 9 && b > 1) throw bad("varint does not fit in 64 bits");
+    if (b & 0x80) run++;
+    else {
       count++;
       run = 0;
     }
   }
   if (run !== 0) throw bad("truncated packed varint");
-  const skip = tail ? Math.max(0, count - tail.n) : 0;
-  if (tail) tail.dropped += skip;
+  return count;
+}
+
+const u32le = (b: Uint8Array, p: number): number =>
+  ((b[p] as number) |
+    ((b[p + 1] as number) << 8) |
+    ((b[p + 2] as number) << 16) |
+    ((b[p + 3] as number) << 24)) >>>
+  0;
+
+/** Reusable field scanner over buf[start, end). After next() returns true: `field`, `wire`; for wire types 0, 1
+ *  and 5 the value in `lo`/`hi`; for wire type 2 the payload bounds `start`/`stop`. Validates like protoReader. */
+class Scan {
+  pos = 0;
+  end = 0;
+  field = 0;
+  wire = 0;
+  lo = 0;
+  hi = 0;
+  start = 0;
+  stop = 0;
+  constructor(private readonly buf: Uint8Array) {}
+  reset(start: number, end: number): this {
+    this.pos = start;
+    this.end = end;
+    return this;
+  }
+  next(): boolean {
+    const { buf, end } = this;
+    if (this.pos >= end) return false;
+    let p = varintAt(buf, this.pos, end);
+    if (VHI !== 0 || VLO >>> 3 === 0) throw bad("field number out of range");
+    this.field = VLO >>> 3;
+    this.wire = VLO & 7;
+    switch (this.wire) {
+      case 0:
+        p = varintAt(buf, p, end);
+        this.lo = VLO;
+        this.hi = VHI;
+        break;
+      case 1:
+        if (p + 8 > end) throw bad("truncated fixed-width field");
+        this.lo = u32le(buf, p);
+        this.hi = u32le(buf, p + 4);
+        p += 8;
+        break;
+      case 5:
+        if (p + 4 > end) throw bad("truncated fixed-width field");
+        this.lo = u32le(buf, p);
+        this.hi = 0;
+        p += 4;
+        break;
+      case 2:
+        p = varintAt(buf, p, end);
+        if (VHI !== 0 || VLO > end - p) throw bad("length-delimited field overruns the buffer");
+        this.start = p;
+        this.stop = p + VLO;
+        p = this.stop;
+        break;
+      default:
+        throw bad(`unsupported wire type ${this.wire}`);
+    }
+    this.pos = p;
+    return true;
+  }
+  /** The scalar value as a number (exact up to 2^53, rounded above, like Number(bigint)). */
+  num(): number {
+    return this.hi * 4294967296 + this.lo;
+  }
+}
+
+const hex = (lo: number, hi: number): string =>
+  `0x${hi !== 0 ? hi.toString(16) + lo.toString(16).padStart(8, "0") : lo.toString(16)}`;
+const dec64 = (lo: number, hi: number): string => ((BigInt(hi) << 32n) | BigInt(lo)).toString();
+
+/** id → table index over uint64 ids held as lo/hi halves; the last entry wins on duplicate ids (as a Map would).
+ *  Dense ids 1..n in order (what Go and Pyroscope write) need no index; others use a sorted permutation. */
+class IdIndex {
+  private readonly perm: Uint32Array | null;
+  constructor(
+    private readonly lo: Uint32Array,
+    private readonly hi: Uint32Array,
+  ) {
+    const n = lo.length;
+    let dense = true;
+    for (let i = 0; i < n && dense; i++) dense = hi[i] === 0 && lo[i] === i + 1;
+    if (dense) {
+      this.perm = null;
+      return;
+    }
+    const perm = new Uint32Array(n);
+    for (let i = 0; i < n; i++) perm[i] = i;
+    perm.sort(
+      (a, b) =>
+        (hi[a] as number) - (hi[b] as number) || (lo[a] as number) - (lo[b] as number) || a - b,
+    );
+    this.perm = perm;
+  }
+  /** Index of the last entry with id (qlo, qhi), or -1. */
+  find(qlo: number, qhi: number): number {
+    const { lo, hi, perm } = this;
+    if (perm === null) return qhi === 0 && qlo >= 1 && qlo <= lo.length ? qlo - 1 : -1;
+    let a = 0;
+    let b = perm.length;
+    while (a < b) {
+      const m = (a + b) >>> 1;
+      const k = perm[m] as number;
+      const h = hi[k] as number;
+      if (h < qhi || (h === qhi && (lo[k] as number) <= qlo)) a = m + 1;
+      else b = m;
+    }
+    if (a === 0) return -1;
+    const k = perm[a - 1] as number;
+    return hi[k] === qhi && lo[k] === qlo ? k : -1;
+  }
+}
+
+/** Reads the location ids of one sample message (repeated field 1, packed and unpacked runs in any order) and
+ *  stores only the ids after the first `skip` into outLo/outHi[0..). The skipped prefix is passed over with a plain
+ *  byte scan and never decoded or stored. Returns the number stored. The message must already be validated
+ *  (`countPacked`); outLo/outHi must hold count - skip ids. */
+export function readIdWindow(
+  buf: Uint8Array,
+  start: number,
+  end: number,
+  skip: number,
+  outLo: Uint32Array,
+  outHi: Uint32Array,
+): number {
+  const s = new Scan(buf).reset(start, end);
   let seen = 0;
-  let v = 0n;
-  let shift = 0n;
-  for (let i = 0; i < b.length; i++) {
-    const byte = b[i] as number;
-    if (seen >= skip) v |= BigInt(byte & 0x7f) << shift;
-    if (byte & 0x80) {
-      shift += 7n;
-    } else {
+  let k = 0;
+  while (s.next()) {
+    if (s.field !== 1) continue;
+    if (s.wire !== 2) {
       if (seen++ >= skip) {
-        room();
-        out.push(v);
+        outLo[k] = s.lo;
+        outHi[k] = s.hi;
+        k++;
       }
-      v = 0n;
-      shift = 0n;
+      continue;
+    }
+    let p = s.start;
+    while (seen < skip && p < s.stop) if (((buf[p++] as number) & 0x80) === 0) seen++;
+    while (p < s.stop) {
+      p = varintAt(buf, p, s.stop);
+      outLo[k] = VLO;
+      outHi[k] = VHI;
+      k++;
+      seen++;
     }
   }
-  trim();
+  return k;
 }
 
-function readSampleType(msg: Uint8Array): { type: number; unit: number } {
-  const r = protoReader(msg);
-  let type = 0;
-  let unit = 0;
-  for (let f = r.next(); f !== null; f = r.next()) {
-    if (f.field === 1 && typeof f.value === "bigint") type = Number(f.value);
-    else if (f.field === 2 && typeof f.value === "bigint") unit = Number(f.value);
+/** Work counters for tests (structural bounds, not timing). */
+export interface PprofStats {
+  /** string-table entries decoded to strings (each at most once) */
+  stringsDecoded: number;
+  /** location lines turned into frames (each location at most once) */
+  linesMaterialized: number;
+}
+
+/** Decodes a raw (not gzipped) pprof Profile. Memory is linear in the input with small constants: the tables are
+ *  typed arrays of offsets and ids (each capped at MAX_PROFILE_ENTRIES entries, else E_PARSE); sample messages are
+ *  not held but scanned in place; strings are decoded once, only when a kept frame names them; a location's frames
+ *  are built once, at most MAX_STACK_DEPTH of them (D-115). */
+export function decodePprof(
+  buf: Uint8Array,
+  stats?: PprofStats,
+): { samples: ProfileSample[]; unit: "cpu-ns" | "bytes" | "count"; truncated: boolean } {
+  if (buf.byteLength > 0xffffffff) throw bad("profile is too large");
+  const top = new Scan(buf);
+  const s = new Scan(buf);
+  const t = new Scan(buf);
+
+  // Pass 1a: validate the top level and count the table entries.
+  let nStr = 0;
+  let nFn = 0;
+  let nLoc = 0;
+  let nST = 0;
+  top.reset(0, buf.length);
+  while (top.next()) {
+    if (top.wire !== 2) continue;
+    if (top.field === P_SAMPLE_TYPE) nST++;
+    else if (top.field === P_LOCATION) nLoc++;
+    else if (top.field === P_FUNCTION) nFn++;
+    else if (top.field === P_STRING_TABLE) nStr++;
   }
-  return { type, unit };
-}
+  const cap = (n: number, what: string): void => {
+    if (n > MAX_PROFILE_ENTRIES) throw bad(`profile has more than ${MAX_PROFILE_ENTRIES} ${what}`);
+  };
+  cap(nStr, "strings");
+  cap(nFn, "functions");
+  cap(nLoc, "locations");
+  cap(nST, "sample types");
 
-const hex = (a: bigint): string => `0x${BigInt.asUintN(64, a).toString(16)}`;
-
-function decode(buf: Uint8Array): {
-  samples: ProfileSample[];
-  unit: "cpu-ns" | "bytes" | "count";
-  truncated: boolean;
-} {
-  const dec = new TextDecoder();
-  const strings: Uint8Array[] = [];
-  const sampleTypes: Array<{ type: number; unit: number }> = [];
-  const sampleMsgs: Uint8Array[] = [];
-  const funcName = new Map<bigint, number>();
-  const locations = new Map<bigint, { address: bigint; funcs: bigint[] }>();
+  // Pass 1b: fill the tables (exact sizes) and validate every sample type, function, location and line message.
+  const strStart = new Uint32Array(nStr);
+  const strEnd = new Uint32Array(nStr);
+  const stType = new Float64Array(nST);
+  const stUnit = new Float64Array(nST);
+  const fnLo = new Uint32Array(nFn);
+  const fnHi = new Uint32Array(nFn);
+  const fnName = new Float64Array(nFn);
+  const locLo = new Uint32Array(nLoc);
+  const locHi = new Uint32Array(nLoc);
+  const locStart = new Uint32Array(nLoc);
+  const locEnd = new Uint32Array(nLoc);
+  const locLines = new Uint32Array(nLoc);
   let defaultType = 0;
-
-  const r = protoReader(buf);
-  for (let f = r.next(); f !== null; f = r.next()) {
-    const v = f.value;
-    if (f.field === P_SAMPLE_TYPE && v instanceof Uint8Array) sampleTypes.push(readSampleType(v));
-    else if (f.field === P_SAMPLE && v instanceof Uint8Array) sampleMsgs.push(v);
-    else if (f.field === P_STRING_TABLE && v instanceof Uint8Array) strings.push(v);
-    else if (f.field === P_DEFAULT_SAMPLE_TYPE && typeof v === "bigint") defaultType = Number(v);
-    else if (f.field === P_FUNCTION && v instanceof Uint8Array) {
-      const fr = protoReader(v);
-      let id = 0n;
-      let name = 0;
-      for (let g = fr.next(); g !== null; g = fr.next()) {
-        if (g.field === 1 && typeof g.value === "bigint") id = g.value;
-        else if (g.field === 2 && typeof g.value === "bigint") name = Number(g.value);
+  let iStr = 0;
+  let iFn = 0;
+  let iLoc = 0;
+  let iST = 0;
+  top.reset(0, buf.length);
+  while (top.next()) {
+    const f = top.field;
+    if (top.wire !== 2) {
+      if (f === P_DEFAULT_SAMPLE_TYPE) defaultType = top.num();
+      continue;
+    }
+    if (f === P_STRING_TABLE) {
+      strStart[iStr] = top.start;
+      strEnd[iStr++] = top.stop;
+    } else if (f === P_SAMPLE_TYPE) {
+      let type = 0;
+      let unit = 0;
+      s.reset(top.start, top.stop);
+      while (s.next()) {
+        if (s.wire === 2) continue;
+        if (s.field === 1) type = s.num();
+        else if (s.field === 2) unit = s.num();
       }
-      funcName.set(id, name);
-    } else if (f.field === P_LOCATION && v instanceof Uint8Array) {
-      const lr = protoReader(v);
-      let id = 0n;
-      let address = 0n;
-      const funcs: bigint[] = [];
-      for (let g = lr.next(); g !== null; g = lr.next()) {
-        if (g.field === 1 && typeof g.value === "bigint") id = g.value;
-        else if (g.field === 3 && typeof g.value === "bigint") address = g.value;
-        else if (g.field === 4 && g.value instanceof Uint8Array) {
-          const ln = protoReader(g.value);
-          let fid = 0n;
-          for (let h = ln.next(); h !== null; h = ln.next()) {
-            if (h.field === 1 && typeof h.value === "bigint") fid = h.value;
+      stType[iST] = type;
+      stUnit[iST++] = unit;
+    } else if (f === P_FUNCTION) {
+      let lo = 0;
+      let hi = 0;
+      let name = 0;
+      s.reset(top.start, top.stop);
+      while (s.next()) {
+        if (s.wire === 2) continue;
+        if (s.field === 1) {
+          lo = s.lo;
+          hi = s.hi;
+        } else if (s.field === 2) name = s.num();
+      }
+      fnLo[iFn] = lo;
+      fnHi[iFn] = hi;
+      fnName[iFn++] = name;
+    } else if (f === P_LOCATION) {
+      let lo = 0;
+      let hi = 0;
+      let lines = 0;
+      s.reset(top.start, top.stop);
+      while (s.next()) {
+        if (s.field === 1 && s.wire !== 2) {
+          lo = s.lo;
+          hi = s.hi;
+        } else if (s.field === 4 && s.wire === 2) {
+          t.reset(s.start, s.stop);
+          while (t.next()) {
+            /* validate the line message */
           }
-          funcs.push(fid);
+          lines++;
         }
       }
-      locations.set(id, { address, funcs });
+      locLo[iLoc] = lo;
+      locHi[iLoc] = hi;
+      locStart[iLoc] = top.start;
+      locEnd[iLoc] = top.stop;
+      locLines[iLoc++] = lines;
     }
   }
+  if (nST === 0) throw bad("no sample types");
 
-  if (sampleTypes.length === 0) throw bad("no sample types");
+  const dec = new TextDecoder();
+  const strCache = new Map<number, string>();
   const str = (i: number): string => {
-    const s = strings[i];
-    return s === undefined ? "" : dec.decode(s);
+    if (!(i >= 0 && i < nStr)) return "";
+    let v = strCache.get(i);
+    if (v === undefined) {
+      v = dec.decode(buf.subarray(strStart[i] as number, strEnd[i] as number));
+      strCache.set(i, v);
+      if (stats) stats.stringsDecoded++;
+    }
+    return v;
   };
   // default_sample_type indexes the string table; it names a sample type. Unset (0) or unmatched → the last one.
-  let idx = sampleTypes.length - 1;
+  let idx = nST - 1;
   if (defaultType !== 0) {
-    const hit = sampleTypes.findIndex((t) => t.type === defaultType);
+    const hit = stType.indexOf(defaultType);
     if (hit >= 0) idx = hit;
   }
-  const { unit, scale } = unitInfo(str((sampleTypes[idx] as { unit: number }).unit));
+  const { unit, scale } = unitInfo(str(stUnit[idx] as number));
 
-  const frames = new Map<bigint, string[]>(); // location id → frames, root → leaf
-  const framesOf = (id: bigint): string[] => {
-    const cached = frames.get(id);
+  const fnIndex = new IdIndex(fnLo, fnHi);
+  const locIndex = new IdIndex(locLo, locHi);
+
+  // A location's frames, root → leaf: line 0 is the innermost inlined call and the last line the caller, so the
+  // lines are reversed. Only the root-most MAX_STACK_DEPTH lines are ever kept (the leaf-side ones are skipped by
+  // count, not decoded). Built once per location, only for locations of kept samples.
+  const frames = new Map<number, string[]>();
+  const lineLo = new Uint32Array(MAX_STACK_DEPTH);
+  const lineHi = new Uint32Array(MAX_STACK_DEPTH);
+  const framesOf = (li: number): string[] => {
+    const cached = frames.get(li);
     if (cached) return cached;
-    const loc = locations.get(id);
-    if (!loc) throw bad(`sample references unknown location ${id}`);
-    const out: string[] = [];
-    // Line 0 is the innermost inlined call; the last line is the caller. Root → leaf means reversed.
-    for (let i = loc.funcs.length - 1; i >= 0; i--) {
-      const nameIdx = funcName.get(loc.funcs[i] as bigint);
-      const name = nameIdx === undefined ? "" : str(nameIdx);
-      out.push(name !== "" ? name : hex(loc.address));
+    const n = locLines[li] as number;
+    const skip = n - Math.min(n, MAX_STACK_DEPTH);
+    let aLo = 0;
+    let aHi = 0;
+    let k = 0;
+    let got = 0;
+    s.reset(locStart[li] as number, locEnd[li] as number);
+    while (s.next()) {
+      if (s.field === 3 && s.wire !== 2) {
+        aLo = s.lo;
+        aHi = s.hi;
+      } else if (s.field === 4 && s.wire === 2 && k++ >= skip) {
+        let lo = 0;
+        let hi = 0;
+        t.reset(s.start, s.stop);
+        while (t.next()) {
+          if (t.field === 1 && t.wire !== 2) {
+            lo = t.lo;
+            hi = t.hi;
+          }
+        }
+        lineLo[got] = lo;
+        lineHi[got++] = hi;
+      }
     }
-    if (out.length === 0) out.push(hex(loc.address));
-    frames.set(id, out);
+    if (stats) stats.linesMaterialized += got;
+    let addr: string | undefined;
+    const out: string[] = [];
+    for (let j = got - 1; j >= 0; j--) {
+      const fi = fnIndex.find(lineLo[j] as number, lineHi[j] as number);
+      const name = fi < 0 ? "" : str(fnName[fi] as number);
+      out.push(name !== "" ? name : (addr ??= hex(aLo, aHi)));
+    }
+    if (out.length === 0) out.push(hex(aLo, aHi));
+    frames.set(li, out);
     return out;
   };
 
   const samples: ProfileSample[] = [];
-  const cut = { hit: false };
+  let cut = false;
   let total = 0;
   let frameBudget = MAX_TOTAL_FRAMES;
-  for (const msg of sampleMsgs) {
-    const locIds: bigint[] = [];
-    const tail: Tail = { n: MAX_STACK_DEPTH, dropped: 0 };
-    const vals: bigint[] = [];
-    const sr = protoReader(msg);
-    for (let g = sr.next(); g !== null; g = sr.next()) {
-      // Location ids are leaf-first: only the last MAX_STACK_DEPTH (the root-most) are decoded and kept; the
-      // dropped leaf-side ids are not validated against the location table (D-115).
-      if (g.field === 1) pushVarints(locIds, g, Number.MAX_SAFE_INTEGER, "locations", tail);
-      else if (g.field === 2) pushVarints(vals, g, sampleTypes.length, "values (sample types)");
+  const idLo = new Uint32Array(MAX_STACK_DEPTH + 1);
+  const idHi = new Uint32Array(MAX_STACK_DEPTH + 1);
+  const walk = new Uint32Array(MAX_STACK_DEPTH + 1);
+  // Pass 2: the samples, in file order, scanned in place.
+  top.reset(0, buf.length);
+  while (top.next()) {
+    if (top.field !== P_SAMPLE || top.wire !== 2) continue;
+    const ss = top.start;
+    const se = top.stop;
+    // Scan 1: count the location ids (validated, not decoded) and pick the value of the chosen sample type.
+    let nIds = 0;
+    let nVal = 0;
+    let vLo = 0;
+    let vHi = 0;
+    s.reset(ss, se);
+    while (s.next()) {
+      if (s.field === 1) nIds += s.wire === 2 ? countPacked(buf, s.start, s.stop) : 1;
+      else if (s.field === 2) {
+        if (s.wire !== 2) {
+          if (nVal === idx) {
+            vLo = s.lo;
+            vHi = s.hi;
+          }
+          if (++nVal > nST) throw bad(`sample has more than ${nST} values (sample types)`);
+        } else {
+          for (let p = s.start; p < s.stop;) {
+            p = varintAt(buf, p, s.stop);
+            if (nVal === idx) {
+              vLo = VLO;
+              vHi = VHI;
+            }
+            if (++nVal > nST) throw bad(`sample has more than ${nST} values (sample types)`);
+          }
+        }
+      }
     }
-    // The pprof spec allows a short value list: missing values are 0.
-    const raw = idx < vals.length ? BigInt.asIntN(64, vals[idx] as bigint) : 0n;
-    if (locIds.length > MAX_STACK_DEPTH) {
-      tail.dropped += locIds.length - MAX_STACK_DEPTH;
-      locIds.splice(0, locIds.length - MAX_STACK_DEPTH);
+    // The pprof spec allows a short value list: missing values are 0. Values are int64 (two's complement).
+    if (vHi >= 0x80000000 || (vLo === 0 && vHi === 0) || nIds === 0) continue;
+    if (vHi >= 0x200000) throw bad("sample value is too large");
+    const raw = vHi * 4294967296 + vLo;
+
+    // Location ids are leaf-first. Walking from the root, a sample keeps at most min(MAX_STACK_DEPTH, budget)
+    // frames; one more tells whether it is cut. Each location yields ≥ 1 frame, so only the root-most `need` ids
+    // are decoded; the leaf-side rest is skipped unvalidated (D-115).
+    const need = Math.min(MAX_STACK_DEPTH, frameBudget) + 1;
+    const K = Math.min(nIds, need);
+    readIdWindow(buf, ss, se, nIds - K, idLo, idHi);
+    let sum = 0;
+    let w = 0;
+    for (let i = K - 1; i >= 0 && sum < need; i--) {
+      const li = locIndex.find(idLo[i] as number, idHi[i] as number);
+      if (li < 0)
+        throw bad(
+          `sample references unknown location ${dec64(idLo[i] as number, idHi[i] as number)}`,
+        );
+      walk[w++] = li;
+      sum += Math.max(1, locLines[li] as number);
     }
-    if (raw <= 0n || locIds.length === 0) continue;
-    if (raw > BigInt(Number.MAX_SAFE_INTEGER)) throw bad("sample value is too large");
-    const stack: string[] = [];
-    // location_id[0] is the leaf, so walk from the end (root first). More than MAX_STACK_DEPTH locations: the
-    // leaf-most ones are dropped (the loop below stops once the cap is reached).
-    for (let i = locIds.length - 1; i >= 0; i--) {
-      for (const fr of framesOf(locIds[i] as bigint)) stack.push(fr);
-      if (stack.length > MAX_STACK_DEPTH) break; // the root-most MAX_STACK_DEPTH frames are kept
-    }
-    const cutHere = stack.length > MAX_STACK_DEPTH;
-    if (stack.length > MAX_STACK_DEPTH) stack.length = MAX_STACK_DEPTH;
-    if (tail.dropped > 0 || cutHere) cut.hit = true;
-    // Total-frames budget across samples (Q02): inlined-line expansion can multiply frames far past the input size.
-    frameBudget -= stack.length;
-    if (frameBudget < 0) {
-      cut.hit = true;
+    const len = Math.min(sum, MAX_STACK_DEPTH);
+    if (len > frameBudget) {
+      // Total-frames budget across samples (Q02): inlined-line expansion can multiply frames far past the input.
+      cut = true;
       break;
     }
-    const value = scaled(Number(raw), scale, unit, "pprof");
+    frameBudget -= len;
+    const stack: string[] = [];
+    for (let j = 0; j < w && stack.length < len; j++) {
+      const fr = framesOf(walk[j] as number);
+      const take = Math.min(fr.length, len - stack.length);
+      for (let q = 0; q < take; q++) stack.push(fr[q] as string);
+    }
+    if (sum > MAX_STACK_DEPTH) cut = true; // the root-most MAX_STACK_DEPTH frames are kept
+    const value = scaled(raw, scale, unit, "pprof");
     total = addSafe(total, value, "pprof");
     samples.push({ stack, value });
   }
-  return { samples, unit, truncated: cut.hit };
+  return { samples, unit, truncated: cut };
 }
 
 /** Tolerant check on a gunzipped prefix: it must start with well-formed Profile fields. */
@@ -372,7 +643,7 @@ export const pprofAdapter: Adapter = {
       }
       parts.length = 0;
     }
-    const { samples, unit, truncated } = decode(buf);
+    const { samples, unit, truncated } = decodePprof(buf);
     return {
       format: "pprof",
       dataset: {
