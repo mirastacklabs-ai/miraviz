@@ -93,6 +93,7 @@ function readTrace(trace: unknown, out: TraceCollector): void {
     const duration =
       s["duration"] === undefined ? 0n : microsToNs(s["duration"], "duration", FORMAT);
     let error = false;
+    let ok = false;
     const attrs: Array<[string, AttrValue]> = [];
     if (Array.isArray(s["tags"])) {
       for (const tag of s["tags"]) {
@@ -102,6 +103,14 @@ function readTrace(trace: unknown, out: TraceCollector): void {
           if (isErrorValue(v)) error = true;
           continue; // consumed as the span status
         }
+        // Jaeger's OTLP translation also writes the OTLP status as tags: consumed as the span status, not attributes.
+        if (tag["key"] === "otel.status_code") {
+          const code = typeof v === "string" ? v.toUpperCase() : "";
+          if (code === "ERROR") error = true;
+          else if (code === "OK") ok = true;
+          continue;
+        }
+        if (tag["key"] === "otel.status_description") continue;
         if (v !== undefined) attrs.push([tag["key"], v]);
       }
     }
@@ -113,7 +122,7 @@ function readTrace(trace: unknown, out: TraceCollector): void {
       service,
       startNs,
       endNs: startNs + duration,
-      status: error ? "error" : "unset",
+      status: error ? "error" : ok ? "ok" : "unset",
       attrs: attrRecord(attrs),
     };
     if (parentId !== undefined) span.parentId = parentId;

@@ -11,6 +11,30 @@ export interface SeedSeries {
   values: number[];
 }
 export function buildMetrics(): SeedSeries[];
+
+// ---- traces (TR5)
+export const N_TRACES: number;
+export const BIG_TRACE_INDEX: number;
+export const BIG_TRACE_SPANS: number;
+export const TRACE_SERVICES: string[];
+export interface SeedSpan {
+  spanId: string;
+  parent: number;
+  parentSpanId: string;
+  name: string;
+  service: string;
+  start: number; // epoch microseconds
+  dur: number; // microseconds
+  depth: number;
+  children: number;
+  error: boolean;
+  status: number;
+}
+export interface SeedTrace {
+  traceId: string;
+  spans: SeedSpan[];
+}
+export function buildTraces(): SeedTrace[];
 export const WINDOW_S: number;
 export const NEEDLE: string;
 export const NEEDLE_IDX: number;

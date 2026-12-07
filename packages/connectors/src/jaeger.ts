@@ -3,7 +3,7 @@
 //  - 200 with a `services` array: the v3 API (Jaeger >= 2.0, OTLP JSON). By id `GET /api/v3/traces/<id>`; search
 //    `GET /api/v3/traces` (query.service_name, query.operation_name, query.attributes as JSON, query.duration_min,
 //    query.num_traces, query.start_time_min/max in RFC 3339). Parsed as `otlp-traces` (D-21 `{"result":…}` lines).
-//  - 404/405 (VictoriaTraces, Jaeger that dropped v3): the legacy API. By id `GET /api/traces/<id>`;
+//  - 400/404/405 (VictoriaTraces answers 400, Jaeger that dropped v3 404/405): the legacy API. By id `GET /api/traces/<id>`;
 //    search `GET /api/traces` (service, operation, tags as JSON, minDuration, limit, start/end in µs). Parsed as `jaeger`.
 // Other failures (auth, timeout, unreachable) surface as their F_* code. Searches ask for limit + 1 traces so the extra
 // one flags `maxTracesPerSearch` exactly (the adapter drops it). Probe: the same detection, then the strict check of
@@ -39,6 +39,20 @@ type Api = "v3" | "legacy";
 /** One in-flight or settled API detection per source; a rejection removes itself so the next call probes again. */
 const chosen = new WeakMap<ResolvedSource, Promise<Api>>();
 const V3_SERVICES = ["api", "v3", "services"];
+/** "No /api/v3 here": 404/405 (Jaeger >= 2.16 with v3 off, proxies), and 400 only with VictoriaTraces' "unsupported path" body. */
+const LEGACY_STATUS = new Set([404, 405]);
+
+/** The backend's own message out of a mapped, scrubbed FetchError (`<source>: query failed: <message>`). */
+function backendText(source: ResolvedSource, e: { message: string }): string {
+  const prefix = `${source.name}: query failed: `;
+  return (e.message.startsWith(prefix) ? e.message.slice(prefix.length) : e.message).trim();
+}
+function isLegacySignal(source: ResolvedSource, e: unknown): boolean {
+  if (!isFetchError(e)) return false;
+  const st = e.status ?? 0;
+  if (LEGACY_STATUS.has(st)) return true;
+  return st === 400 && backendText(source, e).startsWith("unsupported path");
+}
 
 /** Bodies are already bounded by maxResponseBytes, so any size is parsed (a services list can exceed 64 KB). */
 function jsonOrUndefined(body: Uint8Array): unknown {
@@ -59,7 +73,7 @@ async function probeApi(
     const doc = jsonOrUndefined(res.body);
     if (isObj(doc) && Array.isArray(doc["services"])) return "v3";
   } catch (e) {
-    if (isFetchError(e) && (e.status === 404 || e.status === 405)) return "legacy";
+    if (isLegacySignal(source, e)) return "legacy";
     throw e;
   }
   // A 2xx that is not a services document (HTML proxy page, non-JSON, wrong shape): do not guess, do not cache.
@@ -195,10 +209,19 @@ export const jaegerConnector: Connector = {
       if (f.operation !== undefined) params["query.operation_name"] = f.operation;
       if (f.tags !== undefined) params["query.attributes"] = canonicalJson(f.tags);
       if (f.minDuration !== undefined) params["query.duration_min"] = f.minDuration;
-      const res = await http.request(
-        { method: "GET", path: ["api", "v3", "traces"], params, headers },
-        signal,
-      );
+      let res;
+      try {
+        res = await http.request(
+          { method: "GET", path: ["api", "v3", "traces"], params, headers },
+          signal,
+        );
+      } catch (e) {
+        // Jaeger v3 answers a search without hits with HTTP 404 {"error":{"httpCode":404,"message":"No traces found"}}.
+        if (isFetchError(e) && e.status === 404 && backendText(source, e) === "No traces found") {
+          return searchResult(emptyTraceData(), "otlp-traces");
+        }
+        throw e;
+      }
       if (new TextDecoder().decode(res.body).trim() === "") {
         return searchResult(emptyTraceData(), "otlp-traces");
       }
@@ -234,7 +257,7 @@ export const jaegerConnector: Connector = {
         try {
           if (Array.isArray(await services(V3_SERVICES, "services"))) return true;
         } catch (e) {
-          if (!(isFetchError(e) && (e.status === 404 || e.status === 405))) throw e;
+          if (!isLegacySignal(source, e)) throw e;
         }
         const list = await services(["api", "services"], "data");
         return Array.isArray(list) || list === null;

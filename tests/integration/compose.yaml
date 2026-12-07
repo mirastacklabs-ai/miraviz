@@ -159,6 +159,21 @@ services:
       <<: *hc
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:16686/api/services"]
 
+  # Current Jaeger (TR5): serves /api/v3 only (the legacy /api/services + /api/traces answer 404), the API the
+  # connector picks for current Jaeger (D-16). The pinned 2.15.1 above serves both, so it also takes the v3 path.
+  jaeger-current:
+    profiles: [traces]
+    image: jaegertracing/jaeger:2.23.0
+    ports:
+      - "127.0.0.1:36687:16686"
+      - "127.0.0.1:34320:4318"
+    mem_limit: 384m
+    environment:
+      GOMEMLIMIT: 300MiB
+    healthcheck:
+      <<: *hc
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:16686/api/v3/services"]
+
   victoriatraces:
     profiles: [traces]
     image: victoriametrics/victoria-traces:v0.13.0

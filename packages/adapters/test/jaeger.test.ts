@@ -87,6 +87,37 @@ describe("jaeger parse", () => {
     expect(a["__proto__"]).toBe("polluted");
     expect(({} as Record<string, unknown>)["polluted"]).toBeUndefined();
   });
+  it("reads otel.status_code case-insensitively and keeps it out of attrs", async () => {
+    const doc = (v: string) =>
+      JSON.stringify({
+        data: [
+          {
+            traceID: "1234567890abcdef1234567890abcdef",
+            processes: { p1: { serviceName: "s", tags: [] } },
+            spans: [
+              {
+                traceID: "1234567890abcdef1234567890abcdef",
+                spanID: "00000000000000a1",
+                operationName: "o",
+                startTime: 1,
+                duration: 1,
+                processID: "p1",
+                tags: [{ key: "otel.status_code", type: "string", value: v }],
+              },
+            ],
+          },
+        ],
+      });
+    const st = async (v: string) => {
+      const sp = traces(await parse(doc(v))).spans[0] as { status: string; attrs: object };
+      expect(Object.keys(sp.attrs)).toEqual([]);
+      return sp.status;
+    };
+    expect(await st("error")).toBe("error");
+    expect(await st("Error")).toBe("error");
+    expect(await st("ok")).toBe("ok");
+    expect(await st("unset")).toBe("unset");
+  });
   it('treats error="true" (string) as error and error=false as unset', async () => {
     const d = traces(await parse(fixture("jaeger-query.json")));
     expect(d.spans.map((s) => s.status)).toEqual(["error", "unset", "error", "unset"]);

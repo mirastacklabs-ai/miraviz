@@ -1,10 +1,16 @@
-// Sends the same 50 traces (one with 1000 spans) to Jaeger, VictoriaTraces, Tempo (OTLP/HTTP JSON) and Zipkin (v2 JSON).
+// Sends the same 50 traces (one with 1000 spans) to Jaeger 2.15.1 and 2.23, VictoriaTraces, Tempo (OTLP/HTTP JSON) and Zipkin (v2 JSON).
 import { buildTraces, otlpPayload, zipkinPayload, http } from "./common.mjs";
 
 const traces = buildTraces();
 const json = { "Content-Type": "application/json" };
 const targets = [
   ["jaeger", process.env.JAEGER_URL || "http://jaeger:4318", "/v1/traces", "otlp"],
+  [
+    "jaeger-current",
+    process.env.JAEGER_CURRENT_URL || "http://jaeger-current:4318",
+    "/v1/traces",
+    "otlp",
+  ],
   [
     "victoriatraces",
     process.env.VTRACES_URL || "http://victoriatraces:10428",

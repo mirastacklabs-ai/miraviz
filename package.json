@@ -14,6 +14,7 @@
     "test:it:logs": "pnpm build && vitest run -c vitest.integration.config.ts tests/integration/logs",
     "test:it:profiles": "pnpm build && vitest run -c vitest.integration.config.ts tests/integration/profiles",
     "test:it:metrics": "pnpm build && vitest run -c vitest.integration.config.ts tests/integration/metrics",
+    "test:it:traces": "pnpm build && vitest run -c vitest.integration.config.ts tests/integration/traces",
     "lint": "eslint .",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "format": "prettier --write .",

@@ -68,13 +68,13 @@ Status legend: ⬜ todo · 🟡 in progress · 🔍 in review · ✅ done · ⛔
 | PR3 | M4 | render-flame: SVG + interactive HTML + diff | sonnet | 7.5 | A4, A5, P1 | T+17 → 24.5h | Sun 06 Dec | ✅ | [#24](https://github.com/mirastacklabs-ai/miraviz/pull/24) |
 | PR4 | M4 | `pyroscope` + `pprof-http` connectors | sonnet | 4.5 | P7 | T+29 → 33.5h | Sun 06 Dec | ✅ | [#34](https://github.com/mirastacklabs-ai/miraviz/pull/34) |
 | PR2 | M4 | Profile summary + self/total/diff transforms | sonnet | 3 | PR1 | T+33.5 → 36.5h | Sun 06 Dec | ✅ | [#30](https://github.com/mirastacklabs-ai/miraviz/pull/30) |
-| PR5 | M4 | Profiles integration + E2E | sonnet | 3 | PR2–4, P11, P10 | T+41 → 44h | **Sun 06 Dec** | 🟡 | branch only (Docker done, docs + PR left) |
+| PR5 | M4 | Profiles integration + E2E | sonnet | 3 | PR2–4, P11, P10 | T+41 → 44h | **Sun 06 Dec** | 🔍 | [#46](https://github.com/mirastacklabs-ai/miraviz/pull/46) |
 | D7 | M5 | **User:** decide §14 #7 (VictoriaTraces API) | user | 0.5 | — | T+0 → 0.5h | Mon 07 Dec | ✅ | — |
 | TR1 | M5 | Trace adapters: OTLP, Jaeger, Zipkin | sonnet | 4.5 | A5 | T+18.5 → 23h | Wed 09 Dec | ✅ | [#11](https://github.com/mirastacklabs-ai/miraviz/pull/11) |
 | TR3 | M5 | render-trace: waterfall + trace list | sonnet | 7.5 | A4, A5, P1 | T+17 → 24.5h | Sun 06 Dec | ✅ | [#23](https://github.com/mirastacklabs-ai/miraviz/pull/23) |
 | TR4 | M5 | Connectors: jaeger (legacy + api_v3, D-16; +VictoriaTraces), tempo, zipkin | sonnet | 7.5 | P7, D7 | T+29 → 33.5h | Sun 06 Dec | ✅ | [#28](https://github.com/mirastacklabs-ai/miraviz/pull/28) |
 | TR2 | M5 | Trace profile summary | sonnet | 1.5 | TR1 | T+36.5 → 38h | Sun 06 Dec | ✅ | [#33](https://github.com/mirastacklabs-ai/miraviz/pull/33) |
-| TR5 | M5 | Traces integration + perf (1k spans < 1 s) | sonnet | 3 | TR2–4, P11, P10 | T+47 → 50h | **Sun 06 Dec** | 🟡 | [#45](https://github.com/mirastacklabs-ai/miraviz/pull/45) (re-verify on stack, then review) |
+| TR5 | M5 | Traces integration + perf (1k spans < 1 s) | sonnet | 3 | TR2–4, P11, P10 | T+47 → 50h | **Sun 06 Dec** | ✅ | [#45](https://github.com/mirastacklabs-ai/miraviz/pull/45) |
 | D8 | M6 | **User:** decide §14 #8 (ES/OpenSearch versions) | user | 0.5 | — | T+0 → 0.5h | Mon 07 Dec | ✅ | — |
 | LG1 | M6 | Log adapters: Loki, ES/OS, NDJSON/VictoriaLogs, OTLP | sonnet | 4.5 | A5 | T+12.5 → 17h | Wed 09 Dec | ✅ | [#8](https://github.com/mirastacklabs-ai/miraviz/pull/8) |
 | LG3 | M6 | Volume-by-level chart + virtualized log table | sonnet | 6 | P1, MT4 | T+23 → 29h | Sun 06 Dec | ✅ | [#27](https://github.com/mirastacklabs-ai/miraviz/pull/27) |
@@ -102,7 +102,7 @@ Bold ETA = milestone complete. Milestone acceptance criteria are in [plan.md §1
 | M2 | Validator, SVG, PNG | Mon 14 Dec | ✅ (verified 06 Dec: 43/43 codes with a failing-fixture test, tests/error-codes.test.ts; SVG byte-identical, tests/determinism.test.ts) |
 | M3 | Live foundation (Prometheus) | Mon 14 Dec | ✅ (verified 06 Dec by MT7 #40 integration run, 20/20: fetch→render vs Prometheus+VM, range re-query, 401/403/400) |
 | M4 | Profiles | Mon 14 Dec | ⬜ |
-| M5 | Traces | Tue 15 Dec | ⬜ |
+| M5 | Traces | Tue 15 Dec | ✅ (verified 07 Dec by TR5 #45: 1k spans → HTML in ~0.2 s, 172,928 B; Jaeger 2.15.1 / 2.23 / VictoriaTraces byte-identical HTML+SVG on the real stack, 62/62) |
 | M6 | Logs | Mon 14 Dec | 🟡 (06 Dec: 100k lines → 1.30 MiB HTML, table newest 10k + notice, live truncation verified by LG5 #44; "scrolls smoothly" pending C1) |
 | M7 | Charts, layouts, gallery | Tue 15 Dec | ⬜ |
 | M8 | Docs, eval, release | Wed 16 Dec | ⬜ |

@@ -828,6 +828,10 @@ Key sniffing on the ≤ 64 KiB head may use a tolerant prefix scan. A wrong gues
 - **otlp-traces / jaeger / zipkin-v2:** service from the `service.name` resource attribute / `process.serviceName` /
   `localEndpoint.serviceName`. Status: OTLP code 2, Jaeger tag `error=true` or a Zipkin `error` tag → `error`; OTLP
   code 1 → `ok`; else `unset`. µs × 1000 → ns. Zipkin accepts `Span[]` and `Span[][]`. Remaining tags → `attrs`.
+  **Scope, kind, OTLP status in tags (D-114):** `otlp-traces` also writes the span `kind` as attribute `span.kind` (lowercase
+  internal/server/client/producer/consumer) and the scope as `otel.scope.name` / `otel.scope.version`, as Jaeger's legacy JSON
+  names them (an explicit attribute of the same name wins). `jaeger` reads the tag `otel.status_code` (`ERROR` → `error`,
+  `OK` → `ok`) as the status and drops it and `otel.status_description` from `attrs`.
   **Ids:** a trace id of 32 or span id of 16 hex chars is lowercased as-is. Any other id (OTLP JSON from Tempo uses
   base64) must be canonical base64 of exactly 16 (trace) or 8 (span) bytes and is written as lowercase hex. An id
   that is neither → `E_PARSE`. For `jaeger` and `zipkin-v2` a hex id of up to 32 (trace) / 16 (span) chars is kept
@@ -1056,11 +1060,14 @@ Trace connector notes (TR4):
   (D-56): each request of a batch gets an equal share of the remaining budget as `HttpRequest.maxBytes`; a trace over its share
   stops fetching and flags `maxTracesPerSearch`. A per-id 404 inside a search skips that id and flags `maxTracesPerSearch`; a
   fatal error aborts the batch's siblings. Search ids are lowercased and deduplicated.
-- **Jaeger API choice, strict (D-77).** v3 is chosen only on a 200 `{"services":[…]}` (any size), legacy only on 404/405; any
+- **Jaeger API choice, strict (D-77).** v3 is chosen only on a 200 `{"services":[…]}` (any size), legacy only on 400/404/405 (D-112); any
   other 200 is `F_QUERY` (fixed message) and not cached; the probe is shared by parallel first fetches. A blank by-id body is
   `F_QUERY` "trace not found" for every trace connector. v3: any `{"error":…}` line is `F_QUERY`. Legacy `errors` are fatal
   only when `data` is null or empty. `minDuration` converts integer `d`/`w` to hours, other forms pass through. Zipkin rejects
   spec `tags`/`minDuration` (`F_QUERY`); Jaeger tag values must be strings. Range values beyond ±8.64e15 ms are `F_QUERY`.
+- **Jaeger no-hit search (D-113).** A v3 search that matches nothing answers HTTP 404 `{"error":{"httpCode":404,"message":"No traces found"}}`;
+  the connector returns an empty, untruncated dataset for it (a by-id 404 stays `F_QUERY` "not found"). Jaeger applies `service`
+  and `tags` to the same span. Jaeger 2.15.1's `/api/v3` ignores `query.attributes` (all traces come back); 2.23 honours it.
 - A 200 legacy body `{"data":null,"errors":[{"msg":…}]}` and a v3 `{"error":{"message":…}}` line are backend errors
   (`F_QUERY`, `F_LIMIT` on a size refusal). `errors[0].msg` is also read from error responses.
 
@@ -1793,7 +1800,7 @@ export interface WaterfallSpan {
   service: number;                         // index into services
   startUs: number;                         // offset from trace start, µs, 3 decimals
   durationUs: number;                      // 3 decimals
-  status: SpanStatus;
+  status: SpanStatus;                      // `ok` is shown as `unset`: legacy Jaeger JSON cannot express it (D-114)
   critical: boolean;
   attrs: Array<[string, string]>;          // ≤ 32, keys sorted, values stringified and cut to 256 chars
 }

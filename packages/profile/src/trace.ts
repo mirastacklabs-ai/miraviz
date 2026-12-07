@@ -27,6 +27,9 @@ const iso = (ms: bigint): string => {
 const NS_PER_MS = 1_000_000n;
 const floorMs = (ns: bigint): bigint =>
   ns >= 0n ? ns / NS_PER_MS : -((-ns + NS_PER_MS - 1n) / NS_PER_MS);
+// BigInt division truncates toward zero, which already is the ceiling for a negative value.
+const ceilMs = (ns: bigint): bigint =>
+  ns >= 0n ? (ns + NS_PER_MS - 1n) / NS_PER_MS : -(-ns / NS_PER_MS);
 
 /** Stats are computed once (O(spans log spans)); the caps only decide how much is shown. */
 export function traceBuilder(
@@ -36,7 +39,8 @@ export function traceBuilder(
   // Per-trace window; an end before its start is clamped to zero duration (D-25).
   const windows = new Map<string, { start: bigint; end: bigint }>();
   const rawServices = new Map<string, number>();
-  const parentOf = new Map<string, string>(); // key -> smallest parentId ("" = none), order independent
+  // traceId -> spanId -> smallest parentId ("" = none), order independent (nested: no composite-key collisions)
+  const parentOf = new Map<string, Map<string, string>>();
   for (const s of d.spans) {
     const end = s.endNs < s.startNs ? s.startNs : s.endNs;
     const w = windows.get(s.traceId);
@@ -46,10 +50,11 @@ export function traceBuilder(
       if (end > w.end) w.end = end;
     }
     rawServices.set(s.service, (rawServices.get(s.service) ?? 0) + 1);
-    const key = `${s.traceId}\0${s.spanId}`;
+    let spans = parentOf.get(s.traceId);
+    if (spans === undefined) parentOf.set(s.traceId, (spans = new Map()));
     const p = s.parentId ?? "";
-    const prev = parentOf.get(key);
-    if (prev === undefined || p < prev) parentOf.set(key, p);
+    const prev = spans.get(s.spanId);
+    if (prev === undefined || p < prev) spans.set(s.spanId, p);
   }
 
   let minMs = 0;
@@ -76,43 +81,44 @@ export function traceBuilder(
 
   // Depth: root = 1; a span whose parent is absent from its trace is a root; a cycle is entered at the first key in
   // sorted order and that span counts as a root. Sorted iteration keeps the result independent of input order.
-  const depth = new Map<string, number>();
   let maxDepth = 0;
-  for (const k of [...parentOf.keys()].sort(cmp)) {
-    if (depth.has(k)) continue;
-    const path: string[] = [];
-    const onPath = new Set<string>();
-    const assign = (seg: string[], from: number): void => {
-      let n = from;
-      for (let i = seg.length - 1; i >= 0; i--) depth.set(seg[i] as string, ++n);
-    };
-    let cur = k;
-    for (;;) {
-      const known = depth.get(cur);
-      if (known !== undefined) {
-        assign(path, known);
-        break;
+  for (const spans of parentOf.values()) {
+    const depth = new Map<string, number>();
+    for (const k of [...spans.keys()].sort(cmp)) {
+      if (depth.has(k)) continue;
+      const path: string[] = [];
+      const onPath = new Set<string>();
+      const assign = (seg: string[], from: number): void => {
+        let n = from;
+        for (let i = seg.length - 1; i >= 0; i--) depth.set(seg[i] as string, ++n);
+      };
+      let cur = k;
+      for (;;) {
+        const known = depth.get(cur);
+        if (known !== undefined) {
+          assign(path, known);
+          break;
+        }
+        if (onPath.has(cur)) {
+          // Cycle: the repeated span becomes a root; its in-cycle ancestors hang below it, as do its descendants.
+          const j = path.indexOf(cur);
+          depth.set(cur, 1);
+          assign(path.slice(j + 1), 1);
+          assign(path.slice(0, j), 1);
+          break;
+        }
+        path.push(cur);
+        onPath.add(cur);
+        const p = spans.get(cur) as string;
+        if (p === "" || !spans.has(p)) {
+          assign(path, 0);
+          break;
+        }
+        cur = p;
       }
-      if (onPath.has(cur)) {
-        // Cycle: the repeated span becomes a root; its in-cycle ancestors hang below it, as do its descendants.
-        const j = path.indexOf(cur);
-        depth.set(cur, 1);
-        assign(path.slice(j + 1), 1);
-        assign(path.slice(0, j), 1);
-        break;
-      }
-      path.push(cur);
-      onPath.add(cur);
-      const p = parentOf.get(cur) as string;
-      const pk = p === "" ? undefined : `${cur.slice(0, cur.indexOf("\0"))}\0${p}`;
-      if (pk === undefined || !parentOf.has(pk)) {
-        assign(path, 0);
-        break;
-      }
-      cur = pk;
     }
+    for (const v of depth.values()) if (v > maxDepth) maxDepth = v;
   }
-  for (const v of depth.values()) if (v > maxDepth) maxDepth = v;
 
   // Services are merged after sanitizing at the initial cap.
   const merged = new Map<string, number>();
@@ -123,8 +129,7 @@ export function traceBuilder(
   const services = [...merged.entries()].map(([name, spans]) => ({ name, spans }));
 
   const timeStart = windows.size === 0 ? "1970-01-01T00:00:00.000Z" : iso(floorMs(start));
-  const timeEnd =
-    windows.size === 0 ? "1970-01-01T00:00:00.000Z" : iso((end + NS_PER_MS - 1n) / NS_PER_MS);
+  const timeEnd = windows.size === 0 ? "1970-01-01T00:00:00.000Z" : iso(ceilMs(end));
 
   return (caps) => {
     // Re-merge on the capped string so a cut never yields duplicate names, then re-sort.
