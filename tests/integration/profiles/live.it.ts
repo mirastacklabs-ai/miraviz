@@ -62,10 +62,14 @@ async function panel(live: Live, id: string, body: unknown = {}): Promise<Res> {
   responses.push(r.text);
   return r;
 }
-/** Pyroscope ingests asynchronously: ask until the full seeded total is there (max ~60 s). */
+/** Pyroscope ingests asynchronously (about a minute after the seed on a cold stack): ask until the full seeded total
+ *  is there, for at most INGEST_WAIT_MS, which stays inside the INGEST_TEST_MS timeout of the tests that wait. */
+const INGEST_WAIT_MS = 100_000;
+const INGEST_TEST_MS = 120_000;
 async function fullFlame(): Promise<Payload> {
   let last = "";
-  for (let i = 0; i < 30; i++) {
+  const deadline = performance.now() + INGEST_WAIT_MS;
+  while (performance.now() < deadline) {
     const r = await panel(pyro, "flame", {});
     last = r.text.slice(0, 300);
     if (r.status === 200) {
@@ -88,7 +92,7 @@ d("serve --live on Pyroscope (needs scripts/it.sh test profiles)", () => {
     expect(page.text).toContain("connect-src 'self'");
     for (const bad of [SECRET, endpoints()["pyroscope"] as string])
       expect(page.text).not.toContain(bad);
-  });
+  }, INGEST_TEST_MS);
 
   it("a range change re-queries and the flame graph changes (M4)", async () => {
     const full = await fullFlame();
@@ -103,7 +107,7 @@ d("serve --live on Pyroscope (needs scripts/it.sh test profiles)", () => {
     // Back to the full range: the original flame again.
     const back = await panel(pyro, "flame", { from: iso(FULL.from), to: iso(FULL.to) });
     expect((back.json as unknown as Payload).data.widget).toEqual(full.data.widget);
-  });
+  }, INGEST_TEST_MS);
 
   it("a range with no profiles is an empty flame, not an error (D-115)", async () => {
     const r = await panel(pyro, "flame", {
