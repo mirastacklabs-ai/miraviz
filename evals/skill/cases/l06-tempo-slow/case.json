@@ -1,10 +1,10 @@
 {
-  "id": "l06-tempo-errors",
+  "id": "l06-tempo-slow",
   "mode": "live",
   "signal": "traces",
   "difficulty": "ambiguous",
   "integrationProfile": "traces",
-  "prompt": "Using the it-tempo source: which traces contain errors in the last hour, and how long did they take?",
+  "prompt": "Using the it-tempo source: list the traces from the last hour with their durations, so I can spot the slow ones.",
   "sources": { "it-tempo": { "type": "tempo", "url": "http://127.0.0.1:33200" } },
   "expect": { "panels": [{ "intent": ["trace-list"], "chart": ["table", "scatter"] }] }
 }

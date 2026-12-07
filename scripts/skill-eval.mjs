@@ -56,6 +56,7 @@ export function prepare({ casesDir = DEFAULT_CASES, outDir = DEFAULT_OUT, only =
         `${JSON.stringify({ sources: c.sources }, null, 2)}\n`,
       );
     }
+    writeFileSync(join(dir, ".gitignore"), ".miraviz/\nout/\nscored/\n");
     writeFileSync(join(dir, "prompt.txt"), `${c.prompt}\n`);
     dirs.push(dir);
   }
