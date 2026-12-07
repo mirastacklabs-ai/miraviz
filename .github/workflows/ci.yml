@@ -43,7 +43,9 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - name: Generated bundles are committed and up to date
-        run: git diff --exit-code -- packages/render-echarts/src/bundle/echarts-bundle.generated.ts packages/html/src/generated/
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git diff --exit-code -- packages/render-echarts/src/bundle/echarts-bundle.generated.ts packages/html/src/generated/
       - name: Render the gallery
         run: pnpm gallery
       - uses: actions/upload-artifact@v4
