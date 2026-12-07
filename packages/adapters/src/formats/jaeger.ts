@@ -105,8 +105,9 @@ function readTrace(trace: unknown, out: TraceCollector): void {
         }
         // Jaeger's OTLP translation also writes the OTLP status as tags: consumed as the span status, not attributes.
         if (tag["key"] === "otel.status_code") {
-          if (v === "ERROR") error = true;
-          else if (v === "OK") ok = true;
+          const code = typeof v === "string" ? v.toUpperCase() : "";
+          if (code === "ERROR") error = true;
+          else if (code === "OK") ok = true;
           continue;
         }
         if (tag["key"] === "otel.status_description") continue;

@@ -20,6 +20,18 @@ const svg = (d: TraceData, theme = light, width = 800): string =>
   });
 
 describe("buildWaterfall (§5.7, §6)", () => {
+  it("keeps the derived OTLP attrs (span.kind, otel.scope.*) outside the 32-attr cap, listed last", () => {
+    const attrs: Record<string, string> = { "span.kind": "server", "otel.scope.name": "lib" };
+    for (let i = 0; i < 40; i++) attrs[`k${String(i).padStart(2, "0")}`] = "v";
+    const w = buildWaterfall(trace([span({ id: "01", startUs: 0, durUs: 100, attrs })]));
+    const keys = w.spans[0]!.attrs.map(([k]) => k);
+    expect(keys).toHaveLength(34);
+    expect(keys.slice(0, 32)).toEqual(
+      Array.from({ length: 32 }, (_, i) => `k${String(i).padStart(2, "0")}`),
+    );
+    expect(keys.slice(32)).toEqual(["otel.scope.name", "span.kind"]);
+  });
+
   it("orders spans in DFS pre-order, children by start then spanId", () => {
     const w = buildWaterfall(smallTrace());
     expect(w.spans.map((s) => s.id)).toEqual(["01", "02", "03", "04", "05"]);

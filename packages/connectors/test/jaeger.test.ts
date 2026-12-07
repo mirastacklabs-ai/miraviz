@@ -39,6 +39,24 @@ describe("jaeger api_v3", () => {
     expect(r.truncation.truncated).toBe(false);
   });
 
+  it("a search 404 with another body ('404 page not found') throws", async () => {
+    const x = hv3([
+      get(
+        "/api/v3/traces",
+        { status: 404, body: "404 page not found" },
+        {
+          "query.service_name": "web",
+          "query.num_traces": "11",
+          "query.start_time_min": START_ISO,
+          "query.start_time_max": END_ISO,
+        },
+      ),
+    ]);
+    await expect(run(jaegerConnector, x, { service: "web", limit: 10 })).rejects.toMatchObject({
+      code: "F_QUERY",
+    });
+  });
+
   it("fetches a trace by id, parsing the {result} lines as otlp-traces", async () => {
     const line = JSON.stringify({ result: otlpTrace() });
     const x = hv3([get(`/api/v3/traces/${TID}`, { status: 200, body: `${line}\n` })]);
@@ -198,6 +216,18 @@ describe("jaeger legacy API (VictoriaTraces, Jaeger <= 2.15)", () => {
     x.fake.assertDone();
     expect(r.format).toBe("jaeger");
     expect(r.dataset.kind === "trace" && r.dataset.spans.length).toBeGreaterThan(0);
+  });
+
+  it("a 400 with another body throws and is not cached (next call probes again)", async () => {
+    const bad = get("/api/v3/services", { status: 400, body: "bad request: boom" });
+    const x = h("jaeger", [bad, bad]);
+    await expect(run(jaegerConnector, x, { service: "web", limit: 10 })).rejects.toMatchObject({
+      code: "F_QUERY",
+    });
+    await expect(run(jaegerConnector, x, { service: "web", limit: 10 })).rejects.toMatchObject({
+      code: "F_QUERY",
+    });
+    x.fake.assertDone();
   });
 
   it("falls back on a 404 from /api/v3/services and fetches by id", async () => {
@@ -427,6 +457,22 @@ describe("jaeger errors", () => {
 });
 
 describe("jaeger probe", () => {
+  it("falls back to legacy on a VictoriaTraces 400, fails on any other 400", async () => {
+    const vt = h("jaeger", [
+      get("/api/v3/services", {
+        status: 400,
+        body: 'unsupported path requested: "/api/v3/services"',
+      }),
+      get("/api/services", { status: 200, bodyJson: { data: ["a"], total: 1 } }),
+    ]);
+    expect((await jaegerConnector.probe(vt.source, vt.http, new AbortController().signal)).ok).toBe(
+      true,
+    );
+    const bad = h("jaeger", [get("/api/v3/services", { status: 400, body: "bad request" })]);
+    expect(
+      (await jaegerConnector.probe(bad.source, bad.http, new AbortController().signal)).ok,
+    ).toBe(false);
+  });
   it("is ok on a v3 services document", async () => {
     const x = h("jaeger", [V3_DETECT]);
     expect((await jaegerConnector.probe(x.source, x.http, new AbortController().signal)).ok).toBe(

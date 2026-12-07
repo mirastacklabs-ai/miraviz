@@ -11,8 +11,9 @@ const TRACE_ID = "0123456789abcdef0123456789abcdef";
 const SERVICES = ["svc-00", "svc-01", "svc-02", "svc-03", "svc-04", "svc-05"];
 const BASE_US = 1_700_000_000_000_000;
 const ROOT_US = 900_000;
-// Wall-clock bound for parse + profile + transform + render + write of the whole CLI path. Measured about 0.2 s in the dev container; a
-// laptop; 1 s is the plan's M5 bound and leaves slack for a slow CI runner while still catching a quadratic regression.
+// Wall-clock bound for parse + profile + transform + render + write of the whole CLI path (measured about 0.2 s in the
+// dev container). 1 s is the plan's M5 bound; it leaves slack for a slow CI runner and still catches a quadratic regression.
+// One untimed warm-up render comes first, so module loading and JIT are not counted.
 const BOUND_MS = 1000;
 const MAX_BYTES = 2 * 1024 * 1024;
 
@@ -100,17 +101,20 @@ function pageOf(out: string): string {
 
 describe("M5 perf: 1k-span trace", () => {
   it("renders HTML in < 1 s and the page is < 2 MB", async () => {
+    const warm = await cli(["render", "s.miraviz.json", "--html", "--out", "warm", "--json"]);
+    expect(warm.code, warm.out).toBe(0);
     const t0 = performance.now();
     const r = await cli(["render", "s.miraviz.json", "--html", "--out", "out", "--json"]);
     const ms = performance.now() - t0;
     expect(r.code, r.out).toBe(0);
-    console.log(`TR5 perf: 1000-span trace render (HTML) = ${ms.toFixed(0)} ms`);
     const html = pageOf(r.out);
-    console.log(`TR5 perf: HTML = ${Buffer.byteLength(html)} bytes`);
     expect(Buffer.byteLength(html)).toBeLessThan(MAX_BYTES);
     // not an empty chart: the root span and the span count reach the page
     expect(html).toContain("GET /checkout");
-    expect(html).toContain("1000");
+    const m = /<script type="application\/json" id="miraviz-data">([\s\S]*?)<\/script>/.exec(html);
+    expect(m).not.toBeNull();
+    const page = JSON.parse(m![1]!) as { panels: Record<string, { widget: { spans: unknown[] } }> };
+    expect(page.panels["p"]?.widget.spans).toHaveLength(N);
     expect(ms).toBeLessThan(BOUND_MS);
   });
 
