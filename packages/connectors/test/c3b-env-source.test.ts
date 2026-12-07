@@ -100,8 +100,18 @@ describe("U1 resolveSource: the rule names the variable", () => {
 
   it("each auth field and headersEnv is checked", () => {
     const cases: Array<[SourceDef, string]> = [
-      [{ type: "loki", url: HTTPS, auth: { type: "basic", userEnv: "U", passwordEnv: "MIRAVIZ_P" } }, "/sources/s/auth/userEnv"],
-      [{ type: "elasticsearch", url: HTTPS, auth: { type: "apikey", keyEnv: "K" } }, "/sources/s/auth/keyEnv"],
+      [
+        {
+          type: "loki",
+          url: HTTPS,
+          auth: { type: "basic", userEnv: "U", passwordEnv: "MIRAVIZ_P" },
+        },
+        "/sources/s/auth/userEnv",
+      ],
+      [
+        { type: "elasticsearch", url: HTTPS, auth: { type: "apikey", keyEnv: "K" } },
+        "/sources/s/auth/keyEnv",
+      ],
       [{ type: "loki", url: HTTPS, headersEnv: { "X-T": "HDR" } }, "/sources/s/headersEnv/X-T"],
     ];
     for (const [def, pointer] of cases) {
@@ -141,11 +151,16 @@ describe("U1 resolveSource: no credentials over plain http", () => {
       ),
     );
   });
-  it.each(["http://127.0.0.1:9", "http://[::1]:9", "http://localhost:9"])("loopback %s is fine", (url) => {
-    expect(() => resolveSource("s", bearer("MIRAVIZ_T", url), { MIRAVIZ_T: "t" })).not.toThrow();
-  });
+  it.each(["http://127.0.0.1:9", "http://[::1]:9", "http://localhost:9"])(
+    "loopback %s is fine",
+    (url) => {
+      expect(() => resolveSource("s", bearer("MIRAVIZ_T", url), { MIRAVIZ_T: "t" })).not.toThrow();
+    },
+  );
   it("plain http without credentials is fine", () => {
-    expect(() => resolveSource("s", { type: "loki", url: "http://backend.test" }, {})).not.toThrow();
+    expect(() =>
+      resolveSource("s", { type: "loki", url: "http://backend.test" }, {}),
+    ).not.toThrow();
   });
 });
 
@@ -179,8 +194,9 @@ describe("U3 headersEnv", () => {
   it("denied names, and a name in both maps, are refused", () => {
     for (const headersEnv of [{ Authorization: "MIRAVIZ_T" }, { "Accept-Encoding": "MIRAVIZ_T" }]) {
       expect(
-        fetchErr(() => resolveSource("s", { type: "loki", url: HTTPS, headersEnv }, { MIRAVIZ_T: "t" }))
-          .code,
+        fetchErr(() =>
+          resolveSource("s", { type: "loki", url: HTTPS, headersEnv }, { MIRAVIZ_T: "t" }),
+        ).code,
       ).toBe("F_QUERY");
     }
     expect(
@@ -198,8 +214,9 @@ describe("U3 headersEnv", () => {
 describe("A2-Q04/Q05 at resolve time", () => {
   it("static header values must be printable ASCII", () => {
     expect(
-      fetchErr(() => resolveSource("s", { type: "loki", url: HTTPS, headers: { "X-A": "a\u007fb" } }, {}))
-        .code,
+      fetchErr(() =>
+        resolveSource("s", { type: "loki", url: HTTPS, headers: { "X-A": "a\u007fb" } }, {}),
+      ).code,
     ).toBe("F_QUERY");
   });
   it("limits above the maxima are E_SOURCES_CONFIG", () => {
@@ -207,7 +224,9 @@ describe("A2-Q04/Q05 at resolve time", () => {
       resolveSource("s", { type: "loki", url: HTTPS, limits: { maxResponseBytes: 2 ** 31 } }, {}),
     );
     expect(e.diagnostics[0]?.pointer).toBe("/sources/s/limits/maxResponseBytes");
-    configError(() => resolveSource("s", { type: "loki", url: HTTPS, limits: { timeoutMs: 0 } }, {}));
+    configError(() =>
+      resolveSource("s", { type: "loki", url: HTTPS, limits: { timeoutMs: 0 } }, {}),
+    );
   });
 });
 

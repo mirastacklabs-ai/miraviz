@@ -16,7 +16,14 @@ import type {
 } from "@miraviz/core";
 import { unitInfo } from "@miraviz/adapters";
 import { fetchError } from "./errors.js";
-import { ERROR_SNIFF_BYTES, guardProbe, isObj, parsePprofBody, requireRange } from "./shared.js";
+import {
+  ERROR_SNIFF_BYTES,
+  guardProbe,
+  isObj,
+  parsePprofBody,
+  probeRequest,
+  requireRange,
+} from "./shared.js";
 
 const SERVICE = "querier.v1.QuerierService";
 const MAX_QUERY_CHARS = 4096;
@@ -96,7 +103,9 @@ export const pyroscopeConnector: Connector = {
     return guardProbe(
       source,
       async () => {
-        const res = await http.request(
+        // A-Q05: read at most PROBE_MAX_BYTES; a larger 2xx body is "not a Pyroscope API".
+        const res = await probeRequest(
+          http,
           {
             method: "POST",
             path: [SERVICE, "ProfileTypes"],
@@ -105,6 +114,7 @@ export const pyroscopeConnector: Connector = {
           },
           signal,
         );
+        if (res === null) return false;
         const ct = (res.headers["content-type"] ?? "").toLowerCase();
         return (
           ct.startsWith("application/proto") &&

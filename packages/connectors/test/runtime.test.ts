@@ -258,7 +258,11 @@ describe("C3b: config errors from resolveSource", () => {
   it("probe throws E_SOURCES_CONFIG (not a probe outcome); fetch rejects with it", async () => {
     const config = {
       sources: {
-        gh: { type: "loki", url: "https://l.test", auth: { type: "bearer", tokenEnv: "GITHUB_TOKEN" } },
+        gh: {
+          type: "loki",
+          url: "https://l.test",
+          auth: { type: "bearer", tokenEnv: "GITHUB_TOKEN" },
+        },
       },
     } as SourcesConfig;
     const r = createConnectorRuntime({ config, env: {} });

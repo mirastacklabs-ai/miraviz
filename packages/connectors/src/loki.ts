@@ -16,7 +16,9 @@ import {
   flagLineLimit,
   formatSeconds,
   msToNs,
+  nextPage,
   once,
+  pagingDeadline,
   parseJsonBody,
   requireExpr,
   requireRange,
@@ -48,9 +50,10 @@ export const lokiConnector: Connector = {
     const maxLines = limits.maxLogLines;
     const step = formatSeconds(range.stepMs);
 
-    const request = (endNs: bigint, size: number) =>
+    const request = (endNs: bigint, size: number, maxBytes: number | undefined, sig: AbortSignal) =>
       http.request(
         {
+          ...(maxBytes !== undefined ? { maxBytes } : {}),
           method: "GET",
           path: PATH,
           params: {
@@ -63,7 +66,7 @@ export const lokiConnector: Connector = {
           },
           headers: { accept: "application/json" },
         },
-        signal,
+        sig,
       );
 
     const kept: Stream[] = [];
@@ -76,105 +79,122 @@ export const lokiConnector: Connector = {
     // conservative flag: a full final page may also be the exact end of the data (D-54). Elasticsearch flags exactly.
     let limitHit = false;
     let totalBytes = 0;
+    // A-Q04: one total deadline for all pages.
+    const deadline = pagingDeadline(signal, limits.timeoutMs);
 
-    for (let first = true; ; first = false) {
-      const remaining = maxLines - keptCount;
-      const size = Math.min(remaining, PAGE_MAX);
-      const res = await request(endNs, size);
-      // D-56: maxResponseBytes caps the SUM of all page bodies; the first page is already capped by the HTTP client.
-      if (!first && totalBytes + res.body.byteLength > limits.maxResponseBytes) {
-        limitHit = true;
-        break;
-      }
-      totalBytes += res.body.byteLength;
-      let doc: unknown;
-      try {
-        doc = parseJsonBody(res.body);
-      } catch (e) {
-        throw wrapAdapterError(source, e);
-      }
-      if (isObj(doc) && doc["status"] === "error") {
-        const msg = backendMessage(res.body);
-        throw backendError(source, msg === "" ? "backend returned status error" : msg);
-      }
-      const data = isObj(doc) && isObj(doc["data"]) ? doc["data"] : undefined;
-      const type = data?.["resultType"];
-      if (first && type === "matrix") {
+    try {
+      for (let first = true; ; first = false) {
+        const remaining = maxLines - keptCount;
+        const size = Math.min(remaining, PAGE_MAX);
+        // D-56 + A-Q03: maxResponseBytes caps the SUM of all page bodies: a later page may read only what is left, and
+        // hitting that share (or the deadline) stops paging with the pages kept so far, flagged.
+        const res = await nextPage(
+          source,
+          (maxBytes, sig) => request(endNs, size, maxBytes, sig),
+          first,
+          limits.maxResponseBytes - totalBytes,
+          deadline,
+        );
+        if (res === null) {
+          limitHit = true;
+          break;
+        }
+        if (!first && totalBytes + res.body.byteLength > limits.maxResponseBytes) {
+          limitHit = true;
+          break;
+        }
+        totalBytes += res.body.byteLength;
+        let doc: unknown;
         try {
-          const parsed = await parseStream("prometheus-matrix", once(res.body), {
-            limits,
-            maxBytes: limits.maxResponseBytes,
-            ...(req.metricTypeOverride !== undefined
-              ? { metricTypeOverride: req.metricTypeOverride }
-              : {}),
-          });
-          return {
-            dataset: parsed.dataset,
-            format: parsed.format,
-            truncation: parsed.dataset.truncation,
-          };
+          doc = parseJsonBody(res.body);
         } catch (e) {
           throw wrapAdapterError(source, e);
         }
-      }
-      if (type !== "streams" || !Array.isArray(data?.["result"])) {
-        throw bad(source, `resultType is ${typeof type === "string" ? type : "missing"}`);
-      }
-      let pageRaw = 0;
-      let oldest: bigint | undefined;
-      let oldestKeys = new Set<string>(); // every entry of this page at `oldest`, tracked while scanning (O(page))
-      let fresh = 0;
-      for (const s of data["result"] as unknown[]) {
-        if (!isObj(s) || !isObj(s["stream"]) || !Array.isArray(s["values"])) {
-          throw bad(source, "result entry is not a stream with values");
+        if (isObj(doc) && doc["status"] === "error") {
+          const msg = backendMessage(res.body);
+          throw backendError(source, msg === "" ? "backend returned status error" : msg);
         }
-        const labelKey = JSON.stringify(Object.entries(s["stream"]).sort());
-        const values: Array<[string, string]> = [];
-        for (const v of s["values"] as unknown[]) {
-          if (
-            !Array.isArray(v) ||
-            typeof v[0] !== "string" ||
-            !/^\d+$/.test(v[0]) ||
-            typeof v[1] !== "string"
-          ) {
-            throw bad(source, "malformed value");
+        const data = isObj(doc) && isObj(doc["data"]) ? doc["data"] : undefined;
+        const type = data?.["resultType"];
+        if (first && type === "matrix") {
+          try {
+            const parsed = await parseStream("prometheus-matrix", once(res.body), {
+              limits,
+              maxBytes: limits.maxResponseBytes,
+              ...(req.metricTypeOverride !== undefined
+                ? { metricTypeOverride: req.metricTypeOverride }
+                : {}),
+            });
+            return {
+              dataset: parsed.dataset,
+              format: parsed.format,
+              truncation: parsed.dataset.truncation,
+            };
+          } catch (e) {
+            throw wrapAdapterError(source, e);
           }
-          pageRaw++;
-          const ts = BigInt(v[0]);
-          const key = `${v[0]}\u0000${labelKey}\u0000${v[1]}`;
-          if (oldest === undefined || ts < oldest) {
-            oldest = ts;
-            oldestKeys = new Set<string>();
-          }
-          if (ts === oldest) oldestKeys.add(key);
-          if (ts === boundary && boundaryKeys.has(key)) continue;
-          if (keptCount + fresh >= maxLines) continue;
-          values.push([v[0], v[1]]);
-          fresh++;
         }
-        if (values.length > 0) kept.push({ stream: s["stream"], values });
+        if (type !== "streams" || !Array.isArray(data?.["result"])) {
+          throw bad(source, `resultType is ${typeof type === "string" ? type : "missing"}`);
+        }
+        let pageRaw = 0;
+        let oldest: bigint | undefined;
+        let oldestKeys = new Set<string>(); // every entry of this page at `oldest`, tracked while scanning (O(page))
+        let fresh = 0;
+        for (const s of data["result"] as unknown[]) {
+          if (!isObj(s) || !isObj(s["stream"]) || !Array.isArray(s["values"])) {
+            throw bad(source, "result entry is not a stream with values");
+          }
+          const labelKey = JSON.stringify(Object.entries(s["stream"]).sort());
+          const values: Array<[string, string]> = [];
+          for (const v of s["values"] as unknown[]) {
+            if (
+              !Array.isArray(v) ||
+              typeof v[0] !== "string" ||
+              !/^\d+$/.test(v[0]) ||
+              typeof v[1] !== "string"
+            ) {
+              throw bad(source, "malformed value");
+            }
+            pageRaw++;
+            const ts = BigInt(v[0]);
+            const key = `${v[0]}\u0000${labelKey}\u0000${v[1]}`;
+            if (oldest === undefined || ts < oldest) {
+              oldest = ts;
+              oldestKeys = new Set<string>();
+            }
+            if (ts === oldest) oldestKeys.add(key);
+            if (ts === boundary && boundaryKeys.has(key)) continue;
+            if (keptCount + fresh >= maxLines) continue;
+            values.push([v[0], v[1]]);
+            fresh++;
+          }
+          if (values.length > 0) kept.push({ stream: s["stream"], values });
+        }
+        keptCount += fresh;
+        if (oldest === undefined) break; // empty page: exhausted
+        if (keptCount >= maxLines) {
+          limitHit = pageRaw >= size;
+          break;
+        }
+        if (oldest <= startNs) break; // reached the start of the range
+        if (fresh === 0) {
+          // Nothing new. A short page of only repeats is the normal end (the re-fetched boundary); a full page means no
+          // progress (more than a page of entries at one ns, or a backend ignoring `end`): stop and flag (D-54).
+          if (pageRaw >= size) limitHit = true;
+          break;
+        }
+        if (oldest === boundary) for (const k of oldestKeys) boundaryKeys.add(k);
+        else {
+          boundary = oldest;
+          boundaryKeys = oldestKeys;
+        }
+        // Loki's `end` is exclusive ([start, end)): +1 ns re-fetches the entries sharing the oldest timestamp (D-54).
+        // `start` is inclusive, so entries at the start ns are returned; `oldest <= start` above ends paging.
+        endNs = oldest + 1n;
       }
-      keptCount += fresh;
-      if (oldest === undefined) break; // empty page: exhausted
-      if (keptCount >= maxLines) {
-        limitHit = pageRaw >= size;
-        break;
-      }
-      if (oldest <= startNs) break; // reached the start of the range
-      if (fresh === 0) {
-        // Nothing new. A short page of only repeats is the normal end (the re-fetched boundary); a full page means no
-        // progress (more than a page of entries at one ns, or a backend ignoring `end`): stop and flag (D-54).
-        if (pageRaw >= size) limitHit = true;
-        break;
-      }
-      if (oldest === boundary) for (const k of oldestKeys) boundaryKeys.add(k);
-      else {
-        boundary = oldest;
-        boundaryKeys = oldestKeys;
-      }
-      // Loki's `end` is exclusive ([start, end)): +1 ns re-fetches the entries sharing the oldest timestamp (D-54).
-      // `start` is inclusive, so entries at the start ns are returned; `oldest <= start` above ends paging.
-      endNs = oldest + 1n;
+    } finally {
+      deadline.dispose();
     }
 
     const body = new TextEncoder().encode(

@@ -146,7 +146,12 @@ export function resolveSource(
 
   // U1 (D-140): credentials never travel over plain http to a non-loopback host.
   if (sendsSecrets(def) && plainHttpRefused(url)) {
-    throw configError(name, "/url", PLAIN_HTTP_AUTH_MESSAGE, "use https:, or drop auth and headersEnv");
+    throw configError(
+      name,
+      "/url",
+      PLAIN_HTTP_AUTH_MESSAGE,
+      "use https:, or drop auth and headersEnv",
+    );
   }
 
   // A2-Q05 (D-144): every limit is an integer in 1..LIMIT_MAXIMA (the schema's bounds, re-checked for direct callers).

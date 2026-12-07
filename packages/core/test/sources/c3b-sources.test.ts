@@ -130,8 +130,9 @@ describe("A2-Q04 header denylist and values", () => {
 });
 
 describe("A2-Q05 limit maxima", () => {
-  const defs = (schema as { $defs: { Limits: { properties: Record<string, { maximum: number }> } } })
-    .$defs;
+  const defs = (
+    schema as { $defs: { Limits: { properties: Record<string, { maximum: number }> } } }
+  ).$defs;
   it("schema maxima equal LIMIT_MAXIMA", () => {
     const fromSchema = Object.fromEntries(
       Object.entries(defs.Limits.properties).map(([k, v]) => [k, v.maximum]),
@@ -162,14 +163,16 @@ describe("U1 credentials over plain http", () => {
     expect(d.message).toContain("https");
   });
 
-  it.each(["http://127.0.0.1:3100", "http://[::1]:3100", "http://localhost:3100", "http://LOCALHOST"])(
-    "loopback %s is allowed",
-    (url) => {
-      expect(
-        check((s) => Object.assign(s, { url, auth: { type: "bearer", tokenEnv: "T" } })),
-      ).toEqual([]);
-    },
-  );
+  it.each([
+    "http://127.0.0.1:3100",
+    "http://[::1]:3100",
+    "http://localhost:3100",
+    "http://LOCALHOST",
+  ])("loopback %s is allowed", (url) => {
+    expect(
+      check((s) => Object.assign(s, { url, auth: { type: "bearer", tokenEnv: "T" } })),
+    ).toEqual([]);
+  });
 
   it("https is allowed, and plain http without credentials too", () => {
     expect(check((s) => (s.auth = { type: "bearer", tokenEnv: "T" }))).toEqual([]);

@@ -15,7 +15,15 @@ import type {
 } from "@miraviz/core";
 import { canonicalJson } from "@miraviz/core";
 import { backendMessage, fetchError, wrapAdapterError } from "./errors.js";
-import { flagLineLimit, once, parseJsonBody, requireRange, runProbe } from "./shared.js";
+import {
+  flagLineLimit,
+  nextPage,
+  once,
+  pagingDeadline,
+  parseJsonBody,
+  requireRange,
+  runProbe,
+} from "./shared.js";
 
 const PAGE_MAX = 10000;
 /** contracts §3.5 `index` pattern, re-checked here (defence in depth: the index becomes a URL path segment). */
@@ -93,67 +101,87 @@ export const elasticsearchConnector: Connector = {
     let searchAfter: unknown[] | undefined;
     let limitHit = false;
     let totalBytes = 0;
-    for (let first = true; ; first = false) {
-      const remaining = maxLines - sources.length;
-      // One extra hit on the final page tells "exactly maxLogLines" from "more": the truncation flag is exact (Q09).
-      // (Loki cannot over-request this way and keeps the conservative flag.)
-      const size = remaining < PAGE_MAX ? remaining + 1 : PAGE_MAX;
-      const body = {
-        query: { bool: { filter } },
-        sort,
-        size,
-        ...(searchAfter !== undefined ? { search_after: searchAfter } : {}),
-      };
-      const res = await http.request(
-        {
-          method: "POST",
-          path: [q.index, "_search"],
-          body: canonicalJson(body),
-          headers: { accept: "application/json", "content-type": "application/json" },
-        },
-        signal,
-      );
-      // D-56: maxResponseBytes caps the SUM of all page bodies; the first page is already capped by the HTTP client.
-      if (!first && totalBytes + res.body.byteLength > limits.maxResponseBytes) {
-        limitHit = true;
-        break;
-      }
-      totalBytes += res.body.byteLength;
-      let hits: unknown[];
-      try {
-        const doc = parseJsonBody(res.body);
-        checkComplete(source, doc);
-        const h = isObj(doc) && isObj(doc["hits"]) ? doc["hits"]["hits"] : undefined;
-        if (!Array.isArray(h)) throw new Error("missing hits.hits array");
-        hits = h;
-      } catch (e) {
-        throw wrapAdapterError(source, e);
-      }
-      const take = Math.min(hits.length, remaining);
-      for (const h of hits.slice(0, take)) {
-        if (!isObj(h) || !isObj(h["_source"])) {
+    // A-Q04: one total deadline for all pages.
+    const deadline = pagingDeadline(signal, limits.timeoutMs);
+    try {
+      for (let first = true; ; first = false) {
+        const remaining = maxLines - sources.length;
+        // One extra hit on the final page tells "exactly maxLogLines" from "more": the truncation flag is exact (Q09).
+        // (Loki cannot over-request this way and keeps the conservative flag.)
+        const size = remaining < PAGE_MAX ? remaining + 1 : PAGE_MAX;
+        const body = {
+          query: { bool: { filter } },
+          sort,
+          size,
+          ...(searchAfter !== undefined ? { search_after: searchAfter } : {}),
+        };
+        const index = q.index;
+        // D-56 + A-Q03: maxResponseBytes caps the SUM of all page bodies: a later page may read only what is left, and
+        // hitting that share (or the deadline) stops paging with the hits kept so far, flagged.
+        const res = await nextPage(
+          source,
+          (maxBytes, sig) =>
+            http.request(
+              {
+                method: "POST",
+                path: [index, "_search"],
+                body: canonicalJson(body),
+                headers: { accept: "application/json", "content-type": "application/json" },
+                ...(maxBytes !== undefined ? { maxBytes } : {}),
+              },
+              sig,
+            ),
+          first,
+          limits.maxResponseBytes - totalBytes,
+          deadline,
+        );
+        if (res === null) {
+          limitHit = true;
+          break;
+        }
+        if (!first && totalBytes + res.body.byteLength > limits.maxResponseBytes) {
+          limitHit = true;
+          break;
+        }
+        totalBytes += res.body.byteLength;
+        let hits: unknown[];
+        try {
+          const doc = parseJsonBody(res.body);
+          checkComplete(source, doc);
+          const h = isObj(doc) && isObj(doc["hits"]) ? doc["hits"]["hits"] : undefined;
+          if (!Array.isArray(h)) throw new Error("missing hits.hits array");
+          hits = h;
+        } catch (e) {
+          throw wrapAdapterError(source, e);
+        }
+        const take = Math.min(hits.length, remaining);
+        for (const h of hits.slice(0, take)) {
+          if (!isObj(h) || !isObj(h["_source"])) {
+            throw fetchError(
+              source,
+              "F_QUERY",
+              `unexpected response from ${source.name}: hit has no _source object`,
+            );
+          }
+          sources.push({ _source: h["_source"] });
+        }
+        if (hits.length > remaining) {
+          limitHit = true; // the extra hit proves there is more
+          break;
+        }
+        if (hits.length < size) break; // short page: exhausted
+        const last = hits[hits.length - 1] as Record<string, unknown>;
+        if (!Array.isArray(last["sort"])) {
           throw fetchError(
             source,
             "F_QUERY",
-            `unexpected response from ${source.name}: hit has no _source object`,
+            `unexpected response from ${source.name}: hit has no sort values for search_after`,
           );
         }
-        sources.push({ _source: h["_source"] });
+        searchAfter = last["sort"] as unknown[];
       }
-      if (hits.length > remaining) {
-        limitHit = true; // the extra hit proves there is more
-        break;
-      }
-      if (hits.length < size) break; // short page: exhausted
-      const last = hits[hits.length - 1] as Record<string, unknown>;
-      if (!Array.isArray(last["sort"])) {
-        throw fetchError(
-          source,
-          "F_QUERY",
-          `unexpected response from ${source.name}: hit has no sort values for search_after`,
-        );
-      }
-      searchAfter = last["sort"] as unknown[];
+    } finally {
+      deadline.dispose();
     }
 
     try {

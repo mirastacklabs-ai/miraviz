@@ -299,13 +299,18 @@ describe("sources test", () => {
     const r = await exec(["sources", "test", "prom-prod", "--json"], { env: {} });
     expect(r.code).toBe(4);
     const doc = JSON.parse(r.out);
-    expect(doc.result.error).toEqual({ code: "F_AUTH", message: "env var MIRAVIZ_PROM_TOKEN is not set" });
+    expect(doc.result.error).toEqual({
+      code: "F_AUTH",
+      message: "env var MIRAVIZ_PROM_TOKEN is not set",
+    });
     expect(doc.result.type).toBe("prometheus");
   });
 
   it("empty env var counts as missing", async () => {
     write();
-    const r = await exec(["sources", "test", "prom-prod", "--json"], { env: { MIRAVIZ_PROM_TOKEN: "" } });
+    const r = await exec(["sources", "test", "prom-prod", "--json"], {
+      env: { MIRAVIZ_PROM_TOKEN: "" },
+    });
     expect(r.code).toBe(4);
     expect(JSON.parse(r.out).result.error.message).toBe("env var MIRAVIZ_PROM_TOKEN is not set");
   });
@@ -461,7 +466,11 @@ describe("sources: C3b", () => {
   it("U1: an env name outside the allowlist is E_SOURCES_CONFIG naming it, exit 2", async () => {
     write({
       sources: {
-        gh: { type: "loki", url: "https://l.test", auth: { type: "bearer", tokenEnv: "GITHUB_TOKEN" } },
+        gh: {
+          type: "loki",
+          url: "https://l.test",
+          auth: { type: "bearer", tokenEnv: "GITHUB_TOKEN" },
+        },
       },
     });
     const r = await exec(["sources", "test", "gh", "--json"], { env: {} });
@@ -499,7 +508,9 @@ describe("sources: C3b", () => {
         },
       },
     });
-    const r = await exec(["sources", "list", "--json"], { env: { MIRAVIZ_GRAFANA_ENVNAME: SECRET } });
+    const r = await exec(["sources", "list", "--json"], {
+      env: { MIRAVIZ_GRAFANA_ENVNAME: SECRET },
+    });
     expect(r.code).toBe(0);
     expect(JSON.parse(r.out).sources[0].headers).toEqual(["X-Grafana-Token", "X-Scope-OrgID"]);
     expect(r.out).not.toContain("tenant-value");

@@ -112,9 +112,9 @@ function rowOf(name: string, def: SourceDef): ListRow {
     url: def.url,
     auth: def.auth?.type ?? "none",
     // U3: names of literal and env headers alike; never a value or an env-var name.
-    headers: [...new Set([...Object.keys(def.headers ?? {}), ...Object.keys(def.headersEnv ?? {})])].sort(
-      cmp,
-    ),
+    headers: [
+      ...new Set([...Object.keys(def.headers ?? {}), ...Object.keys(def.headersEnv ?? {})]),
+    ].sort(cmp),
   };
 }
 

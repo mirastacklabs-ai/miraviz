@@ -52,7 +52,8 @@ function readEnvFile(cwd: string): Record<string, string> {
   let text: string;
   try {
     const real = realpathSync(join(cwd, ENV_FILE));
-    if (!within(realpathSync(cwd), real)) throw pathError("must not link outside the working directory");
+    if (!within(realpathSync(cwd), real))
+      throw pathError("must not link outside the working directory");
     fd = openSync(real, constants.O_RDONLY | NONBLOCK);
     const st = fstatSync(fd);
     if (!st.isFile()) throw pathError("is not a regular file");
