@@ -74,13 +74,13 @@ export function timeAxisLabelLayout(
   width: number,
   fontSize: number,
   spanMs: number,
-): { splitNumber: number; left: number; right: number } {
+): { splitNumber: number; left: number; right: number; step: number } {
   const w = TIME_LABEL_CHARS[precision] * CHAR_WIDTH * fontSize;
   const left = Math.max(8, Math.ceil(w / 2) - 6);
   const right = Math.max(16, Math.ceil(w / 2));
   // Degenerate input (D-88): fixed safe default = ECharts' own default splitNumber (5), margins as computed.
   if (!Number.isFinite(width) || width <= 0 || !Number.isFinite(spanMs) || spanMs <= 0) {
-    return { splitNumber: DEFAULT_SPLIT, left, right };
+    return { splitNumber: DEFAULT_SPLIT, left, right, step: 0 };
   }
   const avail = Math.max(w + LABEL_GAP, width - left - right - Y_LABELS);
   const minStep = (spanMs * (w + LABEL_GAP)) / avail;
@@ -91,7 +91,35 @@ export function timeAxisLabelLayout(
     splitNumber: Math.max(MIN_SPLIT, Math.round((spanMs / (step * BAND)) * 1e6) / 1e6),
     left,
     right,
+    step,
   };
+}
+
+/** Explicit tick values (UTC ms) for a time axis over `[lo, hi]` at a nice `step` (C-Q01, D-148): multiples of `step`
+ *  since the epoch below 30 d; calendar-aligned months (every `step / 30 d` months, month index modulo that) and years
+ *  above. Used for bar charts, where ECharts' own tick generation collapses to one tick once its half-bar padding of the
+ *  extent crosses an hour/day/year boundary. Never empty for a finite range: falls back to the range's ends. */
+export function timeTickValues(lo: number, hi: number, step: number): number[] {
+  if (!(Number.isFinite(lo) && Number.isFinite(hi) && hi >= lo && step > 0)) return [];
+  const out: number[] = [];
+  if (step < 30 * D) {
+    for (let t = Math.ceil(lo / step) * step; t <= hi && out.length < 1000; t += step) out.push(t);
+  } else {
+    const every = step >= 365 * D ? 12 : Math.round(step / (30 * D));
+    const d0 = new Date(lo);
+    let y = d0.getUTCFullYear();
+    let m = d0.getUTCMonth();
+    m -= m % every;
+    for (let i = 0; i < 1000; i++) {
+      const t = Date.UTC(y, m, 1);
+      if (t > hi) break;
+      if (t >= lo) out.push(t);
+      m += every;
+      y += Math.floor(m / 12);
+      m %= 12;
+    }
+  }
+  return out.length > 0 ? out : lo === hi ? [lo] : [lo, hi];
 }
 
 /** Axis-label precision from a time span in ms: < 5 min seconds, < 2 days minutes, else day. A NaN or negative

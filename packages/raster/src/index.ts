@@ -52,16 +52,26 @@ function initOnce(dir: string): Promise<void> {
   return wasm;
 }
 
-/** `<image>` elements whose href is not a `data:image/` URI are removed: only embedded images are rendered. */
+/** Only embedded images render: an `<image>` / `<feImage>` (any namespace prefix, e.g. `<svg:image>`) whose href is not a
+ *  `data:image/` URI is removed (C2-Q08, D-151). */
 function stripExternalImages(svg: string): string {
   return svg.replace(
-    /<image\b(?:[^>"']|"[^"]*"|'[^']*')*?(?:\/>|>[\s\S]*?<\/image\s*>)/gi,
+    /<(?:[\w-]+:)?(?:image|feImage)\b(?:[^>"']|"[^"]*"|'[^']*')*?(?:\/>|>[\s\S]*?<\/(?:[\w-]+:)?(?:image|feImage)\s*>)/gi,
     (el) => {
       const m = /\b(?:xlink:)?href\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(el);
       const href = (m?.[1] ?? m?.[2] ?? "").trim();
       return /^data:image\//i.test(href) ? el : "";
     },
   );
+}
+
+/** A `<style>` block that references `url(` or `@import` could load external resources: refused (D-151). */
+const STYLE_BLOCK = /<(?:[\w-]+:)?style\b[^>]*>([\s\S]*?)<\/(?:[\w-]+:)?style\s*>/gi;
+function hasExternalStyle(svg: string): boolean {
+  for (const m of svg.matchAll(STYLE_BLOCK)) {
+    if (/url\s*\(|@import/i.test(m[1] ?? "")) return true;
+  }
+  return false;
 }
 
 const fail = (message: string, code?: string): Error =>
@@ -96,10 +106,11 @@ export function createRasterizer(assetsDir: string = defaultAssetsDir()): Raster
     } catch {
       throw fail("raster: cannot initialise resvg");
     }
-    let resvg: InstanceType<typeof Resvg> | undefined;
-    try {
-      resvg = new Resvg(stripExternalImages(svg), {
-        fitTo: { mode: "zoom", value: scale },
+    if (hasExternalStyle(svg)) throw fail("raster: cannot render the SVG");
+    const source = stripExternalImages(svg);
+    const make = (zoom: number): InstanceType<typeof Resvg> =>
+      new Resvg(source, {
+        fitTo: { mode: "zoom", value: zoom },
         font: {
           loadSystemFonts: false,
           fontBuffers,
@@ -108,10 +119,24 @@ export function createRasterizer(assetsDir: string = defaultAssetsDir()): Raster
           monospaceFamily: "JetBrains Mono",
         },
       });
-      const w = resvg.width * scale;
-      const h = resvg.height * scale;
-      if (w > SIDE_MAX || h > SIDE_MAX || w * h > PIXELS_MAX) {
+    let resvg: InstanceType<typeof Resvg> | undefined;
+    try {
+      resvg = make(scale);
+      const w0 = resvg.width;
+      const h0 = resvg.height;
+      // D-81/D-150: an image that exceeds the caps even at scale 1 is refused; otherwise the scale is lowered (never
+      // below what fits) so a tall waterfall still renders. Deterministic: pure arithmetic on the intrinsic size.
+      if (w0 > SIDE_MAX || h0 > SIDE_MAX || w0 * h0 > PIXELS_MAX) {
         throw fail("raster: image too large", "E_OUTPUT_TOO_LARGE");
+      }
+      if (w0 * scale > SIDE_MAX || h0 * scale > SIDE_MAX || w0 * h0 * scale * scale > PIXELS_MAX) {
+        const fit = Math.min(
+          (SIDE_MAX - 1) / Math.max(w0, h0),
+          Math.sqrt((PIXELS_MAX - 1) / (w0 * h0)),
+        );
+        resvg.free();
+        resvg = undefined;
+        resvg = make(Math.floor(Math.min(scale, fit) * 1e4) / 1e4);
       }
       const img = resvg.render();
       try {

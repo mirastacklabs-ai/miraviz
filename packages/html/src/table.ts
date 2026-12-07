@@ -5,6 +5,7 @@ import {
   SNAPSHOT_LOG_TABLE_MAX_PAGE_BYTES,
   SNAPSHOT_LOG_TABLE_MAX_ROWS,
   formatTime,
+  formatValue,
   normalizeLevel,
 } from "@miraviz/core";
 import type { LogData, SvgNode, TableData } from "@miraviz/core";
@@ -170,7 +171,7 @@ function cellText(t: TableData, ci: number, v: string | number | null): string {
   if (col === undefined || v === null) return "";
   if (col.dict !== undefined && typeof v === "number") return col.dict[v] ?? "";
   if (col.type === "time" && typeof v === "number") return formatTime(v, "ms");
-  if (col.type === "duration" && typeof v === "number") return `${v} ms`;
+  if (col.type === "duration" && typeof v === "number") return formatValue(v, "milliseconds"); // never exponent notation (C2-Q07)
   return String(v);
 }
 

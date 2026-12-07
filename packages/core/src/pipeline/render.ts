@@ -122,6 +122,15 @@ export async function render(
     for (const w of p.data.warnings)
       if (!panelWarnings.has(w.pointer)) panelWarnings.set(w.pointer, w);
   };
+  const tooLarge = (format: string): MiravizError =>
+    new MiravizError("E_OUTPUT_TOO_LARGE", `${format} output is larger than 25 MiB`, {
+      suggestion: "aggregate in the query, narrow the range or drop panels",
+    });
+  /** C2-Q05: each output is size-checked as soon as it is built (an SVG's UTF-16 length is a lower bound of its bytes). */
+  const push = (format: "html" | "svg" | "png", abs: string, bytes: Uint8Array): void => {
+    if (bytes.length > OUTPUT_MAX_BYTES) throw tooLarge(format);
+    files.push({ format, abs, bytes });
+  };
   let svg: string | undefined;
   const svgText = (): string => {
     if (svg === undefined) {
@@ -150,6 +159,7 @@ export async function render(
           }),
         }),
       );
+      if (svg.length > OUTPUT_MAX_BYTES) throw tooLarge("svg");
     }
     return svg;
   };
@@ -179,20 +189,18 @@ export async function render(
       };
       const data: PageData = { v: 1, panels: Object.create(null) as PageData["panels"] };
       for (const p of payloads) data.panels[p.config.id] = p.data;
-      files.push({
-        format: "html",
-        abs: t.abs,
-        bytes: enc.encode(
-          deps.html.renderPage({ mode: "snapshot", config, data, version: deps.version }),
-        ),
-      });
+      push(
+        "html",
+        t.abs,
+        enc.encode(deps.html.renderPage({ mode: "snapshot", config, data, version: deps.version })),
+      );
     } else if (t.format === "svg") {
-      files.push({ format: "svg", abs: t.abs, bytes: enc.encode(svgText()) });
+      push("svg", t.abs, enc.encode(svgText()));
     } else {
-      files.push({
-        format: "png",
-        abs: t.abs,
-        bytes: await deps.raster.rasterize(svgText(), { scale: 2 }).catch((e: unknown) => {
+      push(
+        "png",
+        t.abs,
+        await deps.raster.rasterize(svgText(), { scale: 2 }).catch((e: unknown) => {
           // @miraviz/raster marks its size refusal with a code (it may not import MiravizError, §1.2).
           if ((e as { code?: unknown } | null)?.code === "E_OUTPUT_TOO_LARGE") {
             throw new MiravizError(
@@ -205,14 +213,7 @@ export async function render(
           }
           throw e;
         }),
-      });
-    }
-  }
-  for (const f of files) {
-    if (f.bytes.length > OUTPUT_MAX_BYTES) {
-      throw new MiravizError("E_OUTPUT_TOO_LARGE", `${f.format} output is larger than 25 MiB`, {
-        suggestion: "aggregate in the query, narrow the range or drop panels",
-      });
+      );
     }
   }
 

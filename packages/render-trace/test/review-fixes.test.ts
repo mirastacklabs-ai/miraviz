@@ -135,3 +135,36 @@ describe("review fixes (PR #23)", () => {
     expect(buildWaterfall(d).spans.filter((s) => s.critical)).toHaveLength(3);
   });
 });
+
+describe("C3c render-trace fixes", () => {
+  it("C2-Q06: service names (waterfall, legend, list) are cut to 256 units", () => {
+    const long = "s".repeat(5000);
+    const t = trace([span({ id: "01", name: "root", svc: long, startUs: 0, durUs: 10 })]);
+    const w = buildWaterfall(t);
+    expect(w.services[0]!.length).toBe(256);
+    const row = traceList(t)[0]!;
+    expect(row.rootService.length).toBe(256);
+    const root = trace([span({ id: "01", name: "n".repeat(5000), startUs: 0, durUs: 10 })]);
+    expect(traceList(root)[0]!.rootName.length).toBe(256);
+  });
+
+  it("C2-Q02: the static waterfall is a sized <svg> whose height is waterfallSvgHeight (legend, header, more row)", () => {
+    for (const n of [1, 3, 520]) {
+      const spans = Array.from({ length: n }, (_, i) =>
+        span({
+          id: `${i}`.padStart(4, "0"),
+          ...(i > 0 ? { parent: "0000" } : {}),
+          startUs: i,
+          durUs: 1,
+        }),
+      );
+      const w = buildWaterfall(trace(spans));
+      const node = renderWaterfallSvg(w, theme, 800) as {
+        tag: string;
+        attrs: Record<string, number>;
+      };
+      expect(node.tag).toBe("svg");
+      expect(node.attrs["height"]).toBe(waterfallSvgHeight(w, theme));
+    }
+  });
+});

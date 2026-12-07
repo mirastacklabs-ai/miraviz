@@ -55,4 +55,21 @@ describe("themes", () => {
     expect(groups).toEqual([...groups].sort());
     expect(themeCss(themes.light)).toBe(css);
   });
+
+  // C2-Q09: token values are interpolated into a <style> element and CSS declarations.
+  it("every token value is CSS-safe and an unsafe value is refused", () => {
+    const strings: string[] = [];
+    const walk = (v: unknown): void => {
+      if (typeof v === "string") strings.push(v);
+      else if (Array.isArray(v)) v.forEach(walk);
+      else if (v !== null && typeof v === "object") Object.values(v).forEach(walk);
+    };
+    for (const t of Object.values(themes)) walk(t);
+    expect(strings.length).toBeGreaterThan(20);
+    for (const s of strings) expect(s, s).toMatch(/^[^<>{};\\]*$/);
+    for (const bad of ["red;}</style><script>", "a{b", "x\\72 y", "<b>"]) {
+      const t = { ...themes.light, color: { ...themes.light.color, text: bad } };
+      expect(() => themeCss(t as typeof themes.light), bad).toThrow(RangeError);
+    }
+  });
 });

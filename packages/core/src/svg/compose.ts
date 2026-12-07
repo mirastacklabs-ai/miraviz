@@ -9,8 +9,9 @@ const CHAR_WIDTH = 0.6; // estimated glyph width as a fraction of the font size 
 
 function fitText(text: string, maxPx: number, fontSize: number): string {
   const max = Math.floor(maxPx / (CHAR_WIDTH * fontSize));
-  if (text.length <= max) return text;
-  return max < 1 ? "" : `${text.slice(0, max - 1)}…`;
+  const cp = Array.from(text); // code points: never splits a surrogate pair (C-Q05)
+  if (cp.length <= max) return text;
+  return max < 1 ? "" : `${cp.slice(0, max - 1).join("")}…`;
 }
 
 const URL_REF = /url\(\s*(['"]?)#([^)\s'"]+)\1\s*\)/g;

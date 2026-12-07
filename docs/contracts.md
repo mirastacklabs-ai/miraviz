@@ -1272,7 +1272,17 @@ Option rules:
   `tooltip.trigger = 'axis'`. With `target: 'svg'` there is no dataZoom, toolbox or tooltip.
 - **Formatter placeholders:** any option string exactly matching `^\$mv:(value|time|tooltip)(:[^:]*)?$`, e.g.
   `"$mv:value:seconds"`, `"$mv:time"`, `"$mv:tooltip:bytes"`. `hydrateOption` (`core/hydrate`, browser-safe) swaps
-  them for functions built on `formatValue` / `formatTime` (§5.9). No other functions may appear.
+  them for functions built on `formatValue` / `formatTime` (§5.9). No other functions may appear. Only a string directly
+  under a `formatter` or `valueFormatter` key is hydrated; the same text anywhere else (series `data`, `name`, category
+  and legend labels) stays a string (D-153).
+- **Bar time axes (D-148):** `bar`, `bar-stacked` and `log-volume` set explicit `axisTick.customValues` and
+  `axisLabel.customValues` (UTC ms, multiples of the nice step; calendar months and years from 30 d up) computed from the
+  data span plus one bar slot, because ECharts' own tick generation collapses to one tick once its half-bar padding of
+  the extent crosses an hour, day or year boundary.
+- **Raw chart SVG safety (D-151):** the stage's SVG may contain only the tags ECharts emits (`svg g path text tspan rect
+  circle ellipse line polyline polygon defs clipPath linearGradient radialGradient stop title use mask pattern style`);
+  `<style>` content may not hold `@import`, `url(`, a backslash or `expression(`; `<set>`/`<animate*>`, an
+  `attributeName` of `href` and `javascript:` are refused (E_INTERNAL).
 
 ### 5.6 Validator and diagnostics (`@miraviz/core`)
 
@@ -1408,7 +1418,7 @@ export interface TraceListRow {
   rootService: string; rootName: string; spanCount: number; errorCount: number;
 }
 export declare function buildWaterfall(d: TraceData): WaterfallData;                             // §6
-export declare function renderWaterfallSvg(w: WaterfallData, theme: ThemeTokens, width: number): SvgNode;
+export declare function renderWaterfallSvg(w: WaterfallData, theme: ThemeTokens, width: number): SvgNode;   // a nested <svg> whose height = waterfallSvgHeight (D-152)
 export declare function waterfallSvgHeight(w: WaterfallData, theme: ThemeTokens): number;       // D-66; +1 row when traceCount > 1
 export declare const WATERFALL_WIDGET_JS: string;   // registers window.miravizWidgets.waterfall
 export declare function traceList(d: TraceData): TraceListRow[];                                // startMs desc, then traceId
@@ -1735,11 +1745,14 @@ export declare function rasterize(svg: string, opts?: { scale?: number /* defaul
 ```
 Uses `@resvg/resvg-wasm` with bundled Inter (Regular, Bold) and JetBrains Mono (Regular). System fonts are off, so
 output is deterministic. CJK glyphs render as boxes (D-04).
-Pixel cap (D-81): the intrinsic size × `scale` must be ≤ 16 384 px per side and ≤ 64 Mpx, checked before rendering;
-otherwise `rasterize` rejects with an `Error` whose `code` is `"E_OUTPUT_TOO_LARGE"` and the render stage reports that
+Pixel cap (D-81, D-150): the output must be ≤ 16 384 px per side and ≤ 64 Mpx. `scale` is an upper bound: when
+intrinsic size × `scale` exceeds the cap the scale is lowered (`min(scale, (16 383) / max(w, h), sqrt(64 Mpx / (w·h)))`,
+floored to 4 decimals, deterministic) so a tall waterfall still renders. Only an SVG that exceeds the cap at scale 1 is
+refused: `rasterize` rejects with an `Error` whose `code` is `"E_OUTPUT_TOO_LARGE"` and the render stage reports that
 diagnostic. Every other failure is an `Error` with a fixed message (`raster: cannot initialise resvg`,
 `raster: cannot render the SVG`, `raster: scale must be in (0, 8]`) that surfaces as `E_INTERNAL`. Only `data:image/`
-`<image>` elements are rendered; others are removed. No italic or mono-bold faces are bundled (nearest face is used,
+`<image>` / `<feImage>` elements (any namespace prefix) are rendered; others are removed. A `<style>` block containing
+`url(` or `@import` is refused with `raster: cannot render the SVG` (D-151). No italic or mono-bold faces are bundled (nearest face is used,
 D-82). Assets (wasm, fonts, OFL texts) live in `plugin/bin/assets/` next to the bundle.
 
 ---

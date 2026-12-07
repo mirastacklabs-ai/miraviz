@@ -55,19 +55,29 @@ describe("hydrateOption", () => {
   type Fn = (v: unknown) => string;
   const h = hydrateOption({
     a: { axisLabel: { formatter: "$mv:value:seconds" } },
-    b: ["$mv:time", "$mv:time:day", "$mv:value", "plain", "$mv:bogus", "$mv:value:a:b", 3, null],
+    b: [
+      { formatter: "$mv:time" },
+      { formatter: "$mv:time:day" },
+      { valueFormatter: "$mv:value" },
+      "plain",
+      "$mv:bogus",
+      "$mv:value:a:b",
+      3,
+      null,
+    ],
     tip: { formatter: "$mv:tooltip:bytes" },
   }) as {
     a: { axisLabel: { formatter: Fn } };
-    b: Array<Fn | string | number | null>;
+    b: Array<Record<string, Fn> | string | number | null>;
     tip: { formatter: Fn };
   };
 
   it("swaps value, time and tooltip placeholders for functions and leaves other strings", () => {
     expect(h.a.axisLabel.formatter(0.0123)).toBe("12.3 ms");
-    expect((h.b[0] as Fn)(Date.UTC(2026, 0, 2, 3, 4, 5))).toBe("2026-01-02 03:04:05");
-    expect((h.b[1] as Fn)(Date.UTC(2026, 0, 2))).toBe("2026-01-02");
-    expect((h.b[2] as Fn)(1500)).toBe("1.5k");
+    const b = h.b as Array<Record<string, Fn>>;
+    expect(b[0]?.["formatter"]?.(Date.UTC(2026, 0, 2, 3, 4, 5))).toBe("2026-01-02 03:04:05");
+    expect(b[1]?.["formatter"]?.(Date.UTC(2026, 0, 2))).toBe("2026-01-02");
+    expect(b[2]?.["valueFormatter"]?.(1500)).toBe("1.5k");
     expect(h.b.slice(3)).toEqual(["plain", "$mv:bogus", "$mv:value:a:b", 3, null]);
   });
   it("tooltip escapes every data-derived string", () => {
@@ -85,10 +95,29 @@ describe("hydrateOption", () => {
     );
     expect(h.tip.formatter({ seriesName: "x", value: "<b>" })).toBe("x: &lt;b&gt;");
   });
+  // C-Q03 (D-153): only strings under formatter keys are hydrated; everything else stays data.
+  it("leaves placeholder-looking strings under any other key alone", () => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    type Any = any;
+    const o = hydrateOption({
+      xAxis: { type: "category", data: ["$mv:time"] },
+      legend: { data: ["$mv:value"] },
+      title: { text: "$mv:tooltip" },
+      axisLabel: { color: "$mv:time", formatter: "$mv:time" },
+      series: [{ name: "$mv:value", label: { formatter: ["$mv:time"] } }],
+    }) as Record<string, Any>;
+    expect(o["xAxis"].data).toEqual(["$mv:time"]);
+    expect(o["legend"].data).toEqual(["$mv:value"]);
+    expect(o["title"].text).toBe("$mv:tooltip");
+    expect(o["axisLabel"].color).toBe("$mv:time");
+    expect(typeof o["axisLabel"].formatter).toBe("function");
+    expect(o["series"][0].name).toBe("$mv:value");
+    expect(o["series"][0].label.formatter).toEqual(["$mv:time"]);
+  });
   it("does not mutate the input", () => {
-    const o = { f: "$mv:time" };
+    const o = { formatter: "$mv:time" };
     hydrateOption(o);
-    expect(o.f).toBe("$mv:time");
+    expect(o.formatter).toBe("$mv:time");
   });
 });
 

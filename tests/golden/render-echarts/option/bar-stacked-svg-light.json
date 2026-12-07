@@ -23,16 +23,24 @@
   "axisTick": {
    "lineStyle": {
     "color": "#8c959f"
-   }
+   },
+   "customValues": [
+    1767225600000,
+    1767225720000
+   ]
   },
   "axisLabel": {
    "color": "#59636e",
    "fontFamily": "Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif",
    "fontSize": 11,
    "formatter": "$mv:time:s",
-   "hideOverlap": true
+   "hideOverlap": true,
+   "customValues": [
+    1767225600000,
+    1767225720000
+   ]
   },
-  "splitNumber": 2.727273,
+  "splitNumber": 1.818182,
   "splitLine": {
    "show": false
   }

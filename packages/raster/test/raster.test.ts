@@ -124,9 +124,8 @@ describe("rasterize", () => {
       `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"/>`;
     for (const [w, h, scale] of [
       [40000, 40000, 2],
-      [9000, 10, 2],
-      [8192, 8192, 2],
-      [7000, 7000, 2],
+      [17000, 10, 1],
+      [9000, 9000, 1],
     ] as const) {
       await expect(rasterize(mk(w, h), { scale }), `${w}x${h}@${scale}`).rejects.toMatchObject({
         code: "E_OUTPUT_TOO_LARGE",
@@ -134,6 +133,43 @@ describe("rasterize", () => {
     }
     // exactly at the per-side cap and under the pixel cap is fine
     expect(dims(await rasterize(mk(8192, 4), { scale: 2 }))).toEqual([16384, 8]);
+  });
+
+  it("lowers the scale to fit instead of refusing (C2-Q01, D-150)", async () => {
+    const [w, h] = dims(
+      await rasterize(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="10186"><rect width="5" height="5"/></svg>',
+        { scale: 2 },
+      ),
+    );
+    expect(h).toBeLessThanOrEqual(16384);
+    expect(h).toBeGreaterThan(10186); // still above scale 1
+    expect(w).toBeGreaterThan(1000);
+    const again = await rasterize(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="10186"><rect width="5" height="5"/></svg>',
+      { scale: 2 },
+    );
+    expect(dims(again)).toEqual([w, h]);
+  });
+
+  it("removes svg:image, feImage and refuses style blocks with url() or @import (C2-Q08)", async () => {
+    const base = (inner: string): string =>
+      `<svg xmlns="http://www.w3.org/2000/svg" xmlns:svg="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="20" height="20"><rect width="20" height="20" fill="#fff"/>${inner}</svg>`;
+    const plain = sha(await rasterize(base("")));
+    for (const inner of [
+      '<svg:image href="file:///etc/passwd" width="20" height="20"/>',
+      '<filter id="f"><feImage href="http://127.0.0.1:1/x.png"/></filter>',
+    ]) {
+      expect(sha(await rasterize(base(inner))), inner).toBe(plain);
+    }
+    for (const inner of [
+      "<style>@import url(http://127.0.0.1:1/x.css);</style>",
+      "<style>rect{fill:url(http://127.0.0.1:1/x)}</style>",
+      "<style>@import 'http://127.0.0.1:1/x.css';</style>",
+    ]) {
+      await expect(rasterize(base(inner)), inner).rejects.toThrow(/cannot render/);
+    }
+    await rasterize(base("<style>rect{fill:#fff}</style>"));
   });
 
   it("errors have fixed messages (no paths, no raw resvg text)", async () => {

@@ -57,22 +57,24 @@ function replacement(kind: string, arg: string | undefined): unknown {
   }
 }
 
-/** Keys whose values are data or data-derived text (series `data`, category and legend `data`, series `name`).
- *  They are never hydrated: a data value equal to "$mv:time" must stay a string (untrusted data, contracts §5.8). */
-const DATA_KEYS: ReadonlySet<string> = new Set(["data", "name"]);
+/** Only strings directly under these keys are hydrated (C-Q03, D-153): every other string (series `data`, `name`,
+ *  category and legend labels, ...) stays a string, so a data value equal to "$mv:time" is never turned into a
+ *  function (untrusted data, contracts §5.8). */
+const FORMATTER_KEYS: ReadonlySet<string> = new Set(["formatter", "valueFormatter"]);
 
-function walk(v: unknown): unknown {
+function walk(v: unknown, key?: string): unknown {
   if (typeof v === "string") {
+    if (key === undefined || !FORMATTER_KEYS.has(key)) return v;
     const m = PLACEHOLDER.exec(v);
     return m ? replacement(m[1] as string, m[2]?.slice(1)) : v;
   }
-  if (Array.isArray(v)) return v.map(walk);
+  if (Array.isArray(v)) return v.map((x) => walk(x));
   if (v !== null && typeof v === "object") {
     const out: Record<string, unknown> = {};
     for (const [k, x] of Object.entries(v)) {
       // defineProperty, so a "__proto__" key becomes an own property instead of setting the prototype
       Object.defineProperty(out, k, {
-        value: DATA_KEYS.has(k) ? x : walk(x),
+        value: walk(x, k),
         enumerable: true,
         writable: true,
         configurable: true,
@@ -84,7 +86,7 @@ function walk(v: unknown): unknown {
 }
 
 /** Returns a copy of the option with every `$mv:value|time|tooltip[:arg]` string replaced by a function,
- *  except under `data` and `name` keys (see DATA_KEYS). */
+ *  but only under `formatter` / `valueFormatter` keys (see FORMATTER_KEYS). */
 export function hydrateOption(o: EChartsOptionJson): unknown {
   return walk(o);
 }

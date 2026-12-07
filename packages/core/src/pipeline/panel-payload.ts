@@ -53,14 +53,61 @@ const UNSAFE_SVG = [
   /<[a-z][^>]*\son[a-z]+\s*=/i,
   /<[a-z][^>]*[\s:]href\s*=\s*["']?\s*(?!#)/i,
   /<[a-z][^>]*url\(\s*["']?\s*(?!#)/i,
+  // C-Q02: animation elements can set an href or script URL without an href attribute.
+  /<\s*(set|animate|animateTransform|animateMotion)\b/i,
+  /attributeName\s*=\s*["']?\s*(xlink:)?href/i,
+  /javascript\s*:/i,
 ];
+/** Tags ECharts' SVG renderer emits (C-Q02: an allowlist, so `<set>`, `<animate>`, `<a>`, `<image>`, `<style>` etc. fail). */
+const RAW_SVG_TAGS: ReadonlySet<string> = new Set([
+  "svg",
+  "g",
+  "path",
+  "text",
+  "tspan",
+  "rect",
+  "circle",
+  "ellipse",
+  "line",
+  "polyline",
+  "polygon",
+  "defs",
+  "clipPath",
+  "linearGradient",
+  "radialGradient",
+  "stop",
+  "title",
+  "use",
+  "mask",
+  "pattern",
+  "style", // class rules only: its content is checked below
+]);
+const STYLE_BLOCK = /<style\b[^>]*>([\s\S]*?)<\/style\s*>/gi;
 function checkRawSvg(svg: string): string {
-  if (UNSAFE_SVG.some((re) => re.test(svg))) {
+  let badTag = false;
+  for (const m of svg.matchAll(/<\s*\/?\s*([a-zA-Z][\w:-]*)/g)) {
+    if (!RAW_SVG_TAGS.has(m[1] as string)) {
+      badTag = true;
+      break;
+    }
+  }
+  if (!badTag) {
+    for (const m of svg.matchAll(STYLE_BLOCK)) {
+      if (/@import|url\s*\(|\\|expression\s*\(/i.test(m[1] as string)) badTag = true;
+    }
+  }
+  if (badTag || UNSAFE_SVG.some((re) => re.test(svg))) {
     throw new MiravizError("E_INTERNAL", "chart SVG failed the safety check", {
       suggestion: "please report this with the spec",
     });
   }
   return svg;
+}
+
+/** The pixel height of a stage's static SVG body when it is a sized `<svg>` element (flame, waterfall); else `fallback`. */
+function bodyHeight(body: SvgNode, fallback: number): number {
+  const h = "tag" in body && body.tag === "svg" ? body.attrs?.["height"] : undefined;
+  return typeof h === "number" && Number.isFinite(h) && h > 0 ? h : fallback;
 }
 
 export type PanelStages = Pick<PipelineDeps, "echarts" | "flame" | "trace" | "html">;
@@ -202,13 +249,19 @@ export function buildPanel(
     const tree = stages.flame.build(d);
     widgetData = stages.flame.widgetData(tree);
     height = (Math.min(tree.maxDepth, FLAME_MAX_ROWS - 1) + 1) * theme.size.flameRowHeight;
-    if (wantSvg) body = stages.flame.svg(tree, theme, bodyWidth);
+    if (wantSvg) {
+      body = stages.flame.svg(tree, theme, bodyWidth);
+      height = bodyHeight(body, height); // C2-Q03: includes the note rows
+    }
   } else if (widget === "waterfall") {
     const w = stages.trace.waterfall(single(panel, inputs, "trace") as TraceData);
     widgetData = w;
     if (w.traceCount > 1) notices.push(`trace 1 of ${w.traceCount}`);
     height = (Math.min(w.spans.length, WATERFALL_SVG_ROWS) + 1) * theme.size.waterfallRowHeight;
-    if (wantSvg) body = stages.trace.waterfallSvg(w, theme, bodyWidth);
+    if (wantSvg) {
+      body = stages.trace.waterfallSvg(w, theme, bodyWidth);
+      height = bodyHeight(body, height); // C2-Q02: includes the legend, "more spans" and "trace 1 of N" rows
+    }
   } else {
     let table: TableData;
     if (panel.intent === "log-table") {

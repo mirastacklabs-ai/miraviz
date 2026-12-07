@@ -14,6 +14,7 @@ import {
   placeholder,
   precisionForSpan,
   timeAxisLabelLayout,
+  timeTickValues,
   unitOf,
   type Obj,
 } from "./common.js";
@@ -135,6 +136,19 @@ function spanMs(planned: Planned[]): number {
   return hi > lo ? hi - lo : 0;
 }
 
+/** Smallest gap (ms) between two distinct timestamps over all series: the width of one bar slot on a time axis. */
+function barSlotMs(planned: Planned[]): number {
+  const all = new Set<number>();
+  for (const p of planned) for (const [ts] of p.points) all.add(ts);
+  const sorted = [...all].sort((a, b) => a - b);
+  let min = Infinity;
+  for (let i = 1; i < sorted.length; i++) {
+    const d = (sorted[i] as number) - (sorted[i - 1] as number);
+    if (d < min) min = d;
+  }
+  return Number.isFinite(min) ? min : 0;
+}
+
 /** x-axis label precision from the data span: < 5 min seconds, < 2 days minutes, else day. */
 function timePrecision(planned: Planned[]): "s" | "min" | "day" {
   let lo = Infinity;
@@ -183,8 +197,24 @@ export function buildCartesian(input: EChartsPanelInput): EChartsOptionJson {
     precision,
     input.size.width,
     theme.font.sizeSmall,
-    spanMs(planned),
+    // Bars: ECharts widens the extent by half a bar slot on each side, which the ticks must fit into (C-Q01).
+    spanMs(planned) > 0 && bars ? spanMs(planned) + barSlotMs(planned) : spanMs(planned),
   );
+
+  // Bars: ECharts pads the time extent by half a bar, which can make its own tick generation collapse to one tick (C-Q01),
+  // so ticks and labels are explicit values from the same nice step.
+  let tickValues: number[] = [];
+  if (bars) {
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (const p of planned) {
+      for (const [ts] of p.points) {
+        if (ts < lo) lo = ts;
+        if (ts > hi) hi = ts;
+      }
+    }
+    tickValues = timeTickValues(lo, hi, labels.step);
+  }
 
   const series: Obj[] = planned.map((p, i) => {
     const base: Obj = {
@@ -232,8 +262,16 @@ export function buildCartesian(input: EChartsPanelInput): EChartsOptionJson {
     xAxis: {
       type: "time",
       axisLine: { lineStyle: { color: theme.color.axis } },
-      axisTick: { lineStyle: { color: theme.color.axis } },
-      axisLabel: { ...text, formatter: placeholder("time", precision), hideOverlap: true },
+      axisTick: {
+        lineStyle: { color: theme.color.axis },
+        ...(tickValues.length > 0 ? { customValues: tickValues } : {}),
+      },
+      axisLabel: {
+        ...text,
+        formatter: placeholder("time", precision),
+        hideOverlap: true,
+        ...(tickValues.length > 0 ? { customValues: tickValues } : {}),
+      },
       splitNumber: labels.splitNumber,
       splitLine: { show: false },
     },

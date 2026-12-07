@@ -24,11 +24,16 @@ function xLabelBoxes(svg: string): Array<{ x0: number; x1: number; text: string 
   return out.sort((a, b) => a.x0 - b.x0);
 }
 
-function render(width: number, spanMs: number, chart: "line" | "area" | "bar" = "line"): string {
+function render(
+  width: number,
+  spanMs: number,
+  chart: "line" | "area" | "bar" = "line",
+  offsetMs = 0,
+): string {
   const n = 30;
   const points = Array.from(
     { length: n },
-    (_, i) => [T0 + Math.round((i * spanMs) / (n - 1)), i % 7] as [number, number],
+    (_, i) => [T0 + offsetMs + Math.round((i * spanMs) / (n - 1)), i % 7] as [number, number],
   );
   const i = input(chart, [metricAt([{ labels: { a: "x" }, points }])], {
     target: "svg",
@@ -51,7 +56,7 @@ describe("x-axis tick labels do not overlap", () => {
       for (const width of [220, 300, 355, 560, 1176]) {
         it(`${chart} ${name} at ${width}px`, () => {
           const boxes = xLabelBoxes(render(width, span, chart));
-          expect(boxes.length).toBeGreaterThanOrEqual(width >= 560 && chart !== "bar" ? 2 : 1); // bar: ECharts pads the time extent by half a bar, so wide bar panels may keep one label (follow-up)
+          expect(boxes.length).toBeGreaterThanOrEqual(width >= 560 ? 2 : 1);
           for (let k = 1; k < boxes.length; k++) {
             const prev = boxes[k - 1]!;
             const cur = boxes[k]!;
@@ -82,6 +87,16 @@ describe("x-axis tick labels do not overlap", () => {
     expect(timeAxisLabelLayout("s", 1176, 11, 240_000).splitNumber).toBe(
       Math.round((240_000 / (60_000 * 1.1)) * 1e6) / 1e6,
     );
+  });
+
+  // C-Q01: ECharts widens a bar axis by half a bar; crossing an hour/day/year boundary used to leave one tick.
+  it("bar charts keep several ticks when the padded extent crosses a boundary", () => {
+    for (const offset of [0, 30_000, -30_000, 1_800_000, -43_200_000, 86_400_000 * 100]) {
+      for (const [, span] of SPANS) {
+        const boxes = xLabelBoxes(render(1176, span, "bar", offset));
+        expect(boxes.length, `offset ${offset} span ${span}`).toBeGreaterThanOrEqual(2);
+      }
+    }
   });
 
   it("is deterministic", () => {
