@@ -1289,10 +1289,16 @@ Option rules:
   `axisLabel.customValues` (UTC ms, multiples of the nice step; calendar months and years from 30 d up) computed from the
   data span plus one bar slot, because ECharts' own tick generation collapses to one tick once its half-bar padding of
   the extent crosses an hour, day or year boundary.
-- **Raw chart SVG safety (D-151):** the stage's SVG may contain only the tags ECharts emits (`svg g path text tspan rect
-  circle ellipse line polyline polygon defs clipPath linearGradient radialGradient stop title use mask pattern style`);
-  `<style>` content may not hold `@import`, `url(`, a backslash or `expression(`; `<set>`/`<animate*>`, an
-  `attributeName` of `href` and `javascript:` are refused (E_INTERNAL).
+- **Raw chart SVG safety (D-151):** core scans the stage's SVG with a quote-aware tokenizer and refuses it (E_INTERNAL)
+  unless every tag is one ECharts emits (`svg g path text tspan rect circle ellipse line polyline polygon defs clipPath
+  linearGradient radialGradient stop title use mask pattern style`; so `<set>`, `<animate*>`, `<a>`, `<image>`,
+  `<script>` fail). Comments, processing instructions, doctypes and CDATA outside `<style>` are refused, as is a raw `>`
+  in text (zrender writes `&gt;`). Per attribute: the value is quoted (`"` or `'`); the name is not `on*` (any prefix);
+  `href` / `*:href` starts with `#`; every `url(` is `url(#…)`; the value holds no `<`, `&#` (character references are
+  decoded before CSS/URL parsing), backslash (CSS escape), `javascript:`, `expression(`, `image(`/`image-set(` or
+  `@import`. `<style>` must be closed; its content (optionally one CDATA section) holds no markup and none of `url(`,
+  `&#`, backslash, `@import`, `expression(`, `image(`, `javascript:`. Text between tags is not checked for these words,
+  so a label such as `javascript:node` renders.
 
 ### 5.6 Validator and diagnostics (`@miraviz/core`)
 
@@ -1755,14 +1761,16 @@ export declare function rasterize(svg: string, opts?: { scale?: number /* defaul
 ```
 Uses `@resvg/resvg-wasm` with bundled Inter (Regular, Bold) and JetBrains Mono (Regular). System fonts are off, so
 output is deterministic. CJK glyphs render as boxes (D-04).
-Pixel cap (D-81, D-150): the output must be ≤ 16 384 px per side and ≤ 64 Mpx. `scale` is an upper bound: when
-intrinsic size × `scale` exceeds the cap the scale is lowered (`min(scale, (16 383) / max(w, h), sqrt(64 Mpx / (w·h)))`,
-floored to 4 decimals, deterministic) so a tall waterfall still renders. Only an SVG that exceeds the cap at scale 1 is
+Pixel cap (D-81, D-150): the output must be ≤ 16 384 px per side and ≤ 64 Mpx, measured on the ceiled pixmap
+`ceil(w·z) × ceil(h·z)` (resvg rounds; the ceiling bounds it). `scale` is an upper bound: when that exceeds the cap the
+zoom is lowered to `min(scale, 16 383 / max(w, h), sqrt((64 Mpx − 1) / (w·h)))` floored to 4 decimals, then by 0.0001
+until the ceiled pixmap fits (deterministic), so a tall waterfall still renders. Only an SVG that exceeds the cap at scale 1 is
 refused: `rasterize` rejects with an `Error` whose `code` is `"E_OUTPUT_TOO_LARGE"` and the render stage reports that
 diagnostic. Every other failure is an `Error` with a fixed message (`raster: cannot initialise resvg`,
 `raster: cannot render the SVG`, `raster: scale must be in (0, 8]`) that surfaces as `E_INTERNAL`. Only `data:image/`
-`<image>` / `<feImage>` elements (any namespace prefix) are rendered; others are removed. A `<style>` block containing
-`url(` or `@import` is refused with `raster: cannot render the SVG` (D-151). No italic or mono-bold faces are bundled (nearest face is used,
+`<image>` / `<feImage>` elements (any namespace prefix) whose every `href` / `*:href` attribute is a `data:image/` URI are
+rendered; others are removed. A `<style>` block (unterminated: to the end of input) containing `url(`, `@import`, `&#`
+or a backslash is refused with `raster: cannot render the SVG` (D-151). No italic or mono-bold faces are bundled (nearest face is used,
 D-82). Assets (wasm, fonts, OFL texts) live in `plugin/bin/assets/` next to the bundle.
 
 ---

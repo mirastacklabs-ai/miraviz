@@ -111,7 +111,7 @@ export function timeTickValues(lo: number, hi: number, step: number): number[] {
     let m = d0.getUTCMonth();
     m -= m % every;
     for (let i = 0; i < 1000; i++) {
-      const t = Date.UTC(y, m, 1);
+      const t = new Date(0).setUTCFullYear(y, m, 1); // Date.UTC maps years 0-99 to 19xx
       if (t > hi) break;
       if (t >= lo) out.push(t);
       m += every;

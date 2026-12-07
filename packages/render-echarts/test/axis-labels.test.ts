@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { timeAxisLabelLayout } from "../src/option/common.js";
+import { timeAxisLabelLayout, timeTickValues } from "../src/option/common.js";
 import { buildOption, renderOptionSvg } from "../src/index.js";
 import { input, metricAt, T0 } from "./fixtures.js";
 
@@ -129,5 +129,23 @@ describe("timeAxisLabelLayout degenerate input (D-88)", () => {
     expect(Number.isFinite(l.splitNumber)).toBe(true);
     expect(l.splitNumber).toBeGreaterThanOrEqual(1);
     expect(l.splitNumber).toBe(Math.round(l.splitNumber * 1e6) / 1e6);
+  });
+});
+
+describe("timeTickValues calendar steps (C3c Q08)", () => {
+  it("keeps years 0-99 in their own century (Date.UTC maps them to 19xx)", () => {
+    const D = 86_400_000;
+    const at = (y: number, m: number): number => new Date(0).setUTCFullYear(y, m, 1);
+    expect(timeTickValues(at(50, 0), at(53, 0), 365 * D)).toEqual([
+      at(50, 0),
+      at(51, 0),
+      at(52, 0),
+      at(53, 0),
+    ]);
+    expect(timeTickValues(at(99, 10), at(100, 3), 60 * D)).toEqual([
+      at(99, 10),
+      at(100, 0),
+      at(100, 2),
+    ]);
   });
 });

@@ -172,6 +172,43 @@ describe("rasterize", () => {
     await rasterize(base("<style>rect{fill:#fff}</style>"));
   });
 
+  it("every href of an image must be data:image/; style entity escapes are refused (C3c Q05)", async () => {
+    const base = (inner: string): string =>
+      `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="20" height="20"><rect width="20" height="20" fill="#fff"/>${inner}</svg>`;
+    const plain = sha(await rasterize(base("")));
+    const px =
+      "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    for (const inner of [
+      `<image data-href="${px}" href="http://127.0.0.1:1/a.png" width="20" height="20"/>`,
+      `<image href="${px}" xlink:href="http://127.0.0.1:1/a.png" width="20" height="20"/>`,
+      `<image xlink:href="${px}" href="file:///etc/passwd" width="20" height="20"/>`,
+    ]) {
+      expect(sha(await rasterize(base(inner))), inner).toBe(plain);
+    }
+    for (const inner of [
+      "<style>@&#x69;mport 'http://127.0.0.1:1/x.css';</style>",
+      "<style>rect{fill:u&#114;l(http://127.0.0.1:1/x)}</style>",
+    ]) {
+      await expect(rasterize(base(inner)), inner).rejects.toThrow(/cannot render/);
+    }
+  });
+
+  // resvg rounds the scaled size to the nearest pixel (3.3 -> 3, 7.7 -> 8); fit.ts bounds it by the ceiling.
+  it("the pixmap is at most ceil(w x zoom) by ceil(h x zoom), as fit.ts assumes (C3c Q06)", async () => {
+    for (const [w, h, s] of [
+      [3, 7, 1.1],
+      [5, 9, 1.5],
+      [1000, 10186, 1.6083],
+    ] as const) {
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"/>`;
+      const [pw, ph] = dims(await rasterize(svg, { scale: s }));
+      expect(pw).toBeLessThanOrEqual(Math.ceil(w * s));
+      expect(ph).toBeLessThanOrEqual(Math.ceil(h * s));
+      expect(pw).toBeGreaterThanOrEqual(Math.floor(w * s));
+      expect(ph).toBeGreaterThanOrEqual(Math.floor(h * s));
+    }
+  });
+
   it("errors have fixed messages (no paths, no raw resvg text)", async () => {
     const e = (await rasterize("not svg").catch((x: unknown) => x)) as Error;
     expect(e).toBeInstanceOf(Error);

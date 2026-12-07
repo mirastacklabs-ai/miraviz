@@ -305,6 +305,20 @@ describe("miraviz render", () => {
     expect(png.readUInt32BE(20)).toBeGreaterThan(svgH);
   }, 60_000);
 
+  // C3c Q03: "javascript:" in a label is text, not a URL; only tag attributes and <style> are checked.
+  it("a series named javascript:node renders to SVG and PNG", async () => {
+    setup();
+    // two series, so the legend draws both names into the raw ECharts SVG
+    const two = JSON.parse(matrix("javascript:node"));
+    two.data.result.push({ ...two.data.result[0], metric: { job: "api" } });
+    writeFileSync(join(cwd, "m.json"), JSON.stringify(two));
+    const r = await cli(["render", "s.miraviz.json", "--svg", "--png"]);
+    expect(r.err).toBe("");
+    expect(r.code).toBe(0);
+    expect(read("s.svg")).toContain("javascript:node");
+    expect(existsSync(join(cwd, "s.png"))).toBe(true);
+  }, 60_000);
+
   it("lays out columns: two columns put panel 1 beside panel 0", async () => {
     setup({ panels: 3, columns: 2 });
     await cli(["render", "s.miraviz.json", "--svg"]);

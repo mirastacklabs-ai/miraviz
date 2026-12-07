@@ -126,7 +126,7 @@ export async function render(
     new MiravizError("E_OUTPUT_TOO_LARGE", `${format} output is larger than 25 MiB`, {
       suggestion: "aggregate in the query, narrow the range or drop panels",
     });
-  /** C2-Q05: each output is size-checked as soon as it is built (an SVG's UTF-16 length is a lower bound of its bytes). */
+  /** C2-Q05: each output is size-checked as soon as it is built; the SVG text before it is rasterized too. */
   const push = (format: "html" | "svg" | "png", abs: string, bytes: Uint8Array): void => {
     if (bytes.length > OUTPUT_MAX_BYTES) throw tooLarge(format);
     files.push({ format, abs, bytes });
@@ -159,7 +159,7 @@ export async function render(
           }),
         }),
       );
-      if (svg.length > OUTPUT_MAX_BYTES) throw tooLarge("svg");
+      if (enc.encode(svg).length > OUTPUT_MAX_BYTES) throw tooLarge("svg"); // UTF-8 bytes (C3c Q07)
     }
     return svg;
   };

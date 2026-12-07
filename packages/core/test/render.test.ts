@@ -873,6 +873,20 @@ describe("render: guards", () => {
     expect(calls.rasterize).toBe(0);
   });
 
+  it("the pre-rasterize SVG guard counts UTF-8 bytes, not UTF-16 units (C3c Q07)", async () => {
+    // 13 Mi two-byte chars: 13 Mi UTF-16 units (under 25 MiB) but 26 MiB of UTF-8
+    const { deps, calls } = makeDeps({
+      echarts: {
+        buildOption: () => ({ series: [] }),
+        renderSvg: () => `<svg><text>${"é".repeat(13 * 1024 * 1024)}</text></svg>`,
+      } as never,
+    });
+    await expect(
+      createPipeline(deps).render(writeSpec(1), { formats: ["png"] }),
+    ).rejects.toMatchObject({ diagnostics: [{ code: "E_OUTPUT_TOO_LARGE" }] });
+    expect(calls.rasterize).toBe(0);
+  });
+
   it("a deep flame graph is capped to FLAME_MAX_ROWS rows of height", async () => {
     const { deps } = makeDeps({
       flame: {

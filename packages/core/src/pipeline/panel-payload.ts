@@ -27,6 +27,7 @@ import {
 import { logTableNotice } from "../helpers/text.js";
 import { MiravizError } from "../errors.js";
 import { splitOption } from "../payload.js";
+import { rawSvgProblem } from "../svg/raw-check.js";
 
 /** Time-axis charts (contracts §3.7). The trace-list scatter is also a time axis (§6). */
 const TIME_AXIS_CHARTS: ReadonlySet<Chart> = new Set<Chart>([
@@ -45,58 +46,9 @@ const TABLE_SVG_ROWS = 50;
  *  @miraviz/render-flame (PR3; not imported until it is on main), so a deep profile cannot build a huge SVG. */
 export const FLAME_MAX_ROWS = 128;
 
-/** Raw SVG from the echarts stage must be inert: no scripts, event attributes or external references (§11). */
-const UNSAFE_SVG = [
-  /<\s*script/i,
-  /<\s*foreignObject/i,
-  // Inside a tag only: escaped label text such as "one=1" or "url(x)" is harmless.
-  /<[a-z][^>]*\son[a-z]+\s*=/i,
-  /<[a-z][^>]*[\s:]href\s*=\s*["']?\s*(?!#)/i,
-  /<[a-z][^>]*url\(\s*["']?\s*(?!#)/i,
-  // C-Q02: animation elements can set an href or script URL without an href attribute.
-  /<\s*(set|animate|animateTransform|animateMotion)\b/i,
-  /attributeName\s*=\s*["']?\s*(xlink:)?href/i,
-  /javascript\s*:/i,
-];
-/** Tags ECharts' SVG renderer emits (C-Q02: an allowlist, so `<set>`, `<animate>`, `<a>`, `<image>`, `<style>` etc. fail). */
-const RAW_SVG_TAGS: ReadonlySet<string> = new Set([
-  "svg",
-  "g",
-  "path",
-  "text",
-  "tspan",
-  "rect",
-  "circle",
-  "ellipse",
-  "line",
-  "polyline",
-  "polygon",
-  "defs",
-  "clipPath",
-  "linearGradient",
-  "radialGradient",
-  "stop",
-  "title",
-  "use",
-  "mask",
-  "pattern",
-  "style", // class rules only: its content is checked below
-]);
-const STYLE_BLOCK = /<style\b[^>]*>([\s\S]*?)<\/style\s*>/gi;
+/** Raw SVG from the echarts stage must be inert (§11, D-151): checked by a quote-aware tokenizer. */
 function checkRawSvg(svg: string): string {
-  let badTag = false;
-  for (const m of svg.matchAll(/<\s*\/?\s*([a-zA-Z][\w:-]*)/g)) {
-    if (!RAW_SVG_TAGS.has(m[1] as string)) {
-      badTag = true;
-      break;
-    }
-  }
-  if (!badTag) {
-    for (const m of svg.matchAll(STYLE_BLOCK)) {
-      if (/@import|url\s*\(|\\|expression\s*\(/i.test(m[1] as string)) badTag = true;
-    }
-  }
-  if (badTag || UNSAFE_SVG.some((re) => re.test(svg))) {
+  if (rawSvgProblem(svg) !== null) {
     throw new MiravizError("E_INTERNAL", "chart SVG failed the safety check", {
       suggestion: "please report this with the spec",
     });
