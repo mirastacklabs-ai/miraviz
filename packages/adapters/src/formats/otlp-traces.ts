@@ -92,6 +92,20 @@ function attrsOf(list: unknown): Array<[string, AttrValue]> {
   return out;
 }
 
+/** Explicit span attributes win over the derived scope/kind attributes. */
+function withDerived(
+  own: Array<[string, AttrValue]>,
+  scope: Array<[string, AttrValue]>,
+  kind: string | undefined,
+): Array<[string, AttrValue]> {
+  const have = new Set(own.map(([k]) => k));
+  const extra = [
+    ...scope,
+    ...(kind === undefined ? [] : [["span.kind", kind] as [string, AttrValue]]),
+  ];
+  return [...own, ...extra.filter(([k]) => !have.has(k))];
+}
+
 function nanos(raw: unknown, what: string): bigint {
   if (typeof raw === "string" && /^\d{1,20}$/.test(raw)) return BigInt(raw);
   if (typeof raw === "number" && Number.isSafeInteger(raw) && raw >= 0) return BigInt(raw);
@@ -104,6 +118,19 @@ function statusOf(status: unknown): SpanStatus {
   if (c === 2 || c === "2" || c === "STATUS_CODE_ERROR") return "error";
   if (c === 1 || c === "1" || c === "STATUS_CODE_OK") return "ok";
   return "unset";
+}
+
+const KINDS = ["", "internal", "server", "client", "producer", "consumer"];
+/** OTLP SpanKind (number, numeric string or SPAN_KIND_*) as the lowercase name Jaeger shows in its `span.kind` tag. */
+function kindOf(raw: unknown): string | undefined {
+  if (typeof raw === "number" || (typeof raw === "string" && /^\d$/.test(raw))) {
+    return KINDS[Number(raw)] || undefined;
+  }
+  if (typeof raw === "string" && raw.startsWith("SPAN_KIND_")) {
+    const k = raw.slice(10).toLowerCase();
+    return KINDS.includes(k) && k !== "" ? k : undefined;
+  }
+  return undefined;
 }
 
 function serviceOf(resource: unknown): string {
@@ -121,6 +148,15 @@ function readBlock(block: unknown, out: TraceCollector): void {
   if (!Array.isArray(scopes)) throw parseFail(FORMAT, "scopeSpans is missing or not an array");
   for (const scope of scopes) {
     if (!isObject(scope)) throw parseFail(FORMAT, "a scopeSpans entry is not an object");
+    // The scope and the span kind have no model field: they are attributes, named as Jaeger's legacy API names them
+    // (`otel.scope.name`, `otel.scope.version`, `span.kind`), so both wire formats of one trace give the same spans (D-114).
+    const sc = isObject(scope["scope"]) ? scope["scope"] : {};
+    const scopeAttrs: Array<[string, AttrValue]> = [];
+    if (typeof sc["name"] === "string" && sc["name"] !== "")
+      scopeAttrs.push(["otel.scope.name", sc["name"]]);
+    if (typeof sc["version"] === "string" && sc["version"] !== "") {
+      scopeAttrs.push(["otel.scope.version", sc["version"]]);
+    }
     const spans = scope["spans"];
     if (spans === undefined) continue;
     if (!Array.isArray(spans)) throw parseFail(FORMAT, "spans is not an array");
@@ -147,7 +183,7 @@ function readBlock(block: unknown, out: TraceCollector): void {
         startNs,
         endNs,
         status: statusOf(s["status"]),
-        attrs: attrRecord(attrsOf(s["attributes"])),
+        attrs: attrRecord(withDerived(attrsOf(s["attributes"]), scopeAttrs, kindOf(s["kind"]))),
       });
     }
   }

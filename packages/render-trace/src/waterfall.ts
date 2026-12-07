@@ -3,6 +3,8 @@ import type { AttrValue, Span, TraceData, WaterfallData, WaterfallSpan } from "@
 import { MAX_TEXT, buildTree, cut, endOf, groupTraces, isoMs, type TraceInfo } from "./model.js";
 
 const MAX_ATTRS = 32;
+/** Attributes the adapters derive from the OTLP scope and span kind (D-114): outside the cap, listed after the rest. */
+const DERIVED_ATTRS = new Set(["otel.scope.name", "otel.scope.version", "span.kind"]);
 const MAX_ATTR_VALUE = 256;
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -70,10 +72,11 @@ export function buildWaterfall(d: TraceData): WaterfallData {
     if (visited.has(s.spanId)) continue;
     visited.add(s.spanId);
     const idx = spans.length;
-    const attrs: Array<[string, string]> = Object.keys(s.attrs)
-      .sort(cmp)
-      .slice(0, MAX_ATTRS)
-      .map((k) => [cut(k, MAX_TEXT), attrString(s.attrs[k] as AttrValue)]);
+    const keys = Object.keys(s.attrs).sort(cmp);
+    const attrs: Array<[string, string]> = [
+      ...keys.filter((k) => !DERIVED_ATTRS.has(k)).slice(0, MAX_ATTRS),
+      ...keys.filter((k) => DERIVED_ATTRS.has(k)),
+    ].map((k) => [cut(k, MAX_TEXT), attrString(s.attrs[k] as AttrValue)]);
     spans.push({
       id: s.spanId,
       parent,
@@ -82,7 +85,8 @@ export function buildWaterfall(d: TraceData): WaterfallData {
       service: serviceIdx.get(s.service) as number,
       startUs: us3(s.startNs - pick.startNs),
       durationUs: us3(endOf(s) - s.startNs),
-      status: s.status,
+      // `ok` is shown as `unset`: legacy Jaeger JSON cannot express OTLP OK, and the view only distinguishes errors (D-114).
+      status: s.status === "ok" ? "unset" : s.status,
       critical: critical.has(s.spanId),
       attrs,
     });

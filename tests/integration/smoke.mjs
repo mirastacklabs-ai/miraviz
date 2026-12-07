@@ -242,6 +242,15 @@ async function traces() {
       return `${r.data.length} services`;
     });
   }
+  const cur = "http://jaeger-current:16686/api/v3";
+  await check("jaeger 2.23 /api/v3 services + trace by id (1000-span trace)", async () => {
+    const svc = await get(`${cur}/services`);
+    if (!svc.services.includes("svc-00"))
+      throw new Error(`svc-00 missing in ${JSON.stringify(svc)}`);
+    const r = await get(`${cur}/traces/${big.traceId}`);
+    eq(otlpSpanCount(r.result || r), BIG_TRACE_SPANS, "spans");
+    return `${BIG_TRACE_SPANS} spans`;
+  });
   const tempo = "http://tempo:3200";
   await check("tempo trace by id (1000-span trace)", async () => {
     const r = await get(`${tempo}/api/traces/${big.traceId}`, { Accept: "application/json" });
