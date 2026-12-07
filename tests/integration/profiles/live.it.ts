@@ -82,32 +82,40 @@ async function fullFlame(): Promise<Payload> {
 }
 
 d("serve --live on Pyroscope (needs scripts/it.sh test profiles)", () => {
-  it("spec.time returns the seeded stacks; the page is live-CSP and leaks nothing", async () => {
-    const p = await fullFlame();
-    expect(p.config.widget).toBe("flame");
-    expect(p.data.range).toEqual({ fromMs: FULL.from * 1000, toMs: FULL.to * 1000 });
-    expect(stacksOf(p.data.widget)).toEqual(seededStacks(PROFILE_COUNT));
-    const page = await http(pyro.port, { method: "GET", path: `/?token=${pyro.token}` });
-    expect(page.status).toBe(200);
-    expect(page.text).toContain("connect-src 'self'");
-    for (const bad of [SECRET, endpoints()["pyroscope"] as string])
-      expect(page.text).not.toContain(bad);
-  }, INGEST_TEST_MS);
+  it(
+    "spec.time returns the seeded stacks; the page is live-CSP and leaks nothing",
+    async () => {
+      const p = await fullFlame();
+      expect(p.config.widget).toBe("flame");
+      expect(p.data.range).toEqual({ fromMs: FULL.from * 1000, toMs: FULL.to * 1000 });
+      expect(stacksOf(p.data.widget)).toEqual(seededStacks(PROFILE_COUNT));
+      const page = await http(pyro.port, { method: "GET", path: `/?token=${pyro.token}` });
+      expect(page.status).toBe(200);
+      expect(page.text).toContain("connect-src 'self'");
+      for (const bad of [SECRET, endpoints()["pyroscope"] as string])
+        expect(page.text).not.toContain(bad);
+    },
+    INGEST_TEST_MS,
+  );
 
-  it("a range change re-queries and the flame graph changes (M4)", async () => {
-    const full = await fullFlame();
-    const r = await panel(pyro, "flame", { from: iso(LAST5.from), to: iso(LAST5.to) });
-    expect(r.status, r.text.slice(0, 300)).toBe(200);
-    const p = r.json as unknown as Payload;
-    expect(p.data.range).toEqual({ fromMs: LAST5.from * 1000, toMs: LAST5.to * 1000 });
-    expect(p.data.widget.totals.value).toBe(seededTotal(5));
-    expect(p.data.widget.totals.value).toBeLessThan(full.data.widget.totals.value);
-    expect(stacksOf(p.data.widget)).toEqual(seededStacks(5));
-    expect(JSON.stringify(p.data.widget)).not.toBe(JSON.stringify(full.data.widget));
-    // Back to the full range: the original flame again.
-    const back = await panel(pyro, "flame", { from: iso(FULL.from), to: iso(FULL.to) });
-    expect((back.json as unknown as Payload).data.widget).toEqual(full.data.widget);
-  }, INGEST_TEST_MS);
+  it(
+    "a range change re-queries and the flame graph changes (M4)",
+    async () => {
+      const full = await fullFlame();
+      const r = await panel(pyro, "flame", { from: iso(LAST5.from), to: iso(LAST5.to) });
+      expect(r.status, r.text.slice(0, 300)).toBe(200);
+      const p = r.json as unknown as Payload;
+      expect(p.data.range).toEqual({ fromMs: LAST5.from * 1000, toMs: LAST5.to * 1000 });
+      expect(p.data.widget.totals.value).toBe(seededTotal(5));
+      expect(p.data.widget.totals.value).toBeLessThan(full.data.widget.totals.value);
+      expect(stacksOf(p.data.widget)).toEqual(seededStacks(5));
+      expect(JSON.stringify(p.data.widget)).not.toBe(JSON.stringify(full.data.widget));
+      // Back to the full range: the original flame again.
+      const back = await panel(pyro, "flame", { from: iso(FULL.from), to: iso(FULL.to) });
+      expect((back.json as unknown as Payload).data.widget).toEqual(full.data.widget);
+    },
+    INGEST_TEST_MS,
+  );
 
   it("a range with no profiles is an empty flame, not an error (D-115)", async () => {
     const r = await panel(pyro, "flame", {
