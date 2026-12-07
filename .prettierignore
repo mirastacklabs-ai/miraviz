@@ -13,3 +13,5 @@ packages/html/src/generated/
 tests/golden/
 tests/fixtures/errors/spec-parse.miraviz.json
 examples/*/data/
+evals/skill/report.md
+evals/skill/report.json

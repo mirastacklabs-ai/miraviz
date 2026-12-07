@@ -1,0 +1,13 @@
+{
+  "id": "f04-latency-spread",
+  "mode": "file",
+  "signal": "metrics",
+  "difficulty": "ambiguous",
+  "prompt": "I want to see how request latency is spread out and whether the slow tail grows over time. The data is in data/latency.json.",
+  "files": ["examples/latency-distribution/data/latency.json"],
+  "expect": {
+    "panels": [
+      { "intent": ["distribution", "trend"], "chart": ["heatmap", "histogram", "line", "area"] }
+    ]
+  }
+}

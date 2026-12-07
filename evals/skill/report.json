@@ -1,0 +1,1245 @@
+{
+  "version": 1,
+  "partial": false,
+  "totalCases": 20,
+  "summary": {
+    "cases": 20,
+    "attempted": 20,
+    "firstTryValidPct": 100,
+    "validWithinTwoPct": 100,
+    "intentMatchPct": 95.8,
+    "chartMatchPct": 95.8,
+    "intentMatchCasesPct": 95,
+    "chartMatchCasesPct": 95,
+    "renderOkPct": 100,
+    "passPct": 95,
+    "mismatches": 0,
+    "protocolViolations": 0,
+    "panelCountFailures": 0,
+    "bySignal": {
+      "logs": {
+        "cases": 4,
+        "firstTryValidPct": 100,
+        "validWithinTwoPct": 100,
+        "passPct": 100
+      },
+      "metrics": {
+        "cases": 10,
+        "firstTryValidPct": 100,
+        "validWithinTwoPct": 100,
+        "passPct": 90
+      },
+      "profiles": {
+        "cases": 2,
+        "firstTryValidPct": 100,
+        "validWithinTwoPct": 100,
+        "passPct": 100
+      },
+      "traces": {
+        "cases": 4,
+        "firstTryValidPct": 100,
+        "validWithinTwoPct": 100,
+        "passPct": 100
+      }
+    },
+    "byMode": {
+      "file": {
+        "cases": 13,
+        "firstTryValidPct": 100,
+        "validWithinTwoPct": 100,
+        "passPct": 100
+      },
+      "live": {
+        "cases": 7,
+        "firstTryValidPct": 100,
+        "validWithinTwoPct": 100,
+        "passPct": 85.7
+      }
+    },
+    "byDifficulty": {
+      "ambiguous": {
+        "cases": 10,
+        "firstTryValidPct": 100,
+        "validWithinTwoPct": 100,
+        "passPct": 90
+      },
+      "easy": {
+        "cases": 10,
+        "firstTryValidPct": 100,
+        "validWithinTwoPct": 100,
+        "passPct": 100
+      }
+    }
+  },
+  "cases": [
+    {
+      "id": "f01-p95-latency",
+      "mode": "file",
+      "signal": "metrics",
+      "difficulty": "easy",
+      "attempted": true,
+      "attempts": [
+        {
+          "n": 1,
+          "present": true,
+          "valid": true,
+          "errorCount": 0,
+          "warningCount": 0,
+          "errorCodes": [],
+          "source": "revalidated",
+          "mismatch": false,
+          "revalidated": {
+            "valid": true,
+            "errorCodes": []
+          },
+          "exit": 0
+        }
+      ],
+      "protocolViolations": [],
+      "ignoredAttempt2": false,
+      "mismatches": 0,
+      "firstTryValid": true,
+      "validWithinTwo": true,
+      "finalAttempt": 1,
+      "panels": {
+        "expected": 1,
+        "actual": 1,
+        "countOk": true,
+        "intentMatched": 1,
+        "chartMatched": 1,
+        "slots": [
+          {
+            "intent": true,
+            "chart": true,
+            "got": {
+              "intent": "trend",
+              "chart": "line"
+            }
+          }
+        ]
+      },
+      "themeMatch": null,
+      "render": {
+        "attempted": true,
+        "ok": true,
+        "exit": 0,
+        "timedOut": false,
+        "errorCodes": []
+      },
+      "formatsDelivered": null,
+      "pass": true
+    },
+    {
+      "id": "f02-error-ranking",
+      "mode": "file",
+      "signal": "metrics",
+      "difficulty": "easy",
+      "attempted": true,
+      "attempts": [
+        {
+          "n": 1,
+          "present": true,
+          "valid": true,
+          "errorCount": 0,
+          "warningCount": 0,
+          "errorCodes": [],
+          "source": "revalidated",
+          "mismatch": false,
+          "revalidated": {
+            "valid": true,
+            "errorCodes": []
+          },
+          "exit": 0
+        }
+      ],
+      "protocolViolations": [],
+      "ignoredAttempt2": false,
+      "mismatches": 0,
+      "firstTryValid": true,
+      "validWithinTwo": true,
+      "finalAttempt": 1,
+      "panels": {
+        "expected": 1,
+        "actual": 1,
+        "countOk": true,
+        "intentMatched": 1,
+        "chartMatched": 1,
+        "slots": [
+          {
+            "intent": true,
+            "chart": true,
+            "got": {
+              "intent": "ranking",
+              "chart": "bar-horizontal"
+            }
+          }
+        ]
+      },
+      "themeMatch": null,
+      "render": {
+        "attempted": true,
+        "ok": true,
+        "exit": 0,
+        "timedOut": false,
+        "errorCodes": []
+      },
+      "formatsDelivered": null,
+      "pass": true
+    },
+    {
+      "id": "f03-traffic-by-status",
+      "mode": "file",
+      "signal": "metrics",
+      "difficulty": "ambiguous",
+      "attempted": true,
+      "attempts": [
+        {
+          "n": 1,
+          "present": true,
+          "valid": true,
+          "errorCount": 0,
+          "warningCount": 0,
+          "errorCodes": [],
+          "source": "revalidated",
+          "mismatch": false,
+          "revalidated": {
+            "valid": true,
+            "errorCodes": []
+          },
+          "exit": 0
+        }
+      ],
+      "protocolViolations": [],
+      "ignoredAttempt2": false,
+      "mismatches": 0,
+      "firstTryValid": true,
+      "validWithinTwo": true,
+      "finalAttempt": 1,
+      "panels": {
+        "expected": 1,
+        "actual": 1,
+        "countOk": true,
+        "intentMatched": 1,
+        "chartMatched": 1,
+        "slots": [
+          {
+            "intent": true,
+            "chart": true,
+            "got": {
+              "intent": "composition",
+              "chart": "area-stacked"
+            }
+          }
+        ]
+      },
+      "themeMatch": null,
+      "render": {
+        "attempted": true,
+        "ok": true,
+        "exit": 0,
+        "timedOut": false,
+        "errorCodes": []
+      },
+      "formatsDelivered": null,
+      "pass": true
+    },
+    {
+      "id": "f04-latency-spread",
+      "mode": "file",
+      "signal": "metrics",
+      "difficulty": "ambiguous",
+      "attempted": true,
+      "attempts": [
+        {
+          "n": 1,
+          "present": true,
+          "valid": true,
+          "errorCount": 0,
+          "warningCount": 0,
+          "errorCodes": [],
+          "source": "revalidated",
+          "mismatch": false,
+          "revalidated": {
+            "valid": true,
+            "errorCodes": []
+          },
+          "exit": 0
+        }
+      ],
+      "protocolViolations": [],
+      "ignoredAttempt2": false,
+      "mismatches": 0,
+      "firstTryValid": true,
+      "validWithinTwo": true,
+      "finalAttempt": 1,
+      "panels": {
+        "expected": 1,
+        "actual": 2,
+        "countOk": true,
+        "intentMatched": 1,
+        "chartMatched": 1,
+        "slots": [
+          {
+            "intent": true,
+            "chart": true,
+            "got": {
+              "intent": "distribution",
+              "chart": "heatmap"
+            }
+          }
+        ]
+      },
+      "themeMatch": null,
+      "render": {
+        "attempted": true,
+        "ok": true,
+        "exit": 0,
+        "timedOut": false,
+        "errorCodes": []
+      },
+      "formatsDelivered": null,
+      "pass": true
+    },
+    {
+      "id": "f05-queue-now",
+      "mode": "file",
+      "signal": "metrics",
+      "difficulty": "easy",
+      "attempted": true,
+      "attempts": [
+        {
+          "n": 1,
+          "present": true,
+          "valid": true,
+          "errorCount": 0,
+          "warningCount": 0,
+          "errorCodes": [],
+          "source": "revalidated",
+          "mismatch": false,
+          "revalidated": {
+            "valid": true,
+            "errorCodes": []
+          },
+          "exit": 0
+        }
+      ],
+      "protocolViolations": [],
+      "ignoredAttempt2": false,
+      "mismatches": 0,
+      "firstTryValid": true,
+      "validWithinTwo": true,
+      "finalAttempt": 1,
+      "panels": {
+        "expected": 1,
+        "actual": 1,
+        "countOk": true,
+        "intentMatched": 1,
+        "chartMatched": 1,
+        "slots": [
+          {
+            "intent": true,
+            "chart": true,
+            "got": {
+              "intent": "single-value",
+              "chart": "stat"
+            }
+          }
+        ]
+      },
+      "themeMatch": null,
+      "render": {
+        "attempted": true,
+        "ok": true,
+        "exit": 0,
+        "timedOut": false,
+        "errorCodes": []
+      },
+      "formatsDelivered": null,
+      "pass": true
+    },
+    {
+      "id": "f06-load-vs-latency",
+      "mode": "file",
+      "signal": "metrics",
+      "difficulty": "ambiguous",
+      "attempted": true,
+      "attempts": [
+        {
+          "n": 1,
+          "present": true,
+          "valid": true,
+          "errorCount": 0,
+          "warningCount": 0,
+          "errorCodes": [],
+          "source": "revalidated",
+          "mismatch": false,
+          "revalidated": {
+            "valid": true,
+            "errorCodes": []
+          },
+          "exit": 0
+        }
+      ],
+      "protocolViolations": [],
+      "ignoredAttempt2": false,
+      "mismatches": 0,
+      "firstTryValid": true,
+      "validWithinTwo": true,
+      "finalAttempt": 1,
+      "panels": {
+        "expected": 1,
+        "actual": 1,
+        "countOk": true,
+        "intentMatched": 1,
+        "chartMatched": 1,
+        "slots": [
+          {
+            "intent": true,
+            "chart": true,
+            "got": {
+              "intent": "correlation",
+              "chart": "line-dual-axis"
+            }
+          }
+        ]
+      },
+      "themeMatch": null,
+      "render": {
+        "attempted": true,
+        "ok": true,
+        "exit": 0,
+        "timedOut": false,
+        "errorCodes": []
+      },
+      "formatsDelivered": null,
+      "pass": true
+    },
+    {
+      "id": "f07-compare-services",
+      "mode": "file",
+      "signal": "metrics",
+      "difficulty": "ambiguous",
+      "attempted": true,
+      "attempts": [
+        {
+          "n": 1,
+          "present": true,
+          "valid": true,
+          "errorCount": 0,
+          "warningCount": 0,
+          "errorCodes": [],
+          "source": "revalidated",
+          "mismatch": false,
+          "revalidated": {
+            "valid": true,
+            "errorCodes": []
+          },
+          "exit": 0
+        }
+      ],
+      "protocolViolations": [],
+      "ignoredAttempt2": false,
+      "mismatches": 0,
+      "firstTryValid": true,
+      "validWithinTwo": true,
+      "finalAttempt": 1,
+      "panels": {
+        "expected": 1,
+        "actual": 1,
+        "countOk": true,
+        "intentMatched": 1,
+        "chartMatched": 1,
+        "slots": [
+          {
+            "intent": true,
+            "chart": true,
+            "got": {
+              "intent": "comparison",
+              "chart": "line"
+            }
+          }
+        ]
+      },
+      "themeMatch": null,
+      "render": {
+        "attempted": true,
+        "ok": true,
+        "exit": 0,
+        "timedOut": false,
+        "errorCodes": []
+      },
+      "formatsDelivered": null,
+      "pass": true
+    },
+    {
+      "id": "f08-dark-health",
+      "mode": "file",
+      "signal": "metrics",
+      "difficulty": "ambiguous",
+      "attempted": true,
+      "attempts": [
+        {
+          "n": 1,
+          "present": true,
+          "valid": true,
+          "errorCount": 0,
+          "warningCount": 0,
+          "errorCodes": [],
+          "source": "revalidated",
+          "mismatch": false,
+          "revalidated": {
+            "valid": true,
+            "errorCodes": []
+          },
+          "exit": 0
+        }
+      ],
+      "protocolViolations": [],
+      "ignoredAttempt2": false,
+      "mismatches": 0,
+      "firstTryValid": true,
+      "validWithinTwo": true,
+      "finalAttempt": 1,
+      "panels": {
+        "expected": 3,
+        "actual": 3,
+        "countOk": true,
+        "intentMatched": 3,
+        "chartMatched": 3,
+        "slots": [
+          {
+            "intent": true,
+            "chart": true,
+            "got": {
+              "intent": "trend",
+              "chart": "line"
+            }
+          },
+          {
+            "intent": true,
+            "chart": true,
+            "got": {
+              "intent": "trend",
+              "chart": "line"
+            }
+          },
+          {
+            "intent": true,
+            "chart": true,
+            "got": {
+              "intent": "trend",
+              "chart": "line"
+            }
+          }
+        ]
+      },
+      "themeMatch": true,
+      "render": {
+        "attempted": true,
+        "ok": true,
+        "exit": 0,
+        "timedOut": false,
+        "errorCodes": []
+      },
+      "formatsDelivered": null,
+      "pass": true
+    },
+    {
+      "id": "f09-log-volume",
+      "mode": "file",
+      "signal": "logs",
+      "difficulty": "easy",
+      "attempted": true,
+      "attempts": [
+        {
+          "n": 1,
+          "present": true,
+          "valid": true,
+          "errorCount": 0,
+          "warningCount": 0,
+          "errorCodes": [],
+          "source": "revalidated",
+          "mismatch": false,
+          "revalidated": {
+            "valid": true,
+            "errorCodes": []
+          },
+          "exit": 0
+        }
+      ],
+      "protocolViolations": [],
+      "ignoredAttempt2": false,
+      "mismatches": 0,
+      "firstTryValid": true,
+      "validWithinTwo": true,
+      "finalAttempt": 1,
+      "panels": {
+        "expected": 1,
+        "actual": 1,
+        "countOk": true,
+        "intentMatched": 1,
+        "chartMatched": 1,
+        "slots": [
+          {
+            "intent": true,
+            "chart": true,
+            "got": {
+              "intent": "log-volume",
+              "chart": "bar"
+            }
+          }
+        ]
+      },
+      "themeMatch": null,
+      "render": {
+        "attempted": true,
+        "ok": true,
+        "exit": 0,
+        "timedOut": false,
+        "errorCodes": []
+      },
+      "formatsDelivered": null,
+      "pass": true
+    },
+    {
+      "id": "f10-error-lines",
+      "mode": "file",
+      "signal": "logs",
+      "difficulty": "easy",
+      "attempted": true,
+      "attempts": [
+        {
+          "n": 1,
+          "present": true,
+          "valid": true,
+          "errorCount": 0,
+          "warningCount": 0,
+          "errorCodes": [],
+          "source": "revalidated",
+          "mismatch": false,
+          "revalidated": {
+            "valid": true,
+            "errorCodes": []
+          },
+          "exit": 0
+        }
+      ],
+      "protocolViolations": [],
+      "ignoredAttempt2": false,
+      "mismatches": 0,
+      "firstTryValid": true,
+      "validWithinTwo": true,
+      "finalAttempt": 1,
+      "panels": {
+        "expected": 1,
+        "actual": 1,
+        "countOk": true,
+        "intentMatched": 1,
+        "chartMatched": 1,
+        "slots": [
+          {
+            "intent": true,
+            "chart": true,
+            "got": {
+              "intent": "log-table",
+              "chart": "table"
+            }
+          }
+        ]
+      },
+      "themeMatch": null,
+      "render": {
+        "attempted": true,
+        "ok": true,
+        "exit": 0,
+        "timedOut": false,
+        "errorCodes": []
+      },
+      "formatsDelivered": null,
+      "pass": true
+    },
+    {
+      "id": "f11-trace-waterfall",
+      "mode": "file",
+      "signal": "traces",
+      "difficulty": "easy",
+      "attempted": true,
+      "attempts": [
+        {
+          "n": 1,
+          "present": true,
+          "valid": true,
+          "errorCount": 0,
+          "warningCount": 0,
+          "errorCodes": [],
+          "source": "revalidated",
+          "mismatch": false,
+          "revalidated": {
+            "valid": true,
+            "errorCodes": []
+          },
+          "exit": 0
+        }
+      ],
+      "protocolViolations": [],
+      "ignoredAttempt2": false,
+      "mismatches": 0,
+      "firstTryValid": true,
+      "validWithinTwo": true,
+      "finalAttempt": 1,
+      "panels": {
+        "expected": 1,
+        "actual": 1,
+        "countOk": true,
+        "intentMatched": 1,
+        "chartMatched": 1,
+        "slots": [
+          {
+            "intent": true,
+            "chart": true,
+            "got": {
+              "intent": "trace-waterfall",
+              "chart": "waterfall"
+            }
+          }
+        ]
+      },
+      "themeMatch": null,
+      "render": {
+        "attempted": true,
+        "ok": true,
+        "exit": 0,
+        "timedOut": false,
+        "errorCodes": []
+      },
+      "formatsDelivered": null,
+      "pass": true
+    },
+    {
+      "id": "f12-trace-list-svg",
+      "mode": "file",
+      "signal": "traces",
+      "difficulty": "ambiguous",
+      "attempted": true,
+      "attempts": [
+        {
+          "n": 1,
+          "present": true,
+          "valid": true,
+          "errorCount": 0,
+          "warningCount": 0,
+          "errorCodes": [],
+          "source": "revalidated",
+          "mismatch": false,
+          "revalidated": {
+            "valid": true,
+            "errorCodes": []
+          },
+          "exit": 0
+        }
+      ],
+      "protocolViolations": [],
+      "ignoredAttempt2": false,
+      "mismatches": 0,
+      "firstTryValid": true,
+      "validWithinTwo": true,
+      "finalAttempt": 1,
+      "panels": {
+        "expected": 1,
+        "actual": 1,
+        "countOk": true,
+        "intentMatched": 1,
+        "chartMatched": 1,
+        "slots": [
+          {
+            "intent": true,
+            "chart": true,
+            "got": {
+              "intent": "trace-list",
+              "chart": "scatter"
+            }
+          }
+        ]
+      },
+      "themeMatch": null,
+      "render": {
+        "attempted": true,
+        "ok": true,
+        "exit": 0,
+        "timedOut": false,
+        "errorCodes": []
+      },
+      "formatsDelivered": true,
+      "pass": true
+    },
+    {
+      "id": "f13-flame-diff-png",
+      "mode": "file",
+      "signal": "profiles",
+      "difficulty": "ambiguous",
+      "attempted": true,
+      "attempts": [
+        {
+          "n": 1,
+          "present": true,
+          "valid": true,
+          "errorCount": 0,
+          "warningCount": 0,
+          "errorCodes": [],
+          "source": "revalidated",
+          "mismatch": false,
+          "revalidated": {
+            "valid": true,
+            "errorCodes": []
+          },
+          "exit": 0
+        }
+      ],
+      "protocolViolations": [],
+      "ignoredAttempt2": false,
+      "mismatches": 0,
+      "firstTryValid": true,
+      "validWithinTwo": true,
+      "finalAttempt": 1,
+      "panels": {
+        "expected": 1,
+        "actual": 1,
+        "countOk": true,
+        "intentMatched": 1,
+        "chartMatched": 1,
+        "slots": [
+          {
+            "intent": true,
+            "chart": true,
+            "got": {
+              "intent": "flame-diff",
+              "chart": "flamegraph"
+            }
+          }
+        ]
+      },
+      "themeMatch": null,
+      "render": {
+        "attempted": true,
+        "ok": true,
+        "exit": 0,
+        "timedOut": false,
+        "errorCodes": []
+      },
+      "formatsDelivered": true,
+      "pass": true
+    },
+    {
+      "id": "l01-prom-latency-queue",
+      "mode": "live",
+      "signal": "metrics",
+      "difficulty": "ambiguous",
+      "attempted": true,
+      "attempts": [
+        {
+          "n": 1,
+          "present": true,
+          "valid": true,
+          "errorCount": 0,
+          "warningCount": 0,
+          "errorCodes": [],
+          "source": "recorded",
+          "mismatch": false,
+          "revalidated": {
+            "valid": true,
+            "errorCodes": []
+          },
+          "exit": 0
+        }
+      ],
+      "protocolViolations": [],
+      "ignoredAttempt2": false,
+      "mismatches": 0,
+      "firstTryValid": true,
+      "validWithinTwo": true,
+      "finalAttempt": 1,
+      "panels": {
+        "expected": 2,
+        "actual": 2,
+        "countOk": true,
+        "intentMatched": 1,
+        "chartMatched": 1,
+        "slots": [
+          {
+            "intent": true,
+            "chart": true,
+            "got": {
+              "intent": "trend",
+              "chart": "line"
+            }
+          },
+          {
+            "intent": false,
+            "chart": false,
+            "got": null
+          }
+        ]
+      },
+      "themeMatch": null,
+      "render": {
+        "attempted": true,
+        "ok": true,
+        "exit": 0,
+        "timedOut": false,
+        "errorCodes": []
+      },
+      "formatsDelivered": null,
+      "pass": false
+    },
+    {
+      "id": "l02-vm-top-requests",
+      "mode": "live",
+      "signal": "metrics",
+      "difficulty": "easy",
+      "attempted": true,
+      "attempts": [
+        {
+          "n": 1,
+          "present": true,
+          "valid": true,
+          "errorCount": 0,
+          "warningCount": 0,
+          "errorCodes": [],
+          "source": "recorded",
+          "mismatch": false,
+          "revalidated": {
+            "valid": true,
+            "errorCodes": []
+          },
+          "exit": 0
+        }
+      ],
+      "protocolViolations": [],
+      "ignoredAttempt2": false,
+      "mismatches": 0,
+      "firstTryValid": true,
+      "validWithinTwo": true,
+      "finalAttempt": 1,
+      "panels": {
+        "expected": 1,
+        "actual": 1,
+        "countOk": true,
+        "intentMatched": 1,
+        "chartMatched": 1,
+        "slots": [
+          {
+            "intent": true,
+            "chart": true,
+            "got": {
+              "intent": "ranking",
+              "chart": "bar-horizontal"
+            }
+          }
+        ]
+      },
+      "themeMatch": null,
+      "render": {
+        "attempted": true,
+        "ok": true,
+        "exit": 0,
+        "timedOut": false,
+        "errorCodes": []
+      },
+      "formatsDelivered": null,
+      "pass": true
+    },
+    {
+      "id": "l03-loki-volume",
+      "mode": "live",
+      "signal": "logs",
+      "difficulty": "easy",
+      "attempted": true,
+      "attempts": [
+        {
+          "n": 1,
+          "present": true,
+          "valid": true,
+          "errorCount": 0,
+          "warningCount": 0,
+          "errorCodes": [],
+          "source": "recorded",
+          "mismatch": false,
+          "revalidated": {
+            "valid": true,
+            "errorCodes": []
+          },
+          "exit": 0
+        }
+      ],
+      "protocolViolations": [],
+      "ignoredAttempt2": false,
+      "mismatches": 0,
+      "firstTryValid": true,
+      "validWithinTwo": true,
+      "finalAttempt": 1,
+      "panels": {
+        "expected": 1,
+        "actual": 1,
+        "countOk": true,
+        "intentMatched": 1,
+        "chartMatched": 1,
+        "slots": [
+          {
+            "intent": true,
+            "chart": true,
+            "got": {
+              "intent": "log-volume",
+              "chart": "bar"
+            }
+          }
+        ]
+      },
+      "themeMatch": null,
+      "render": {
+        "attempted": true,
+        "ok": true,
+        "exit": 0,
+        "timedOut": false,
+        "errorCodes": []
+      },
+      "formatsDelivered": null,
+      "pass": true
+    },
+    {
+      "id": "l04-vlogs-errors",
+      "mode": "live",
+      "signal": "logs",
+      "difficulty": "easy",
+      "attempted": true,
+      "attempts": [
+        {
+          "n": 1,
+          "present": true,
+          "valid": true,
+          "errorCount": 0,
+          "warningCount": 0,
+          "errorCodes": [],
+          "source": "recorded",
+          "mismatch": false,
+          "revalidated": {
+            "valid": true,
+            "errorCodes": []
+          },
+          "exit": 0
+        }
+      ],
+      "protocolViolations": [],
+      "ignoredAttempt2": false,
+      "mismatches": 0,
+      "firstTryValid": true,
+      "validWithinTwo": true,
+      "finalAttempt": 1,
+      "panels": {
+        "expected": 1,
+        "actual": 1,
+        "countOk": true,
+        "intentMatched": 1,
+        "chartMatched": 1,
+        "slots": [
+          {
+            "intent": true,
+            "chart": true,
+            "got": {
+              "intent": "log-table",
+              "chart": "table"
+            }
+          }
+        ]
+      },
+      "themeMatch": null,
+      "render": {
+        "attempted": true,
+        "ok": true,
+        "exit": 0,
+        "timedOut": false,
+        "errorCodes": []
+      },
+      "formatsDelivered": null,
+      "pass": true
+    },
+    {
+      "id": "l05-jaeger-slowest",
+      "mode": "live",
+      "signal": "traces",
+      "difficulty": "ambiguous",
+      "attempted": true,
+      "attempts": [
+        {
+          "n": 1,
+          "present": true,
+          "valid": true,
+          "errorCount": 0,
+          "warningCount": 0,
+          "errorCodes": [],
+          "source": "recorded",
+          "mismatch": false,
+          "revalidated": {
+            "valid": true,
+            "errorCodes": []
+          },
+          "exit": 0
+        }
+      ],
+      "protocolViolations": [],
+      "ignoredAttempt2": false,
+      "mismatches": 0,
+      "firstTryValid": true,
+      "validWithinTwo": true,
+      "finalAttempt": 1,
+      "panels": {
+        "expected": 2,
+        "actual": 2,
+        "countOk": true,
+        "intentMatched": 2,
+        "chartMatched": 2,
+        "slots": [
+          {
+            "intent": true,
+            "chart": true,
+            "got": {
+              "intent": "trace-list",
+              "chart": "scatter"
+            }
+          },
+          {
+            "intent": true,
+            "chart": true,
+            "got": {
+              "intent": "trace-waterfall",
+              "chart": "waterfall"
+            }
+          }
+        ]
+      },
+      "themeMatch": null,
+      "render": {
+        "attempted": true,
+        "ok": true,
+        "exit": 0,
+        "timedOut": false,
+        "errorCodes": []
+      },
+      "formatsDelivered": null,
+      "pass": true
+    },
+    {
+      "id": "l06-tempo-slow",
+      "mode": "live",
+      "signal": "traces",
+      "difficulty": "ambiguous",
+      "attempted": true,
+      "attempts": [
+        {
+          "n": 1,
+          "present": true,
+          "valid": true,
+          "errorCount": 0,
+          "warningCount": 0,
+          "errorCodes": [],
+          "source": "recorded",
+          "mismatch": false,
+          "revalidated": {
+            "valid": true,
+            "errorCodes": []
+          },
+          "exit": 0
+        }
+      ],
+      "protocolViolations": [],
+      "ignoredAttempt2": false,
+      "mismatches": 0,
+      "firstTryValid": true,
+      "validWithinTwo": true,
+      "finalAttempt": 1,
+      "panels": {
+        "expected": 1,
+        "actual": 2,
+        "countOk": true,
+        "intentMatched": 1,
+        "chartMatched": 1,
+        "slots": [
+          {
+            "intent": true,
+            "chart": true,
+            "got": {
+              "intent": "trace-list",
+              "chart": "scatter"
+            }
+          }
+        ]
+      },
+      "themeMatch": null,
+      "render": {
+        "attempted": true,
+        "ok": true,
+        "exit": 0,
+        "timedOut": false,
+        "errorCodes": []
+      },
+      "formatsDelivered": null,
+      "pass": true
+    },
+    {
+      "id": "l07-pyroscope-cpu",
+      "mode": "live",
+      "signal": "profiles",
+      "difficulty": "easy",
+      "attempted": true,
+      "attempts": [
+        {
+          "n": 1,
+          "present": true,
+          "valid": true,
+          "errorCount": 0,
+          "warningCount": 0,
+          "errorCodes": [],
+          "source": "recorded",
+          "mismatch": false,
+          "revalidated": {
+            "valid": true,
+            "errorCodes": []
+          },
+          "exit": 0
+        }
+      ],
+      "protocolViolations": [],
+      "ignoredAttempt2": false,
+      "mismatches": 0,
+      "firstTryValid": true,
+      "validWithinTwo": true,
+      "finalAttempt": 1,
+      "panels": {
+        "expected": 1,
+        "actual": 1,
+        "countOk": true,
+        "intentMatched": 1,
+        "chartMatched": 1,
+        "slots": [
+          {
+            "intent": true,
+            "chart": true,
+            "got": {
+              "intent": "flame",
+              "chart": "flamegraph"
+            }
+          }
+        ]
+      },
+      "themeMatch": null,
+      "render": {
+        "attempted": true,
+        "ok": true,
+        "exit": 0,
+        "timedOut": false,
+        "errorCodes": []
+      },
+      "formatsDelivered": null,
+      "pass": true
+    }
+  ]
+}

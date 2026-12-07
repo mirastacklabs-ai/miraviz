@@ -1,0 +1,10 @@
+{
+  "id": "l03-loki-volume",
+  "mode": "live",
+  "signal": "logs",
+  "difficulty": "easy",
+  "integrationProfile": "logs",
+  "prompt": "Using the it-loki source: how much logging do we produce over the last 2 hours, by level?",
+  "sources": { "it-loki": { "type": "loki", "url": "http://127.0.0.1:13100" } },
+  "expect": { "panels": [{ "intent": ["log-volume"], "chart": ["bar"] }] }
+}

@@ -1,0 +1,15 @@
+{
+  "id": "l01-prom-latency-queue",
+  "mode": "live",
+  "signal": "metrics",
+  "difficulty": "ambiguous",
+  "integrationProfile": "metrics",
+  "prompt": "Using the it-prometheus source: show the p95 request latency trend of svc-00 to svc-03 over the last 6 hours, and next to it the current queue depth of the same services.",
+  "sources": { "it-prometheus": { "type": "prometheus", "url": "http://127.0.0.1:19090" } },
+  "expect": {
+    "panels": [
+      { "intent": ["trend"], "chart": ["line", "area"] },
+      { "intent": ["single-value"], "chart": ["gauge", "stat"] }
+    ]
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "version": "1",
+  "title": "5xx rate",
+  "ask": "5xx rate per service",
+  "data": { "errors": { "file": "data/error-rate.json" } },
+  "panels": [
+    {
+      "id": "errors",
+      "title": "5xx rate",
+      "intent": "trend",
+      "data": "errors",
+      "chart": "line",
+      "rationale": "Harness self-test dummy attempt."
+    }
+  ]
+}

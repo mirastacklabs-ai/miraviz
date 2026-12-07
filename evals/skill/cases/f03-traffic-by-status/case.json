@@ -1,0 +1,16 @@
+{
+  "id": "f03-traffic-by-status",
+  "mode": "file",
+  "signal": "metrics",
+  "difficulty": "ambiguous",
+  "prompt": "How is our request traffic split between HTTP status codes, and how does that mix change over the period? The data is in data/requests.json.",
+  "files": ["examples/dark-dashboard/data/requests.json"],
+  "expect": {
+    "panels": [
+      {
+        "intent": ["composition", "trend"],
+        "chart": ["area-stacked", "bar-stacked", "line", "area"]
+      }
+    ]
+  }
+}

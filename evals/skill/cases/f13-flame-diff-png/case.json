@@ -1,0 +1,15 @@
+{
+  "id": "f13-flame-diff-png",
+  "mode": "file",
+  "signal": "profiles",
+  "difficulty": "ambiguous",
+  "prompt": "What got slower between the before and after profiles? Give me a PNG. The data is in data/before.collapsed and data/after.collapsed (collapsed stacks).",
+  "files": [
+    "examples/flame-diff/data/before.collapsed",
+    "examples/flame-diff/data/after.collapsed"
+  ],
+  "expect": {
+    "formats": ["png"],
+    "panels": [{ "intent": ["flame-diff"], "chart": ["flamegraph"] }]
+  }
+}

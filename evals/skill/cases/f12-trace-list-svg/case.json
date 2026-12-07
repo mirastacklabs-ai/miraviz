@@ -1,0 +1,14 @@
+{
+  "id": "f12-trace-list-svg",
+  "mode": "file",
+  "signal": "traces",
+  "difficulty": "ambiguous",
+  "prompt": "I need an SVG I can paste into a doc: which traces are slow and how do they compare? The data is in data/traces-zipkin.json.",
+  "files": ["tests/fixtures/skill-visualize/traces-zipkin.json"],
+  "expect": {
+    "formats": ["svg"],
+    "panels": [
+      { "intent": ["trace-list", "trace-waterfall"], "chart": ["table", "scatter", "waterfall"] }
+    ]
+  }
+}

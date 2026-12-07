@@ -1,0 +1,9 @@
+{
+  "id": "t2-fixed-second",
+  "mode": "file",
+  "signal": "metrics",
+  "difficulty": "easy",
+  "prompt": "Rank the services by 5xx rate on a dark theme. The data is in data/error-rate.json.",
+  "files": ["tests/fixtures/skill-visualize/error-rate.json"],
+  "expect": { "theme": "dark", "panels": [{ "intent": ["ranking"], "chart": ["bar-horizontal"] }] }
+}
