@@ -206,7 +206,10 @@ export type PanelDataset = Dataset | ProfileDiffData;
 
 // ---------- limits and truncation ----------
 export type LimitName =
-  | 'maxSeries' | 'maxPointsPerSeries' | 'maxLogLines' | 'maxSpansPerTrace' | 'maxTracesPerSearch';
+  | 'maxSeries' | 'maxPointsPerSeries' | 'maxLogLines' | 'maxSpansPerTrace' | 'maxTracesPerSearch'
+  | 'maxStackDepth';            // fixed profile cap, 100000 frames (D-115); not a FetchLimits field
+/** The limits that are configurable fields of FetchLimits. */
+export type FetchLimitName = Exclude<LimitName, 'maxStackDepth'>;
 export interface Truncation {
   truncated: boolean;                                   // true iff hits.length > 0
   hits: Array<{ limit: LimitName; max: number }>;       // unique by limit, sorted by limit name
@@ -985,6 +988,8 @@ export declare function createConnectorRuntime(opts: { config: SourcesConfig; en
 | HTTP 401, 403; referenced env var missing | `F_AUTH` |
 | `timeoutMs` exceeded; HTTP 504 | `F_TIMEOUT` |
 | HTTP 400, 404, 405, 422, 500 and other 4xx; backend error body (Prometheus `status:"error"`, ES `error`, Loki/Tempo text) | `F_QUERY` (backend message passed through, cut to 300) |
+| HTTP 408 (D-116) | `F_TIMEOUT` |
+| HTTP 429 (D-116); a Connect `code` (`^[a-z_]{1,32}$`) in the error body prefixes the message for 408 and 429 | `F_LIMIT` |
 | DNS failure, connection refused/reset, TLS error; HTTP 502, 503 | `F_UNREACHABLE` |
 | Decoded body > `maxResponseBytes`; backend size refusal (Prometheus "exceeded maximum resolution", ES `max_result_window`, Loki max entries); a range over 11 000 Prometheus points | `F_LIMIT` |
 | Any 3xx (redirects are not followed) | `F_UNREACHABLE` |
@@ -1017,6 +1022,16 @@ Profile connector notes (PR4):
   HTTP client and the decompressed size by the same value in the adapter (zip bomb → `F_LIMIT`); a non-pprof 200 is
   `F_QUERY` ("unexpected response from <source>: …"). The pprof adapter applies no `FetchLimits` caps (no
   truncation); profile caps are applied by the summary/render stages (D-79).
+
+PR5 additions (D-115, D-116, D-117):
+- **Empty Pyroscope match:** a profile with no samples (real Pyroscope sends 6 bytes) is an empty `ProfileData` whose unit
+  comes from the profile type, not `F_QUERY`.
+- **Deep stacks:** the pprof and `.cpuprofile` adapters keep the root-most 100 000 frames, cut the leaf side and add
+  `maxStackDepth` (max 100000) to `truncation.hits`; no `F_QUERY`, no separate sample cap. `LimitName` gains
+  `maxStackDepth`; `FetchLimitName` is the subset configurable in `FetchLimits` (used by trace helpers).
+- **Guards:** a non-object `query` is `F_QUERY`; `HttpRequest.extraTimeoutMs` is clamped to ≤ 60 000 ms; the pprof adapter
+  destroys its input stream in a `finally`.
+- Integration tests: `tests/integration/profiles/` (profile `profiles` of `scripts/it.sh`).
 
 Trace connector notes (TR4):
 - **Jaeger API choice (D-16).** `GET /api/v3/services` answering 2xx JSON with a `services` array selects v3; a 404 or 405
