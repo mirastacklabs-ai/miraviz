@@ -54,12 +54,17 @@ describe("gallery sources (M7)", () => {
       for (const f of walk(join(EXAMPLES, n, "data")).filter((x) => x.endsWith(".snapshot.json"))) {
         const s = JSON.parse(readFileSync(f, "utf8")) as {
           miravizSnapshot?: number;
-          provenance?: { connector?: string };
+          provenance?: { connector?: string; fetchedAt?: string };
         };
         expect(s.miravizSnapshot, f).toBe(1);
         connectors.add(s.provenance?.connector ?? "");
+        expect(s.provenance?.fetchedAt, f).toMatch(
+          /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/,
+        );
         // Snapshots never carry credentials or endpoint URLs (contracts §7).
-        expect(readFileSync(f, "utf8"), f).not.toMatch(/https?:\/\/|token|password|secret/i);
+        expect(readFileSync(f, "utf8"), f).not.toMatch(
+          /https?:\/\/|token|password|secret|\/(Users|home|private|tmp)\//i,
+        );
       }
     }
     expect([...connectors].sort()).toEqual(["jaeger", "loki", "prometheus", "pyroscope"]);

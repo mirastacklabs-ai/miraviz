@@ -36,9 +36,11 @@ test("100k-line log table scrolls smoothly (virtualized, reaches the end, no lon
   await page.addInitScript(() => {
     const w = window as unknown as { __long: number[] };
     w.__long = [];
-    new PerformanceObserver((list) => {
+    const observer = new PerformanceObserver((list) => {
       for (const e of list.getEntries()) w.__long.push(e.duration);
-    }).observe({ entryTypes: ["longtask"] });
+    });
+    observer.observe({ entryTypes: ["longtask"] });
+    (window as unknown as { __observer: PerformanceObserver }).__observer = observer;
   });
   const w = await watch(page);
   await page.goto(pathToFileURL(join(dir, "out/big.html")).href);
@@ -62,6 +64,12 @@ test("100k-line log table scrolls smoothly (virtualized, reaches the end, no lon
       await frame();
       maxRows = Math.max(maxRows, rows());
     }
+    // Long-task entries are delivered asynchronously: let two more frames pass, then drain the queue.
+    await frame();
+    await frame();
+    await new Promise((res) => setTimeout(res, 100));
+    const obs = (window as unknown as { __observer: PerformanceObserver }).__observer;
+    for (const e of obs.takeRecords()) win.__long.push(e.duration);
     const last = vp.querySelector(".mv-table-row:last-child");
     return {
       steps,
@@ -72,9 +80,10 @@ test("100k-line log table scrolls smoothly (virtualized, reaches the end, no lon
       longTasks: win.__long.slice(),
     };
   });
-  console.log(
-    `scroll: ${r.steps} steps, rows in DOM <= ${r.maxRows} of ${r.total - 1}, long tasks: ${JSON.stringify(r.longTasks)}`,
-  );
+  test.info().annotations.push({
+    type: "scroll",
+    description: `${r.steps} steps, rows in DOM <= ${r.maxRows} of ${r.total - 1}, long tasks: ${JSON.stringify(r.longTasks)}`,
+  });
   expect(r.total - 1).toBe(10_000); // the newest 10k lines (D-11)
   expect(r.maxRows).toBeLessThanOrEqual(200);
   expect(r.atEnd).toBe(true);

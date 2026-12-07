@@ -26,7 +26,8 @@ test("the gallery has one page per example, at least 10 (M7)", () => {
   expect(pages).toEqual(examples);
 });
 
-let multiTimePages = 0;
+// Pages with at least two time-axis panels: their zoom check must never be skipped (Q02).
+const MULTI_TIME = new Set(["service-health.html", "dark-dashboard.html"]);
 
 for (const file of pages) {
   test(`${file}: no console errors, no network, panels render`, async ({ page }) => {
@@ -69,8 +70,10 @@ for (const file of pages) {
       });
       return out.map(Number);
     });
-    test.skip(groups.length < 2, "fewer than two time-axis panels");
-    multiTimePages++;
+    const expected = MULTI_TIME.has(file);
+    test.skip(!expected, "fewer than two time-axis panels");
+    expect(await page.evaluate(() => "echarts" in window), "window.echarts present").toBe(true);
+    expect(groups.length, "synced time panels").toBeGreaterThanOrEqual(2);
     const bodies = page.locator("section.mv-panel .mv-body");
     const zoomOf = (i: number) =>
       bodies.nth(i).evaluate((el) => {
@@ -104,7 +107,3 @@ for (const file of pages) {
     }
   });
 }
-
-test("at least two gallery pages have synced time panels", () => {
-  expect(multiTimePages).toBeGreaterThanOrEqual(2);
-});

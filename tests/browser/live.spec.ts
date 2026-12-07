@@ -44,6 +44,8 @@ function matrix(q: QueryRange): unknown {
   };
 }
 
+const redact = (s: string): string => s.replace(/token=[^\s"&]+/g, "token=<redacted>");
+
 test.beforeAll(async () => {
   stub = createServer((req, res) => {
     const chunks: Buffer[] = [];
@@ -114,15 +116,22 @@ test.beforeAll(async () => {
   child.stderr?.on("data", (d: Buffer) => (err += d.toString("utf8")));
   for (let i = 0; i < 500 && !out.includes("\n") && child.exitCode === null; i++)
     await new Promise((r) => setTimeout(r, 20));
-  if (!out.includes("\n")) throw new Error(`serve --live did not start: ${out}${err}`);
+  if (!out.includes("\n")) throw new Error(`serve --live did not start: ${redact(out + err)}`);
   const started = JSON.parse(out.slice(0, out.indexOf("\n"))) as { url?: string };
-  if (started.url === undefined) throw new Error(`serve --live did not start: ${out}${err}`);
+  if (started.url === undefined)
+    throw new Error(`serve --live did not start: ${redact(out + err)}`);
   liveUrl = started.url;
   liveOrigin = new URL(liveUrl).origin;
 });
 
 test.afterAll(async () => {
-  child?.kill("SIGTERM");
+  if (child !== undefined && child.exitCode === null) {
+    const exited = new Promise<void>((r) => child?.once("exit", () => r()));
+    child.kill("SIGTERM");
+    await Promise.race([exited, new Promise((r) => setTimeout(r, 2000))]);
+    if (child.exitCode === null) child.kill("SIGKILL");
+  }
+  stub.closeAllConnections?.();
   await new Promise<void>((r) => stub.close(() => r()));
   rmSync(dir, { recursive: true, force: true });
 });
