@@ -384,3 +384,31 @@ describe("profile sums are order independent with fractional values (Q04/Q08)", 
     expect(b).toEqual(a);
   });
 });
+
+describe("C3a review fixes", () => {
+  it("Q06 count_over_time ends on timestamps past 2^53 (no zero-fill, sparse buckets)", () => {
+    const o = runMetric(logs([{ ts: 1e294 }, { ts: 1e294 }]), [
+      { op: "count_over_time", step: "1s" },
+    ]);
+    expect(o.series[0]?.points).toHaveLength(1);
+    expect(o.series[0]?.points[0]?.[1]).toBe(2);
+    const p = runMetric(logs([{ ts: 1e17 }, { ts: 1e17 + 4096 }]), [
+      { op: "count_over_time", step: "1s" },
+    ]);
+    expect(p.series[0]?.points.map((x) => x[1])).toEqual([1, 1]);
+  });
+  it("Q10 a filter value cannot break out of the ^(?:…)$ anchors", () => {
+    const m = met([ser({ job: "api" }, [1]), ser({ job: "web" }, [2])]);
+    for (const value of ["a)|(.*", "(a+)+"]) {
+      const e = (() => {
+        try {
+          runMetric(m, [{ op: "filter", label: "job", operator: "=~", value }]);
+          return undefined;
+        } catch (x) {
+          return x as MiravizError;
+        }
+      })();
+      expect(e?.diagnostics[0]?.code).toBe("E_SCHEMA");
+    }
+  });
+});

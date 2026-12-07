@@ -150,3 +150,115 @@ export function headText(head: Uint8Array): string {
   const t = new TextDecoder("utf-8").decode(head);
   return t.charCodeAt(0) === 0xfeff ? t.slice(1) : t;
 }
+
+/** A growable Int32Array (doubling). */
+export class IntList {
+  private buf: Int32Array;
+  length = 0;
+  constructor(capacity = 1024) {
+    this.buf = new Int32Array(Math.max(capacity, 16));
+  }
+  push(v: number): void {
+    if (this.length === this.buf.length) {
+      const next = new Int32Array(this.buf.length * 2);
+      next.set(this.buf);
+      this.buf = next;
+    }
+    this.buf[this.length++] = v;
+  }
+  at(i: number): number {
+    return this.buf[i] as number;
+  }
+  set(i: number, v: number): void {
+    this.buf[i] = v;
+  }
+  pop(): number {
+    return this.buf[--this.length] as number;
+  }
+}
+
+/** 32-bit FNV-1a step over one integer (deterministic, no seed). */
+export const fnvStep = (h: number, v: number): number => Math.imul(h ^ v, 0x01000193);
+export const FNV_SEED = 0x811c9dc5;
+
+/** Bucket of a 32-bit hash in a table of `mask + 1` buckets (a bijective mix of `h`, then the low bits). */
+export function probeSlot(h: number, mask: number): number {
+  let x = h ^ (h >>> 16);
+  x = Math.imul(x, 0x85ebca6b);
+  x ^= x >>> 13;
+  return x & mask;
+}
+
+/** Most buckets of a ProbeTable (2^22: a 16 MiB head array). */
+export const PROBE_MAX_BUCKETS = 1 << 22;
+/** Longest chain of one bucket; a fuller bucket makes the table grow, up to PROBE_MAX_BUCKETS. */
+export const PROBE_SLOT_CAP = 64;
+
+/** A deterministic hash index from a 32-bit hash to caller ids (D-130). Lookups are exact: a bucket that would pass
+ *  PROBE_SLOT_CAP entries makes the table double (as does a load factor over 3/4), so ids sharing a bucket but not a
+ *  hash are never dropped. An id is refused (not stored: it stays valid for the caller but is never found again, so
+ *  identical stacks stay unmerged, which changes no flame graph or total) only when MERGE_PROBE_CAP stored ids
+ *  already share its full 32-bit hash, as pprof's merge (D-115), or when its bucket is full at PROBE_MAX_BUCKETS.
+ *  Honest input meets neither (8-way full-hash collisions, or 64 ids in one of 4M buckets); constructed input costs at
+ *  most PROBE_SLOT_CAP hash compares and MERGE_PROBE_CAP equality checks per lookup. No JS Map, no seed. */
+export class ProbeTable {
+  private head: Int32Array;
+  private count: Uint8Array;
+  private mask: number;
+  private readonly ids = new IntList();
+  private readonly hashes = new IntList();
+  private readonly links = new IntList();
+  constructor(bits = 10) {
+    this.head = new Int32Array(1 << bits).fill(-1);
+    this.count = new Uint8Array(1 << bits);
+    this.mask = (1 << bits) - 1;
+  }
+  /** Buckets in use now (for tests). */
+  get buckets(): number {
+    return this.head.length;
+  }
+  /** The first stored id for hash `h` that `eq` accepts, else -1. */
+  find(h: number, eq: (id: number) => boolean): number {
+    const hh = h | 0;
+    for (let s = this.head[probeSlot(hh, this.mask)] as number; s >= 0; s = this.links.at(s)) {
+      if (this.hashes.at(s) === hh && eq(this.ids.at(s))) return this.ids.at(s);
+    }
+    return -1;
+  }
+  /** Stores `id` under hash `h`; false when it is refused (see the class note). */
+  add(h: number, id: number): boolean {
+    const hh = h | 0;
+    let b = probeSlot(hh, this.mask);
+    let same = 0;
+    for (let s = this.head[b] as number; s >= 0; s = this.links.at(s)) {
+      if (this.hashes.at(s) === hh) same++;
+    }
+    if (same >= MERGE_PROBE_CAP) return false;
+    while ((this.count[b] as number) >= PROBE_SLOT_CAP) {
+      if (this.head.length >= PROBE_MAX_BUCKETS) return false;
+      this.grow();
+      b = probeSlot(hh, this.mask);
+    }
+    this.link(this.ids.length, b);
+    this.ids.push(id);
+    this.hashes.push(hh);
+    if (this.ids.length > (this.head.length >>> 2) * 3 && this.head.length < PROBE_MAX_BUCKETS) {
+      this.grow();
+    }
+    return true;
+  }
+  private link(slot: number, b: number): void {
+    if (slot === this.links.length) this.links.push(this.head[b] as number);
+    else this.links.set(slot, this.head[b] as number);
+    this.head[b] = slot;
+    this.count[b] = (this.count[b] as number) + 1;
+  }
+  /** Doubles the buckets and relinks every stored slot (a bucket only splits). */
+  private grow(): void {
+    const size = this.head.length * 2;
+    this.head = new Int32Array(size).fill(-1);
+    this.count = new Uint8Array(size);
+    this.mask = size - 1;
+    for (let s = 0; s < this.ids.length; s++) this.link(s, probeSlot(this.hashes.at(s), this.mask));
+  }
+}

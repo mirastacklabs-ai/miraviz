@@ -52,10 +52,11 @@ function outside(path: string, cwd: string): MiravizError {
   });
 }
 
-function notFound(path: string, unreadable = false): MiravizError {
+function notFound(path: string, unreadable: boolean | string = false): MiravizError {
+  const why = unreadable === true ? "unreadable" : unreadable === false ? "" : unreadable;
   return new MiravizError(
     "E_FILE_NOT_FOUND",
-    unreadable ? `file "${path}" not found (unreadable)` : `file "${path}" not found`,
+    why !== "" ? `file "${path}" not found (${why})` : `file "${path}" not found`,
     { file: path },
   );
 }
@@ -89,6 +90,8 @@ function applyTypeOverride(dataset: Dataset, override: MetricType | undefined): 
 }
 
 const NOFOLLOW = (constants as { O_NOFOLLOW?: number }).O_NOFOLLOW ?? 0;
+// C3 D-Q04: a FIFO (or other special file) must not block open(); it is rejected by the isFile() check below.
+const NONBLOCK = (constants as { O_NONBLOCK?: number }).O_NONBLOCK ?? 0;
 
 /** Path rules (E_PATH, E_FILE_NOT_FOUND), size check by stat (E_FILE_TOO_LARGE), detect, parse. */
 export const parseFile: ParseFileFn = async (rawPath, opts) => {
@@ -116,13 +119,13 @@ export const parseFile: ParseFileFn = async (rawPath, opts) => {
   // One open: stat, head and the full stream all use the same descriptor (no check/use race).
   let fh: FileHandle;
   try {
-    fh = await open(real, constants.O_RDONLY | NOFOLLOW);
+    fh = await open(real, constants.O_RDONLY | NONBLOCK | NOFOLLOW);
   } catch (e) {
     throw mapFsError(e, path, opts.cwd);
   }
   try {
     const st = await fh.stat();
-    if (!st.isFile()) throw notFound(path);
+    if (!st.isFile()) throw notFound(path, st.isDirectory() ? false : "not a regular file");
     if (st.size > opts.maxBytes) {
       throw new MiravizError(
         "E_FILE_TOO_LARGE",
