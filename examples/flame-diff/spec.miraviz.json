@@ -1,0 +1,28 @@
+{
+  "version": "1",
+  "title": "CPU before and after a change",
+  "ask": "Which functions got cheaper or more expensive after the change?",
+  "data": {
+    "before": { "file": "data/before.collapsed" },
+    "after": { "file": "data/after.collapsed" }
+  },
+  "panels": [
+    {
+      "id": "diff",
+      "title": "Difference in CPU share",
+      "intent": "flame-diff",
+      "data": "after",
+      "transform": [{ "op": "diff", "baseline": "before" }],
+      "chart": "flamegraph",
+      "rationale": "Frames are coloured by how their share of the samples changed against the baseline."
+    },
+    {
+      "id": "after",
+      "title": "CPU after the change",
+      "intent": "flame",
+      "data": "after",
+      "chart": "flamegraph",
+      "rationale": "The plain flame graph of the new build, for reference."
+    }
+  ]
+}

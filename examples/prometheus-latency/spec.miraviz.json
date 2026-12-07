@@ -1,0 +1,40 @@
+{
+  "version": "1",
+  "title": "Request latency from Prometheus",
+  "ask": "How slow are the first four services, and how is latency spread over time?",
+  "data": {
+    "p95": {
+      "file": "data/p95.snapshot.json"
+    },
+    "buckets": {
+      "file": "data/buckets.snapshot.json"
+    }
+  },
+  "layout": {
+    "columns": 2
+  },
+  "panels": [
+    {
+      "id": "p95",
+      "title": "p95 latency by service",
+      "intent": "trend",
+      "data": "p95",
+      "chart": "line",
+      "encoding": {
+        "y": {
+          "unit": "seconds"
+        },
+        "color": "service"
+      },
+      "rationale": "The 95th percentile per service, computed by Prometheus from histogram buckets."
+    },
+    {
+      "id": "spread",
+      "title": "Latency distribution over time",
+      "intent": "distribution",
+      "data": "buckets",
+      "chart": "heatmap",
+      "rationale": "Each column is a moment, each row a latency bucket; colour is the request rate in it."
+    }
+  ]
+}

@@ -28,3 +28,36 @@ jobs:
       - run: pnpm test
       - name: Generated bundles are committed and up to date
         run: git diff --exit-code -- packages/render-echarts/src/bundle/echarts-bundle.generated.ts packages/html/src/generated/
+  browser:
+    # C1 (D-119): gallery + Playwright (Chromium) in the official image; the tag matches the pinned @playwright/test.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    container: mcr.microsoft.com/playwright:v1.65.2-noble
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - name: Node version is at least 22
+        run: |
+          node --version
+          test "$(node -p "process.versions.node.split('.')[0]")" -ge 22
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Generated bundles are committed and up to date
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git diff --exit-code -- packages/render-echarts/src/bundle/echarts-bundle.generated.ts packages/html/src/generated/
+      - name: Render the gallery
+        run: pnpm gallery
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gallery
+          path: gallery/
+          if-no-files-found: error
+      - name: Browser tests
+        run: pnpm test:browser
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-results
+          path: test-results/
+          if-no-files-found: ignore

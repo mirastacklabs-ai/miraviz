@@ -1,0 +1,6 @@
+main;handler;parse;regexp.compile 420
+main;handler;parse;strings.split 90
+main;handler;db.query;net.read 260
+main;handler;render;json.encode 110
+main;handler;render;template.exec 70
+main;gc;mark 50

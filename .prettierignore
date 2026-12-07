@@ -12,3 +12,4 @@ packages/render-echarts/src/bundle/echarts-bundle.generated.ts
 packages/html/src/generated/
 tests/golden/
 tests/fixtures/errors/spec-parse.miraviz.json
+examples/*/data/
