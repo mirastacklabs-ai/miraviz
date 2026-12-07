@@ -89,7 +89,13 @@ export const histRawBuckets: Rule = {
     ),
 };
 
-const SERIES_CHARTS: readonly Chart[] = ["line", "area", "area-stacked", "line-dual-axis"];
+const SERIES_CHARTS: readonly Chart[] = [
+  "line",
+  "area",
+  "area-stacked",
+  "bar-stacked",
+  "line-dual-axis",
+];
 
 export const tooManySeries: Rule = {
   id: "too-many-series",

@@ -1,0 +1,44 @@
+<svg width="600" height="320" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" baseProfile="full" viewBox="0 0 600 320">
+<rect width="600" height="320" x="0" y="0" fill="#ffffff"></rect>
+<path d="M27.3 221.2A84 84 0 1 1 172.7 221.2L164.1 216.2A74 74 0 1 0 35.9 216.2Z" fill="#e6eaef" class="p0-cls-0"></path>
+<text dominant-baseline="central" text-anchor="start" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" x="48.040476087092955" y="209.2000005441398" fill="#59636e">0%</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" x="151.96352454122555" y="209.19999945586028" fill="#59636e">100%</text>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:13px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" x="100.00200000000001" y="225.20000000000002" fill="#59636e">a</text>
+<path d="M40 159.2l120 0l0 40l-120 0Z" fill="rgb(0,0,0)" fill-opacity="0" class="p0-cls-0"></path>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:30px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;font-weight:bold;" x="100.00200000000001" y="179.20000000000002" fill="#1f2328">85%</text>
+<path d="M227.3 221.2A84 84 0 1 1 372.7 221.2L364.1 216.2A74 74 0 1 0 235.9 216.2Z" fill="#e6eaef" class="p0-cls-0"></path>
+<text dominant-baseline="central" text-anchor="start" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" x="248.03847608709293" y="209.2000005441398" fill="#59636e">0%</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" x="351.9615245412256" y="209.19999945586028" fill="#59636e">100%</text>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:13px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" x="300" y="225.20000000000002" fill="#59636e">b</text>
+<path d="M240 159.2l120 0l0 40l-120 0Z" fill="rgb(0,0,0)" fill-opacity="0" class="p0-cls-0"></path>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:30px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;font-weight:bold;" x="300" y="179.20000000000002" fill="#1f2328">20%</text>
+<path d="M427.3 221.2A84 84 0 1 1 572.7 221.2L564.1 216.2A74 74 0 1 0 435.9 216.2Z" fill="#e6eaef" class="p0-cls-0"></path>
+<text dominant-baseline="central" text-anchor="start" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" x="448.0364760870929" y="209.2000005441398" fill="#59636e">0%</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" x="551.9595245412255" y="209.19999945586028" fill="#59636e">100%</text>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:13px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" x="499.998" y="225.20000000000002" fill="#59636e">c</text>
+<path d="M440 159.2l120 0l0 40l-120 0Z" fill="rgb(0,0,0)" fill-opacity="0" class="p0-cls-0"></path>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:30px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;font-weight:bold;" x="499.998" y="179.20000000000002" fill="#1f2328">–</text>
+<path d="" fill="#059669" ecmeta_series_index="2" ecmeta_data_index="0" ecmeta_ssr_type="chart" class="p0-cls-1"></path>
+<path d="M27.3 221.2A84 84 0 1 1 183.5 170.4L173.6 171.5A74 74 0 1 0 35.9 216.2Z" fill="#2563eb" ecmeta_series_index="0" ecmeta_data_index="0" ecmeta_ssr_type="chart" class="p0-cls-2"></path>
+<path d="M227.3 221.2A84 84 0 0 1 220.1 153.2L229.6 156.3A74 74 0 0 0 235.9 216.2Z" fill="#d97706" ecmeta_series_index="1" ecmeta_data_index="0" ecmeta_ssr_type="chart" class="p0-cls-3"></path>
+<style ><![CDATA[
+.p0-cls-0:hover {
+pointer-events:none;
+}
+.p0-cls-1:hover {
+cursor:pointer;
+fill:rgba(5,165,115,1);
+}
+.p0-cls-2:hover {
+cursor:pointer;
+fill:rgba(40,108,255,1);
+}
+.p0-cls-3:hover {
+cursor:pointer;
+fill:rgba(238,130,6,1);
+}
+
+]]>
+
+</style>
+</svg>

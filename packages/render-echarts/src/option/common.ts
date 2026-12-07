@@ -36,10 +36,6 @@ export function unitOf(
   return input.panel.encoding?.y?.unit ?? inputs[0]?.data.meta.unit;
 }
 
-export function notImplemented(chart: string): never {
-  throw new MiravizError("E_INTERNAL", `chart ${chart} is not implemented`);
-}
-
 /** Estimated glyph width as a fraction of the font size (same rule as the SVG text fitting, §5.7). */
 export const CHAR_WIDTH = 0.6;
 const TIME_LABEL_CHARS = { s: 19, min: 11, day: 10 } as const;
