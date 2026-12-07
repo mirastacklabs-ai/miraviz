@@ -106,10 +106,12 @@ d("Pyroscope fetch -> render (needs scripts/it.sh test profiles)", () => {
     const s = snap("empty", "cpu");
     expect(s.data.kind).toBe("profile");
     expect(s.data.samples).toEqual([]);
+    expect(s.data.unit).toBe("cpu-ns");
     const out = join(cwd, "out-empty");
     renderOffline("empty.miraviz.json", out);
     const flame = flameOf(readFileSync(join(out, "empty.html"), "utf8"), "flame");
     expect(flame.totals.value).toBe(0);
+    expect(flame.unit).toBe("cpu-ns");
   });
 
   it("sources test reports ok for Pyroscope and the pprof-app", () => {

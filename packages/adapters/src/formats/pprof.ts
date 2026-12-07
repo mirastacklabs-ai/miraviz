@@ -4,6 +4,7 @@ import { MiravizError, protoReader } from "@miraviz/core";
 import type { Adapter, ProfileSample } from "@miraviz/core";
 import {
   MAX_STACK_DEPTH,
+  MAX_TOTAL_FRAMES,
   NO_TRUNCATION,
   STACK_DEPTH_TRUNCATION,
   addSafe,
@@ -29,39 +30,70 @@ function bad(detail: string): MiravizError {
 
 const isGzip = (b: Uint8Array): boolean => b.byteLength >= 2 && b[0] === 0x1f && b[1] === 0x8b;
 
+/** Keep-last mode for a repeated varint field: only the last `n` elements are kept (the rest are counted in
+ *  `dropped`, never decoded into BigInts), so memory stays bounded by `n` however long the field is. */
+interface Tail {
+  n: number;
+  dropped: number;
+}
+
 /** Repeated varint field: either one unpacked varint or a packed length-delimited run. More than `max`
- *  elements is E_PARSE. */
+ *  elements is E_PARSE; with `tail`, the first elements beyond the last `tail.n` are dropped instead. */
 function pushVarints(
   out: bigint[],
   f: { wireType: number; value: bigint | Uint8Array },
   max: number,
   what: string,
+  tail?: Tail,
 ): void {
   const room = (): void => {
-    if (out.length >= max) throw bad(`sample has more than ${max} ${what}`);
+    if (!tail && out.length >= max) throw bad(`sample has more than ${max} ${what}`);
+  };
+  const trim = (): void => {
+    if (tail && out.length > 2 * tail.n) {
+      tail.dropped += out.length - tail.n;
+      out.splice(0, out.length - tail.n);
+    }
   };
   if (typeof f.value === "bigint") {
     room();
     out.push(f.value);
+    trim();
     return;
   }
   const b = f.value;
+  // Pass 1 (no allocation): validate varint lengths and count elements.
+  let count = 0;
+  let run = 0;
+  for (let i = 0; i < b.length; i++) {
+    if ((b[i] as number) & 0x80) {
+      if (++run >= 10) throw bad("varint longer than 10 bytes");
+    } else {
+      count++;
+      run = 0;
+    }
+  }
+  if (run !== 0) throw bad("truncated packed varint");
+  const skip = tail ? Math.max(0, count - tail.n) : 0;
+  if (tail) tail.dropped += skip;
+  let seen = 0;
   let v = 0n;
   let shift = 0n;
   for (let i = 0; i < b.length; i++) {
     const byte = b[i] as number;
-    v |= BigInt(byte & 0x7f) << shift;
+    if (seen >= skip) v |= BigInt(byte & 0x7f) << shift;
     if (byte & 0x80) {
       shift += 7n;
-      if (shift > 63n) throw bad("varint longer than 10 bytes");
     } else {
-      room();
-      out.push(v);
+      if (seen++ >= skip) {
+        room();
+        out.push(v);
+      }
       v = 0n;
       shift = 0n;
     }
   }
-  if (shift !== 0n) throw bad("truncated packed varint");
+  trim();
 }
 
 function readSampleType(msg: Uint8Array): { type: number; unit: number } {
@@ -161,17 +193,24 @@ function decode(buf: Uint8Array): {
   const samples: ProfileSample[] = [];
   const cut = { hit: false };
   let total = 0;
+  let frameBudget = MAX_TOTAL_FRAMES;
   for (const msg of sampleMsgs) {
     const locIds: bigint[] = [];
+    const tail: Tail = { n: MAX_STACK_DEPTH, dropped: 0 };
     const vals: bigint[] = [];
     const sr = protoReader(msg);
     for (let g = sr.next(); g !== null; g = sr.next()) {
-      // The location list is held whole (it is bounded by maxBytes) and cut below, keeping the root-most frames.
-      if (g.field === 1) pushVarints(locIds, g, Number.MAX_SAFE_INTEGER, "locations");
+      // Location ids are leaf-first: only the last MAX_STACK_DEPTH (the root-most) are decoded and kept; the
+      // dropped leaf-side ids are not validated against the location table (D-115).
+      if (g.field === 1) pushVarints(locIds, g, Number.MAX_SAFE_INTEGER, "locations", tail);
       else if (g.field === 2) pushVarints(vals, g, sampleTypes.length, "values (sample types)");
     }
     // The pprof spec allows a short value list: missing values are 0.
     const raw = idx < vals.length ? BigInt.asIntN(64, vals[idx] as bigint) : 0n;
+    if (locIds.length > MAX_STACK_DEPTH) {
+      tail.dropped += locIds.length - MAX_STACK_DEPTH;
+      locIds.splice(0, locIds.length - MAX_STACK_DEPTH);
+    }
     if (raw <= 0n || locIds.length === 0) continue;
     if (raw > BigInt(Number.MAX_SAFE_INTEGER)) throw bad("sample value is too large");
     const stack: string[] = [];
@@ -181,9 +220,14 @@ function decode(buf: Uint8Array): {
       for (const fr of framesOf(locIds[i] as bigint)) stack.push(fr);
       if (stack.length > MAX_STACK_DEPTH) break; // the root-most MAX_STACK_DEPTH frames are kept
     }
-    if (stack.length > MAX_STACK_DEPTH) {
-      stack.length = MAX_STACK_DEPTH;
+    const cutHere = stack.length > MAX_STACK_DEPTH;
+    if (stack.length > MAX_STACK_DEPTH) stack.length = MAX_STACK_DEPTH;
+    if (tail.dropped > 0 || cutHere) cut.hit = true;
+    // Total-frames budget across samples (Q02): inlined-line expansion can multiply frames far past the input size.
+    frameBudget -= stack.length;
+    if (frameBudget < 0) {
       cut.hit = true;
+      break;
     }
     const value = scaled(Number(raw), scale, unit, "pprof");
     total = addSafe(total, value, "pprof");

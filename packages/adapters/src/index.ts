@@ -40,6 +40,7 @@ export { ADAPTERS } from "./registry.js";
 export { detectFormat } from "./detect.js";
 export { parseFile, parseStream } from "./parse.js";
 export { inferMetricType, inferUnit } from "./infer.js";
+export { unitInfo } from "./formats/profile-common.js";
 export { pprofAdapter } from "./formats/pprof.js";
 export { collapsedAdapter } from "./formats/collapsed.js";
 export { speedscopeAdapter } from "./formats/speedscope.js";

@@ -1024,10 +1024,13 @@ Profile connector notes (PR4):
   truncation); profile caps are applied by the summary/render stages (D-79).
 
 PR5 additions (D-115, D-116, D-117):
-- **Empty Pyroscope match:** a profile with no samples (real Pyroscope sends 6 bytes) is an empty `ProfileData` whose unit
-  comes from the profile type, not `F_QUERY`.
+- **Empty Pyroscope match:** a profile with no samples (real Pyroscope sends 6 bytes) is an empty `ProfileData`; when the
+  profile has no usable sample-type unit its unit comes from the profile type (`unitInfo`: every time unit is `cpu-ns`). A
+  zero-length 200 body stays `F_QUERY`.
 - **Deep stacks:** the pprof and `.cpuprofile` adapters keep the root-most 100 000 frames, cut the leaf side and add
-  `maxStackDepth` (max 100000) to `truncation.hits`; no `F_QUERY`, no separate sample cap. `LimitName` gains
+  `maxStackDepth` (max 100000) to `truncation.hits`; no `F_QUERY`, no separate sample cap. pprof location ids are read
+  keep-last (the dropped leaf-side ids are not validated). A budget of 10 000 000 frames across all samples drops later
+  samples and flags `maxStackDepth`. Older builds reject snapshots carrying `maxStackDepth`. `LimitName` gains
   `maxStackDepth`; `FetchLimitName` is the subset configurable in `FetchLimits` (used by trace helpers).
 - **Guards:** a non-object `query` is `F_QUERY`; `HttpRequest.extraTimeoutMs` is clamped to ≤ 60 000 ms; the pprof adapter
   destroys its input stream in a `finally`.

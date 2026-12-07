@@ -47,7 +47,7 @@ export const elasticsearchConnector: Connector = {
 
   async fetch(req: ConnectorRequest): Promise<ConnectorResult> {
     const { source, limits, http, signal } = req;
-    const q = req.query as {
+    const q = (isObj(req.query) ? req.query : {}) as {
       index?: unknown;
       query?: unknown;
       timeField?: unknown;

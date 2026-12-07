@@ -51,6 +51,10 @@ export function unitInfo(unit: string): { unit: ProfileUnit; scale: number } {
  *  with `STACK_DEPTH_TRUNCATION` (plan §5.3, D-115). */
 export const MAX_STACK_DEPTH = 100_000;
 
+/** Total frames held across all samples of one profile (after inlined-line expansion). Samples past the budget are
+ *  dropped and flagged with `maxStackDepth` (D-115). */
+export const MAX_TOTAL_FRAMES = 10_000_000;
+
 export const STACK_DEPTH_TRUNCATION: Truncation = {
   truncated: true,
   hits: [{ limit: "maxStackDepth", max: MAX_STACK_DEPTH }],

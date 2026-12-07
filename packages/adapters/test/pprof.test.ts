@@ -211,6 +211,39 @@ describe("pprof adapter", () => {
         100_000,
       );
     });
+    it("a multi-MB packed location run keeps only the last (root-most) 100k and is flagged (Q01)", async () => {
+      // 5M one-byte varints (5 MB). Leaf-first: the first entries are leaf-side and dropped without decoding.
+      const n = 5_000_000;
+      const locs: bigint[] = new Array<bigint>(n).fill(1n);
+      locs[0] = 3n; // leaf "helper" is on the dropped side
+      locs[n - 1] = 2n; // root-most kept entry
+      const s = { locs, values: [1n, 1n], packed: true };
+      const r = await parse(cpuPprof({ samples: [s] }), { ...OPTS, maxBytes: 64 * 1024 * 1024 });
+      const st = (r.dataset as { samples: Array<{ stack: string[] }> }).samples[0]?.stack ?? [];
+      expect(st).toHaveLength(100_000);
+      expect(st[0]).toBe("work");
+      expect(st[1]).toBe("main");
+      expect(st).not.toContain("helper");
+      expect(r.dataset.truncation.hits).toEqual([{ limit: "maxStackDepth", max: 100_000 }]);
+    }, 60_000);
+    it("an unpacked location list longer than the cap is cut the same way", async () => {
+      const locs: bigint[] = new Array<bigint>(250_001).fill(1n);
+      locs[0] = 3n;
+      const r = await parse(cpuPprof({ samples: [{ locs, values: [1n, 1n] }] }));
+      const st = (r.dataset as { samples: Array<{ stack: string[] }> }).samples[0]?.stack ?? [];
+      expect(st).toHaveLength(100_000);
+      expect(st).not.toContain("helper");
+    });
+    it("a total-frames budget stops inlined-line amplification and flags maxStackDepth (Q02)", async () => {
+      const funcs = Array.from({ length: 100_000 }, () => 1n);
+      const locations: Array<[bigint, bigint, bigint[]]> = [[1n, 1n, funcs]];
+      const sample = { locs: [1n], values: [1n, 1n], packed: true };
+      const r = await parse(
+        cpuPprof({ locations, samples: Array.from({ length: 101 }, () => sample) }),
+      );
+      expect((r.dataset as { samples: unknown[] }).samples).toHaveLength(100); // 10M frames kept
+      expect(r.dataset.truncation.hits).toEqual([{ limit: "maxStackDepth", max: 100_000 }]);
+    }, 60_000);
     it("E_PARSE: sample value that is too large or sums past 2^53", async () => {
       const big = 2n ** 53n;
       expect(await code(parse(cpuPprof({ samples: [{ locs: [1n], values: [1n, big] }] })))).toBe(

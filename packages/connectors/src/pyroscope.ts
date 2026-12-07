@@ -14,6 +14,7 @@ import type {
   ProbeResult,
   ResolvedSource,
 } from "@miraviz/core";
+import { unitInfo } from "@miraviz/adapters";
 import { fetchError } from "./errors.js";
 import { ERROR_SNIFF_BYTES, guardProbe, isObj, parsePprofBody, requireRange } from "./shared.js";
 
@@ -39,8 +40,7 @@ function splitQuery(source: ResolvedSource, query: unknown): { type: string; sel
 
 /** Unit of a Pyroscope profile type id `<name>:<sample type>:<sample unit>:<period type>:<period unit>`. */
 function unitOfType(type: string): "cpu-ns" | "bytes" | "count" {
-  const unit = type.split(":")[2];
-  return unit === "nanoseconds" ? "cpu-ns" : unit === "bytes" ? "bytes" : "count";
+  return unitInfo(type.split(":")[2] ?? "").unit;
 }
 
 /** True when `body` is a well-formed protobuf message whose every field is a length-delimited field 1. */
@@ -79,27 +79,14 @@ export const pyroscopeConnector: Connector = {
       },
       signal,
     );
-    // D-115: nothing matched. A zero-length application/proto body is an empty profile dataset (not an error; any
-    // other empty 200 stays F_QUERY); a pprof with no samples already parses to one.
-    if (
-      res.body.byteLength === 0 &&
-      (res.headers["content-type"] ?? "").toLowerCase().startsWith("application/proto")
-    ) {
-      return {
-        dataset: {
-          kind: "profile",
-          unit: unitOfType(type),
-          samples: [],
-          truncation: { truncated: false, hits: [] },
-        },
-        format: "pprof",
-        truncation: { truncated: false, hits: [] },
-      };
-    }
     const parsed = await parsePprofBody(source, res.body, limits);
     // Real Pyroscope 2.5.1 answers "nothing matched" with a 6-byte profile (empty sample type, no samples): the
     // adapter reads it as unit `count`, so an empty result takes its unit from the profile type instead.
-    if (parsed.dataset.kind === "profile" && parsed.dataset.samples.length === 0) {
+    if (
+      parsed.dataset.kind === "profile" &&
+      parsed.dataset.samples.length === 0 &&
+      parsed.dataset.unit === "count" // no usable sample-type unit in the profile itself
+    ) {
       return { ...parsed, dataset: { ...parsed.dataset, unit: unitOfType(type) } };
     }
     return parsed;

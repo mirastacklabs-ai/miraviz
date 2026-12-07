@@ -12,7 +12,7 @@ import type {
   ResolvedSource,
 } from "@miraviz/core";
 import { isFetchError, type FetchError } from "@miraviz/core";
-import { ERROR_SNIFF_BYTES, formatSeconds, once, requireRange } from "./shared.js";
+import { ERROR_SNIFF_BYTES, formatSeconds, isObj, once, requireRange } from "./shared.js";
 import { backendError, backendMessage, fetchError, wrapAdapterError } from "./errors.js";
 
 export { formatSeconds };
@@ -54,7 +54,7 @@ export const prometheusConnector: Connector = {
 
   async fetch(req: ConnectorRequest): Promise<ConnectorResult> {
     const { source, query, limits, http, signal } = req;
-    const expr = (query as { expr?: unknown }).expr;
+    const expr = isObj(query) ? query["expr"] : undefined;
     if (typeof expr !== "string" || expr === "") {
       throw fetchError(
         source,

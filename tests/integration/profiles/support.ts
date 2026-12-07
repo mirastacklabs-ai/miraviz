@@ -106,13 +106,15 @@ export async function fetchComplete(
   read: () => number,
 ): Promise<void> {
   let last = 0;
+  let lastOut = "";
   for (let i = 0; i < 30; i++) {
     const f = cli(cwd, ["fetch", spec]);
-    if (f.code === 0) {
-      last = read();
-      if (last === total) return;
-    }
+    lastOut = `exit ${String(f.code)}\n${f.out}${f.err}`;
+    // Ingestion lag shows as a short total only; any fetch error is a real failure, not something to wait out.
+    if (f.code !== 0) throw new Error(`fetch failed: ${lastOut}`);
+    last = read();
+    if (last === total) return;
     await new Promise((r) => setTimeout(r, 2000));
   }
-  throw new Error(`Pyroscope never reached ${total} (last ${last})`);
+  throw new Error(`Pyroscope never reached ${total} (last ${last}); last CLI output: ${lastOut}`);
 }

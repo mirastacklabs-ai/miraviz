@@ -113,6 +113,7 @@ d("serve --live on Pyroscope (needs scripts/it.sh test profiles)", () => {
     expect(r.status, r.text.slice(0, 300)).toBe(200);
     const p = r.json as unknown as Payload;
     expect(p.data.widget.totals.value).toBe(0);
+    expect(p.data.widget.unit).toBe("cpu-ns");
     expect(p.data.widget.nodes.length).toBeLessThanOrEqual(1);
   });
 
@@ -146,14 +147,19 @@ d("serve --live on pprof-http (needs scripts/it.sh test profiles)", () => {
   });
 
   it("capturing again re-fetches: a fresh cpu capture with Go frames, no time range", async () => {
-    for (let i = 0; i < 2; i++) {
+    // A real re-fetch is a new 2 s capture of a live workload: the flame data differs between captures (a cached
+    // or replayed payload would be byte-identical).
+    const captures: string[] = [];
+    for (let i = 0; i < 3; i++) {
       const r = await panel(app, "cpu", {});
       expect(r.status, r.text.slice(0, 300)).toBe(200);
       const p = r.json as unknown as Payload;
       expect(p.data.range).toBeNull();
       expect(p.data.widget.totals.value).toBeGreaterThan(0);
       expect(p.data.widget.names).toContain("main.fib");
+      captures.push(JSON.stringify(p.data.widget));
     }
+    expect(new Set(captures).size).toBeGreaterThan(1);
     const h = (await panel(app, "heap", {})).json as unknown as Payload;
     expect(h.data.widget.unit).toBe("bytes");
     expect(h.data.widget.totals.value).toBeGreaterThan(0);

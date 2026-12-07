@@ -66,7 +66,7 @@ export function requireRange(
 }
 
 export function requireExpr(source: ResolvedSource, label: string, query: unknown): string {
-  const expr = (query as { expr?: unknown }).expr;
+  const expr = isObj(query) ? query["expr"] : undefined;
   if (typeof expr !== "string" || expr === "") {
     throw fetchError(source, "F_QUERY", `${source.name}: ${label} query needs a non-empty expr`);
   }
@@ -163,7 +163,7 @@ export function traceIdOf(
   label: string,
   query: unknown,
 ): string | undefined {
-  const id = (query as { traceId?: unknown }).traceId;
+  const id = isObj(query) ? query["traceId"] : undefined;
   if (id === undefined) return undefined;
   if (typeof id !== "string" || !TRACE_ID_RE.test(id)) {
     throw fetchError(
@@ -181,7 +181,7 @@ export function requireField(
   query: unknown,
   field: string,
 ): string {
-  const v = (query as Record<string, unknown>)[field];
+  const v = isObj(query) ? query[field] : undefined;
   if (typeof v !== "string" || v === "") {
     throw fetchError(
       source,
@@ -194,7 +194,7 @@ export function requireField(
 
 /** Number of traces a search may return: the effective limit (query.limit applied as min()), at least 1. */
 export function searchLimit(limits: FetchLimits, query: unknown): number {
-  const lim = (query as { limit?: unknown }).limit;
+  const lim = isObj(query) ? query["limit"] : undefined;
   const n =
     typeof lim === "number" && Number.isFinite(lim)
       ? Math.min(lim, limits.maxTracesPerSearch)

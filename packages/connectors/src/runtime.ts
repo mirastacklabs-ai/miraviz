@@ -20,6 +20,7 @@ import {
 import { fetchError, preSourceError, rescrub, wrapAdapterError } from "./errors.js";
 import { createSharedHttp, type SharedHttp } from "./http.js";
 import { CONNECTORS } from "./registry.js";
+import { isObj } from "./shared.js";
 import { resolveSource } from "./source.js";
 
 export interface RuntimeOptions {
@@ -34,7 +35,7 @@ export interface RuntimeOptions {
 /** §3.5: `query.limit` applies as min() to the source limit it governs. */
 export function effectiveLimits(source: ResolvedSource, query: QueryObject): FetchLimits {
   const limits: FetchLimits = { ...source.limits };
-  const lim = (query as { limit?: unknown }).limit;
+  const lim = isObj(query) ? query["limit"] : undefined;
   if (typeof lim === "number" && Number.isFinite(lim)) {
     switch (source.type) {
       case "loki":

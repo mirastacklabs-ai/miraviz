@@ -2,6 +2,7 @@ import { MiravizError, streamJsonArray } from "@miraviz/core";
 import type { Adapter, JsonValue, ProfileSample } from "@miraviz/core";
 import {
   MAX_STACK_DEPTH,
+  MAX_TOTAL_FRAMES,
   NO_TRUNCATION,
   STACK_DEPTH_TRUNCATION,
   addSafe,
@@ -75,33 +76,41 @@ export const cpuprofileAdapter: Adapter = {
     if (samples.length !== deltas.length) throw bad("samples and timeDeltas differ in length");
     for (const [c, p] of children) if (!parent.has(c)) parent.set(c, p);
 
-    // Walks up from the node until a cached ancestor stack (or the root); builds the stack from it.
-    const stacks = new Map<number, string[]>();
-    let cut = false;
-    const stackOf = (id: number): string[] => {
-      const cached = stacks.get(id);
-      if (cached) return cached;
+    // Per node (memoised for every node on a walked chain, so the walks are amortised linear): depth, and `anc`,
+    // the node whose stack is this node's kept (root-most MAX_STACK_DEPTH) stack. A node deeper than the cap
+    // shares the array of its depth-cap ancestor.
+    const info = new Map<number, { depth: number; anc: number }>();
+    const resolve = (id: number): { depth: number; anc: number } => {
+      const known = info.get(id);
+      if (known) return known;
       const chain: number[] = [];
-      let base: string[] = [];
       const seen = new Set<number>();
-      for (let cur: number | undefined = id; cur !== undefined; cur = parent.get(cur)) {
-        const hit = stacks.get(cur);
-        if (hit) {
-          base = hit;
-          break;
-        }
+      let cur: number | undefined = id;
+      for (; cur !== undefined && !info.has(cur); cur = parent.get(cur)) {
         if (!names.has(cur)) throw bad(`unknown node id ${cur}`);
         if (seen.has(cur)) throw bad(`node ${cur} is its own ancestor`);
         seen.add(cur);
         chain.push(cur);
       }
-      const out = base.slice();
-      for (let k = chain.length - 1; k >= 0; k--) out.push(names.get(chain[k] as number) as string);
-      if (out.length > MAX_STACK_DEPTH) {
-        out.length = MAX_STACK_DEPTH; // keep the root-most frames, drop the leaf-most, flag
-        cut = true;
+      let up = cur === undefined ? undefined : info.get(cur);
+      for (let k = chain.length - 1; k >= 0; k--) {
+        const n = chain[k] as number;
+        const depth = (up?.depth ?? 0) + 1;
+        up = { depth, anc: depth <= MAX_STACK_DEPTH ? n : (up as { anc: number }).anc };
+        info.set(n, up);
       }
-      stacks.set(id, out);
+      return info.get(id) as { depth: number; anc: number };
+    };
+    const stacks = new Map<number, string[]>(); // only for nodes that carry kept samples
+    const stackOf = (anc: number): string[] => {
+      const hit = stacks.get(anc);
+      if (hit) return hit;
+      const out: string[] = [];
+      for (let c: number | undefined = anc; c !== undefined; c = parent.get(c)) {
+        out.push(names.get(c) as string);
+      }
+      out.reverse();
+      stacks.set(anc, out);
       return out;
     };
 
@@ -110,16 +119,28 @@ export const cpuprofileAdapter: Adapter = {
     // each is a flat array of numbers.
     const byNode = new Map<number, ProfileSample>();
     let total = 0;
+    let cut = false;
+    let frameBudget = MAX_TOTAL_FRAMES;
     samples.forEach((id, i) => {
       const ns = scaled(deltas[i] as number, 1000, "cpu-ns", "cpuprofile");
+      const r = resolve(id); // also validates the node
+      if (ns <= 0) return;
       const hit = byNode.get(id);
-      if (ns <= 0) {
-        stackOf(id); // still validates the node
+      if (hit) {
+        total = addSafe(total, ns, "cpuprofile");
+        hit.value += ns;
         return;
       }
+      const had = stacks.has(r.anc);
+      const stack = stackOf(r.anc);
+      if (!had) frameBudget -= stack.length;
+      if (frameBudget < 0) {
+        cut = true; // total-frames budget spent: later nodes are dropped (D-115)
+        return;
+      }
+      if (r.depth > MAX_STACK_DEPTH) cut = true; // only for kept samples
       total = addSafe(total, ns, "cpuprofile");
-      if (hit) hit.value += ns;
-      else byNode.set(id, { stack: stackOf(id), value: ns });
+      byNode.set(id, { stack, value: ns });
     });
     return {
       format: "cpuprofile",

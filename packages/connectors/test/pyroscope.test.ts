@@ -168,27 +168,28 @@ describe("pyroscope fetch", () => {
     },
   );
 
-  it("an empty response body (nothing matched) is an empty profile dataset, unit from the type (D-115)", async () => {
-    const x = h("pyroscope", [
-      select({ status: 200, headers: { "content-type": "application/proto" }, body: "" }),
-    ]);
-    const r = await run(pyroscopeConnector, x, { query: QUERY });
-    x.fake.assertDone();
-    expect(r.dataset).toEqual({
-      kind: "profile",
-      unit: "cpu-ns",
-      samples: [],
-      truncation: { truncated: false, hits: [] },
-    });
+  it("an empty profile takes its unit from the type (bytes, microseconds -> cpu-ns), D-115", async () => {
+    const empty = Uint8Array.from([0x0a, 0, 0x32, 0, 0x5a, 0]);
     const y = h("pyroscope", [
       select(
-        { status: 200, headers: { "content-type": "application/proto" }, body: "" },
+        { status: 200, headers: { "content-type": "application/proto" }, bodyBase64: b64(empty) },
         "memory:inuse_space:bytes:space:bytes",
         "{}",
       ),
     ]);
     const r2 = await run(pyroscopeConnector, y, { query: "memory:inuse_space:bytes:space:bytes" });
     expect(r2.dataset).toMatchObject({ unit: "bytes", samples: [] });
+    const z = h("pyroscope", [
+      select(
+        { status: 200, headers: { "content-type": "application/proto" }, bodyBase64: b64(empty) },
+        "wall:wall:microseconds:wall:microseconds",
+        "{}",
+      ),
+    ]);
+    const r3 = await run(pyroscopeConnector, z, {
+      query: "wall:wall:microseconds:wall:microseconds",
+    });
+    expect(r3.dataset).toMatchObject({ unit: "cpu-ns", samples: [] });
   });
 
   it.each([
