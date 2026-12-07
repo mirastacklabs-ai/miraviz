@@ -1,8 +1,8 @@
 // Owning task: P8 (fetch command: connectors to snapshots). Contracts §5.10 "fetch", §7, §9.
 import { execFile } from "node:child_process";
-import { constants } from "node:fs";
+import { accessSync, constants, realpathSync, statSync } from "node:fs";
 import { open } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { delimiter, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type {
   ConnectorType,
   Dataset,
@@ -72,14 +72,57 @@ function countOf(d: Dataset): number {
 
 const GITIGNORE_MAX_BYTES = 1_048_576;
 
+const realOr = (p: string): string => {
+  try {
+    return realpathSync(p);
+  } catch {
+    return resolve(p);
+  }
+};
+const insideOrEqual = (root: string, p: string): boolean => {
+  const r = relative(root, p);
+  return r === "" || (r !== ".." && !r.startsWith(".." + sep) && !isAbsolute(r));
+};
+
+/** C3b review Q01 (D-146): the git binary for the ignore probe, as an absolute path, so a `git` planted in a cloned
+ *  repository never runs. Only absolute PATH entries outside cwd count (empty, relative, cwd-equal and inside-cwd
+ *  entries are skipped); the first regular, executable `git` file wins. null on win32 (where the OS may search cwd
+ *  first) and when none is found: the lexical check decides then. */
+export function resolveGitPath(
+  cwd: string,
+  pathEnv: string | undefined,
+  platform: string,
+): string | null {
+  if (platform === "win32") return null;
+  const root = realOr(cwd);
+  const lexRoot = resolve(cwd);
+  for (const dir of (pathEnv ?? "").split(delimiter)) {
+    if (dir === "" || !isAbsolute(dir)) continue;
+    if (insideOrEqual(lexRoot, resolve(dir)) || insideOrEqual(root, realOr(dir))) continue;
+    const bin = join(dir, "git");
+    try {
+      if (!statSync(bin).isFile()) continue;
+      accessSync(bin, constants.X_OK);
+      return bin;
+    } catch {
+      continue;
+    }
+  }
+  return null;
+}
+
 /** A2-Q03 (D-146): asks git whether a snapshot path is ignored. Fixed arguments, no shell, a short timeout, and the
  *  repository's fsmonitor hook disabled; local only (no network). true/false from exit 0/1; null when git is missing,
  *  cwd is not a work tree, or git fails or times out: the lexical check decides then. */
 function gitIgnored(cwd: string): Promise<boolean | null> {
+  // fetch is not on the render path; PATH only locates the git binary (Q01), it never reaches output.
+  // eslint-disable-next-line no-restricted-syntax
+  const git = resolveGitPath(cwd, process.env["PATH"], process.platform);
+  if (git === null) return Promise.resolve(null);
   return new Promise((done) => {
     try {
       execFile(
-        "git",
+        git,
         ["-c", "core.fsmonitor=false", "check-ignore", "-q", "--", GIT_PROBE_PATH],
         { cwd, timeout: GIT_TIMEOUT_MS, windowsHide: true, maxBuffer: 65536 },
         (err) => {

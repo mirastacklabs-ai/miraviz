@@ -139,6 +139,8 @@ export const elasticsearchConnector: Connector = {
           limitHit = true;
           break;
         }
+        // Defensive (C3b review Q06): unreachable while later pages are capped at the bytes left (A-Q03); kept so a
+        // change there can never let the page sum pass maxResponseBytes (D-56).
         if (!first && totalBytes + res.body.byteLength > limits.maxResponseBytes) {
           limitHit = true;
           break;

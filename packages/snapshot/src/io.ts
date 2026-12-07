@@ -87,9 +87,7 @@ export const readSnapshot: ReadSnapshotFn = async (path, cwd) => {
       const st = await fh.stat();
       if (!st.isFile()) throw notFound();
       if (st.size > MAX_FILE_BYTES) throw tooLarge(shown, st.size);
-      const buf = await fh.readFile();
-      if (buf.byteLength > MAX_FILE_BYTES) throw tooLarge(shown, buf.byteLength);
-      bytes = buf;
+      bytes = await readBounded(fh, st.size, shown);
     } finally {
       await fh.close().catch(() => undefined);
     }
@@ -104,6 +102,31 @@ export const readSnapshot: ReadSnapshotFn = async (path, cwd) => {
     throw withFile(e, shown);
   }
 };
+
+/** C3b review Q03: reads the descriptor to EOF into one buffer, never past MAX_FILE_BYTES + 1 bytes (a file that grew
+ *  after its fstat is refused, not read whole). Starts at the fstat size + 1 and grows only if the file did. */
+async function readBounded(
+  fh: { read(b: Buffer, o: number, l: number, p: null): Promise<{ bytesRead: number }> },
+  size: number,
+  shown: string,
+): Promise<Uint8Array> {
+  const cap = MAX_FILE_BYTES + 1;
+  let buf = Buffer.alloc(Math.min(size + 1, cap));
+  let n = 0;
+  for (;;) {
+    if (n === buf.length) {
+      if (n >= cap) break;
+      const next = Buffer.alloc(Math.min(cap, Math.max(buf.length * 2, 65536)));
+      buf.copy(next, 0, 0, n);
+      buf = next;
+    }
+    const { bytesRead } = await fh.read(buf, n, buf.length - n, null);
+    if (bytesRead === 0) break;
+    n += bytesRead;
+  }
+  if (n > MAX_FILE_BYTES) throw tooLarge(shown, n, true);
+  return buf.subarray(0, n);
+}
 
 /** realpath of the nearest existing ancestor (a dangling symlink counts as outside). */
 async function realAncestor(dir: string, shown: string): Promise<string> {

@@ -71,6 +71,10 @@ Values come only from:
 No other environment variable is ever read, so a `miraviz.sources.json` from a cloned repository cannot send, say,
 `GITHUB_TOKEN` to its URL. Keep `.env.local` out of git.
 
+`MIRAVIZ_*` variables are not protected that way: any `MIRAVIZ_*` variable exported in your shell can be named by any
+`miraviz.sources.json`, including one in a repository you clone, and is sent to the host that file names. Prefer a
+per-project `.env.local`; export `MIRAVIZ_*` only for CI or a single command, not globally in a shell profile.
+
 Only the sources a command actually uses are resolved, so a missing variable for an unused source never fails. For a used
 source, a name that is neither in `.env.local` nor `MIRAVIZ_`-prefixed is `E_SOURCES_CONFIG` (`env var <NAME> is not
 allowed`, with the rule); a missing `MIRAVIZ_` variable or an empty value is `F_AUTH` (`env var <NAME> is not set`; the

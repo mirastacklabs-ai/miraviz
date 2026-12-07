@@ -124,6 +124,17 @@ function checkHeader(source: string, hn: string, seen: Set<string>): string {
   return lower;
 }
 
+/** U3 (D-141) and C3b review Q04 (D-144): a secret sent verbatim in a header (`headersEnv`, bearer token, API key)
+ *  must be printable ASCII; else F_AUTH naming only the variable, never the value. */
+function headerSafe(envName: string, value: string): void {
+  if (!HEADER_VALUE.test(value)) {
+    throw preSourceError(
+      "F_AUTH",
+      `env var ${envName} holds a value that is not a valid header value (printable ASCII only)`,
+    );
+  }
+}
+
 /** Resolves env-var names to values. Throws FetchError F_AUTH on a missing or empty variable, and MiravizError
  *  E_SOURCES_CONFIG on a config rule (U1 env allowlist, U1 plain http, A2-Q05 limits). `env` must come from loadEnv. */
 export function resolveSource(
@@ -184,12 +195,7 @@ export function resolveSource(
   for (const [hn, envName] of Object.entries(def.headersEnv ?? {})) {
     const lower = checkHeader(name, hn, seen);
     const value = envValue(env, name, `/headersEnv/${escapeToken(hn)}`, envName);
-    if (!HEADER_VALUE.test(value)) {
-      throw preSourceError(
-        "F_AUTH",
-        `env var ${envName} holds a value that is not a valid header value (printable ASCII only)`,
-      );
-    }
+    headerSafe(envName, value);
     secrets.push(value);
     headers[lower] = value;
   }
@@ -208,6 +214,7 @@ export function resolveSource(
     }
     case "bearer": {
       const token = envValue(env, name, "/auth/tokenEnv", auth.tokenEnv);
+      headerSafe(auth.tokenEnv, token);
       secrets.push(token);
       headers["authorization"] = `Bearer ${token}`;
       break;
@@ -217,6 +224,7 @@ export function resolveSource(
         throw preSourceError("F_AUTH", `${name}: apikey auth is only valid for elasticsearch`);
       }
       const key = envValue(env, name, "/auth/keyEnv", auth.keyEnv);
+      headerSafe(auth.keyEnv, key);
       secrets.push(key);
       headers["authorization"] = `ApiKey ${key}`;
       break;

@@ -259,3 +259,26 @@ describe("U2 .env.local symlink and special files", () => {
     expect(() => loadEnv(cwd)).toThrow(/\.env\.local is not a regular file/);
   });
 });
+
+describe("C3b review Q04: bearer and apikey values must be valid header values", () => {
+  it.each<[string, SourceDef]>([
+    ["bearer", bearer("MIRAVIZ_TOK")],
+    [
+      "apikey",
+      {
+        type: "elasticsearch",
+        url: HTTPS,
+        auth: { type: "apikey", keyEnv: "MIRAVIZ_TOK" },
+      } as SourceDef,
+    ],
+  ])("%s: CR/LF or non-ASCII is F_AUTH naming only the variable", (_n, def) => {
+    for (const bad of ["tok\r\nX-Evil: 1", "tök-secret"]) {
+      const e = fetchErr(() => resolveSource("s", def, { MIRAVIZ_TOK: bad }));
+      expect(e.code).toBe("F_AUTH");
+      expect(e.message).toContain("MIRAVIZ_TOK");
+      expect(e.message).not.toContain("Evil");
+      expect(e.message).not.toContain("tök");
+    }
+    expect(() => resolveSource("s", def, { MIRAVIZ_TOK: "ok-token_1.2~/+=" })).not.toThrow();
+  });
+});

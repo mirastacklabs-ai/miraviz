@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -11,7 +12,7 @@ import {
 import { execFileSync, spawnSync } from "node:child_process";
 import { statSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   FetchError,
@@ -846,6 +847,25 @@ describe("fetch: C3b A2-Q03 .miraviz ignore check", () => {
     put(".gitignore", "!.miraviz/keep\n.miraviz/\n");
     expect((await exec(["fetch", "s.miraviz.json", "--json"])).json.diagnostics).toEqual([]);
   });
+  it.skipIf(process.platform === "win32")(
+    "C3b review Q01: a git planted in cwd never runs, even with . and cwd on PATH",
+    async () => {
+      setup();
+      const planted = join(cwd, "git");
+      writeFileSync(planted, '#!/bin/sh\necho ran > "$PWD/planted-ran"\nexit 0\n');
+      chmodSync(planted, 0o755);
+      const before = process.env["PATH"];
+      process.env["PATH"] = [".", cwd, before ?? ""].join(delimiter);
+      try {
+        const r = await exec(["fetch", "s.miraviz.json", "--json"]);
+        expect(existsSync(join(cwd, "planted-ran"))).toBe(false);
+        // setup()'s .gitignore ignores .miraviz/: real git (not a work tree here) or the lexical check says so.
+        expect(r.json.diagnostics).toEqual([]);
+      } finally {
+        process.env["PATH"] = before;
+      }
+    },
+  );
   it.runIf(hasGit)(
     "in a git work tree, git decides (.miraviz/* and info/exclude count)",
     async () => {

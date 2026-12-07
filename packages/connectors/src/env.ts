@@ -1,5 +1,13 @@
 // contracts §4: loadEnv(cwd): `<cwd>/.env.local` merged with the MIRAVIZ_* process env vars (U1, D-140).
-import { closeSync, constants, fstatSync, openSync, readSync, realpathSync } from "node:fs";
+import {
+  closeSync,
+  constants,
+  fstatSync,
+  openSync,
+  readSync,
+  realpathSync,
+  statSync,
+} from "node:fs";
 import { isAbsolute, join, relative } from "node:path";
 import { MiravizError, nullProtoRecord } from "@miraviz/core";
 
@@ -32,6 +40,7 @@ const ENV_FILE = ".env.local";
 /** U1 (D-140): process env vars visible to sources must carry this prefix; `.env.local` names need none. */
 export const SECRET_ENV_PREFIX = "MIRAVIZ_";
 const NONBLOCK = (constants as { O_NONBLOCK?: number }).O_NONBLOCK ?? 0;
+const NOFOLLOW = (constants as { O_NOFOLLOW?: number }).O_NOFOLLOW ?? 0;
 
 /** True when `p` is `root` or inside it (same check as the cli's sources-config loader). */
 function within(root: string, p: string): boolean {
@@ -51,12 +60,19 @@ function readEnvFile(cwd: string): Record<string, string> {
   let fd: number | undefined;
   let text: string;
   try {
+    const root = realpathSync(cwd);
     const real = realpathSync(join(cwd, ENV_FILE));
-    if (!within(realpathSync(cwd), real))
-      throw pathError("must not link outside the working directory");
-    fd = openSync(real, constants.O_RDONLY | NONBLOCK);
+    if (!within(root, real)) throw pathError("must not link outside the working directory");
+    // C3b review Q02 (D-142): `real` has no symlinks, so O_NOFOLLOW refuses one swapped in since (ELOOP); the
+    // descriptor must still be the file at a path that resolves inside cwd.
+    fd = openSync(real, constants.O_RDONLY | NONBLOCK | NOFOLLOW);
     const st = fstatSync(fd);
     if (!st.isFile()) throw pathError("is not a regular file");
+    const again = realpathSync(real);
+    const now = statSync(again);
+    if (!within(root, again) || now.dev !== st.dev || now.ino !== st.ino) {
+      throw pathError("changed while it was being read");
+    }
     if (st.size > MAX_ENV_FILE_BYTES) {
       throw new MiravizError(
         "E_FILE_TOO_LARGE",

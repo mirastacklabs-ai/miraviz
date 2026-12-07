@@ -752,11 +752,13 @@ Rules:
   `url` is `http:` → `E_SOURCES_CONFIG` at `/sources/<name>/url`, unless the host is `127.0.0.1`, `[::1]` or `localhost`.
 - **Secret values** come from `loadEnv(cwd)` (D-140, D-142): every name defined in `<cwd>/.env.local` (with the file's
   value) plus the process env vars whose names start with `MIRAVIZ_` (these win over the file). No other process env var
-  is visible. `.env.local` is read only when its realpath is inside cwd, opened `O_NONBLOCK`, regular files only, ≤ 256 KiB.
+  is visible. `.env.local` is read only when its realpath is inside cwd, opened `O_NONBLOCK | O_NOFOLLOW` and re-checked
+  (realpath and dev/ino) after opening, regular files only, ≤ 256 KiB (D-142, D-143). Any exported `MIRAVIZ_*` variable can
+  be named by any sources file (residual, documented; D-140).
   Format: `KEY=VALUE` lines, `#` comment lines, blank lines, optional matching `'`/`"` quotes around VALUE, no expansion.
   A referenced name that is neither in `.env.local` nor `MIRAVIZ_`-prefixed → `E_SOURCES_CONFIG` naming the variable and
   the rule (pointer to the `...Env` field). A `MIRAVIZ_` name that is missing, or any empty value → `F_AUTH` with message
-  `env var <NAME> is not set` (name only). A `headersEnv` value that is not printable ASCII → `F_AUTH` (name only).
+  `env var <NAME> is not set` (name only). A `headersEnv`, bearer `tokenEnv` or apikey `keyEnv` value that is not printable ASCII → `F_AUTH` (name only; D-141, D-144).
 - Secret values never appear in specs, snapshots, stdout/stderr, logs, HTTP responses or pages. `sources list` prints
   only `name`, `type`, `flavor`, `url`, `auth.type` and the header **names** of `headers` and `headersEnv` (never values
   or env-var names).
@@ -2498,3 +2500,7 @@ it was chosen; it is named below.
   then an improved lexical check (D-146). **A2-Q04, A2-Q05:** §4 header denylist, header values and limit maxima (D-144).
   **A2-Q06:** the sources file is opened `O_RDONLY | O_NONBLOCK`, regular files only. **A2-Q07:** `CSP_LIVE` is built from
   `CSP_SNAPSHOT`. **A2-Q08:** D-112 text matches `jaeger.ts`.
+- **C3b review round (D-143, D-144, D-146):** Q01 `fetch` runs git only by an absolute path from PATH entries outside cwd,
+  never on win32; Q02 `.env.local` O_NOFOLLOW plus a post-open check; Q03 `readSnapshot` reads at most
+  `MAX_FILE_BYTES` + 1 bytes from its descriptor; Q04 bearer/apikey values must be valid header values (`F_AUTH`);
+  Q05 the `MIRAVIZ_*` residual is documented (D-140).
