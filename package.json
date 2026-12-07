@@ -21,6 +21,7 @@
     "golden:update": "pnpm build && GOLDEN_UPDATE=1 vitest run",
     "schema:types": "node scripts/schema-types.mjs",
     "gallery": "node scripts/gallery.mjs",
+    "skill-eval": "node scripts/skill-eval.mjs",
     "test:browser": "playwright test"
   },
   "devDependencies": {

@@ -1,0 +1,20 @@
+{
+  "id": "f08-dark-health",
+  "mode": "file",
+  "signal": "metrics",
+  "difficulty": "ambiguous",
+  "prompt": "Make me a dark-theme service health dashboard with three panels: p99 latency per service, the 5xx error rate per service, and the queue depth per service. The data is in data/latency.json (histogram), data/requests.json (request counters with a code label) and data/queue.json.",
+  "files": [
+    "examples/dark-dashboard/data/latency.json",
+    "examples/dark-dashboard/data/requests.json",
+    "examples/dark-dashboard/data/queue.json"
+  ],
+  "expect": {
+    "theme": "dark",
+    "panels": [
+      { "intent": ["trend", "single-value"], "chart": ["line", "area", "stat", "gauge"] },
+      { "intent": ["trend", "ranking"], "chart": ["line", "area", "bar-horizontal"] },
+      { "intent": ["trend", "single-value"], "chart": ["line", "area", "stat", "gauge"] }
+    ]
+  }
+}

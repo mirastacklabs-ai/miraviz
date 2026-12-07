@@ -1,0 +1,12 @@
+{
+  "id": "f06-load-vs-latency",
+  "mode": "file",
+  "signal": "metrics",
+  "difficulty": "ambiguous",
+  "prompt": "Does p99 latency go up when the request rate goes up? Show the two together. The data is in data/request-rate.json (requests per second) and data/p99-latency.json (seconds).",
+  "files": [
+    "examples/load-vs-latency/data/request-rate.json",
+    "examples/load-vs-latency/data/p99-latency.json"
+  ],
+  "expect": { "panels": [{ "intent": ["correlation"], "chart": ["line-dual-axis", "scatter"] }] }
+}

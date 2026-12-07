@@ -1,0 +1,9 @@
+{
+  "id": "f01-p95-latency",
+  "mode": "file",
+  "signal": "metrics",
+  "difficulty": "easy",
+  "prompt": "Plot p95 latency per service over time. The data is in data/latency.json.",
+  "files": ["examples/dark-dashboard/data/latency.json"],
+  "expect": { "panels": [{ "intent": ["trend"], "chart": ["line", "area"] }] }
+}

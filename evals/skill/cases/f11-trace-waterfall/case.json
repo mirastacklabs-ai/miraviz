@@ -1,0 +1,9 @@
+{
+  "id": "f11-trace-waterfall",
+  "mode": "file",
+  "signal": "traces",
+  "difficulty": "easy",
+  "prompt": "Where does the time go in this checkout request? The data is in data/checkout-trace.json.",
+  "files": ["examples/trace-waterfall/data/checkout-trace.json"],
+  "expect": { "panels": [{ "intent": ["trace-waterfall"], "chart": ["waterfall"] }] }
+}

@@ -1,0 +1,10 @@
+{
+  "id": "l04-vlogs-errors",
+  "mode": "live",
+  "signal": "logs",
+  "difficulty": "easy",
+  "integrationProfile": "logs",
+  "prompt": "Using the it-victorialogs source: show me the error log lines from the last hour.",
+  "sources": { "it-victorialogs": { "type": "victorialogs", "url": "http://127.0.0.1:19428" } },
+  "expect": { "panels": [{ "intent": ["log-table"], "chart": ["table"] }] }
+}

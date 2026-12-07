@@ -1,0 +1,16 @@
+{
+  "id": "f07-compare-services",
+  "mode": "file",
+  "signal": "metrics",
+  "difficulty": "ambiguous",
+  "prompt": "Compare the p99 latency of cart, checkout and search side by side. The data is in data/p99-latency.json.",
+  "files": ["examples/load-vs-latency/data/p99-latency.json"],
+  "expect": {
+    "panels": [
+      {
+        "intent": ["comparison", "ranking", "trend"],
+        "chart": ["bar-grouped", "bar-horizontal", "line"]
+      }
+    ]
+  }
+}

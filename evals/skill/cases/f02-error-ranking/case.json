@@ -1,0 +1,9 @@
+{
+  "id": "f02-error-ranking",
+  "mode": "file",
+  "signal": "metrics",
+  "difficulty": "easy",
+  "prompt": "Which service produces the most 5xx errors? Rank the services. The data is in data/errors.json.",
+  "files": ["examples/error-rate/data/errors.json"],
+  "expect": { "panels": [{ "intent": ["ranking"], "chart": ["bar-horizontal"] }] }
+}

@@ -1,0 +1,9 @@
+{
+  "id": "f09-log-volume",
+  "mode": "file",
+  "signal": "logs",
+  "difficulty": "easy",
+  "prompt": "How many log lines do we get over time, split by level? The data is in data/app.ndjson.",
+  "files": ["examples/log-explorer/data/app.ndjson"],
+  "expect": { "panels": [{ "intent": ["log-volume"], "chart": ["bar"] }] }
+}

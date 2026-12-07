@@ -1,0 +1,10 @@
+{
+  "id": "l07-pyroscope-cpu",
+  "mode": "live",
+  "signal": "profiles",
+  "difficulty": "easy",
+  "integrationProfile": "profiles",
+  "prompt": "Using the it-pyroscope source: where does the miraviz-it application spend its CPU time?",
+  "sources": { "it-pyroscope": { "type": "pyroscope", "url": "http://127.0.0.1:14040" } },
+  "expect": { "panels": [{ "intent": ["flame"], "chart": ["flamegraph"] }] }
+}

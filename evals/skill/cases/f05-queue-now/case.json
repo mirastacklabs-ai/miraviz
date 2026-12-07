@@ -1,0 +1,9 @@
+{
+  "id": "f05-queue-now",
+  "mode": "file",
+  "signal": "metrics",
+  "difficulty": "easy",
+  "prompt": "How deep is each service's queue right now? A big readable number or dial per service is fine. The data is in data/queue.json.",
+  "files": ["examples/dark-dashboard/data/queue.json"],
+  "expect": { "panels": [{ "intent": ["single-value"], "chart": ["stat", "gauge"] }] }
+}

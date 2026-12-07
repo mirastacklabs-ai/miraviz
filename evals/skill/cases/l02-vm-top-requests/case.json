@@ -1,0 +1,16 @@
+{
+  "id": "l02-vm-top-requests",
+  "mode": "live",
+  "signal": "metrics",
+  "difficulty": "easy",
+  "integrationProfile": "metrics",
+  "prompt": "Using the it-victoriametrics source: which 5 services handle the most requests per second right now?",
+  "sources": {
+    "it-victoriametrics": {
+      "type": "prometheus",
+      "flavor": "victoriametrics",
+      "url": "http://127.0.0.1:18428"
+    }
+  },
+  "expect": { "panels": [{ "intent": ["ranking"], "chart": ["bar-horizontal"] }] }
+}

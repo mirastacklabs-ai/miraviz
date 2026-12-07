@@ -1,0 +1,15 @@
+{
+  "id": "l05-jaeger-slowest",
+  "mode": "live",
+  "signal": "traces",
+  "difficulty": "ambiguous",
+  "integrationProfile": "traces",
+  "prompt": "Using the it-jaeger source (service svc-00): list the recent traces so I can see which are slow, and show where the time goes in the slowest one.",
+  "sources": { "it-jaeger": { "type": "jaeger", "url": "http://127.0.0.1:36686" } },
+  "expect": {
+    "panels": [
+      { "intent": ["trace-list"], "chart": ["table", "scatter"] },
+      { "intent": ["trace-waterfall"], "chart": ["waterfall"] }
+    ]
+  }
+}

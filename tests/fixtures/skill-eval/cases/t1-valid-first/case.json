@@ -1,0 +1,9 @@
+{
+  "id": "t1-valid-first",
+  "mode": "file",
+  "signal": "metrics",
+  "difficulty": "easy",
+  "prompt": "Plot the 5xx rate per service. The data is in data/error-rate.json.",
+  "files": ["tests/fixtures/skill-visualize/error-rate.json"],
+  "expect": { "panels": [{ "intent": ["trend"], "chart": ["line", "area"] }] }
+}

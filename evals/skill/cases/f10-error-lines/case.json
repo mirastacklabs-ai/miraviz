@@ -1,0 +1,9 @@
+{
+  "id": "f10-error-lines",
+  "mode": "file",
+  "signal": "logs",
+  "difficulty": "easy",
+  "prompt": "Show me the actual error and warning log lines so I can read them. The data is in data/es-logs.json.",
+  "files": ["tests/fixtures/skill-visualize/es-logs.json"],
+  "expect": { "panels": [{ "intent": ["log-table"], "chart": ["table"] }] }
+}
