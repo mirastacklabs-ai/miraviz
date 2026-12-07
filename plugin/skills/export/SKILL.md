@@ -2,7 +2,7 @@
 name: export
 description: Re-render an existing miraviz spec (*.miraviz.json) to other formats (HTML, SVG, PNG) or another theme (light, dark) without changing its data or queries. Use when the user asks to export, re-render, convert or restyle a chart they already have, for example an SVG for docs, a dark PNG for slides, or all formats into one folder. Re-fetches live data only when the user explicitly asks for fresh data.
 argument-hint: <spec.miraviz.json> [--svg] [--png] [--html] [--theme light|dark] [--out <dir>]
-allowed-tools: Bash(miraviz validate *) Bash(miraviz render *) Bash(miraviz fetch *) Bash(miraviz serve *) Bash(node ${CLAUDE_PLUGIN_ROOT}/bin/miraviz.mjs validate *) Bash(node ${CLAUDE_PLUGIN_ROOT}/bin/miraviz.mjs render *) Bash(node ${CLAUDE_PLUGIN_ROOT}/bin/miraviz.mjs fetch *) Bash(node ${CLAUDE_PLUGIN_ROOT}/bin/miraviz.mjs serve *) Read(*.miraviz.json)
+allowed-tools: Bash(miraviz validate *) Bash(miraviz render *) Bash(miraviz fetch *) Bash(miraviz serve *) Bash(node ${CLAUDE_PLUGIN_ROOT}/bin/miraviz.mjs validate *) Bash(node ${CLAUDE_PLUGIN_ROOT}/bin/miraviz.mjs render *) Bash(node ${CLAUDE_PLUGIN_ROOT}/bin/miraviz.mjs fetch *) Bash(node ${CLAUDE_PLUGIN_ROOT}/bin/miraviz.mjs serve *) Read(*.miraviz.json) Read(~/.claude/plugins/cache/*/miraviz/*/skills/**)
 ---
 
 # miraviz export
@@ -15,7 +15,7 @@ Request: $ARGUMENTS
 ## Hard rules
 
 1. **Never Read raw data or snapshot files** (exports, logs, traces, pprof, `.miraviz/snapshots/*`). You may Read
-   only `*.miraviz.json` specs; never `.env*` or `miraviz.sources.json`.
+   only `*.miraviz.json` specs and this skill's own references; never `.env*` or `miraviz.sources.json`.
 2. **Never write HTML, SVG or JS.** You are not granted Write; never write any file.
 3. **Never edit the spec's `data`, queries, panels or transforms.** Only the format, theme and output dir are yours.
    If the spec must change to get the result, stop and tell the user.

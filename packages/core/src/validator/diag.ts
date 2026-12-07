@@ -21,7 +21,7 @@ export function makeDiagnostic(
     message: sanitizeText(message, MAX),
   };
   if (suggestion !== undefined) d.suggestion = sanitizeText(suggestion, MAX);
-  d.file = ctx.specFile;
+  d.file = sanitizeText(ctx.specFile, 128);
   return d;
 }
 

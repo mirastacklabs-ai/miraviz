@@ -149,6 +149,21 @@ describe("miraviz-snapshot adapter (slot 1)", () => {
     expect(r.provenance).toEqual(trace.provenance);
     expect(r.dataset.kind === "trace" && r.dataset.spans[0]?.startNs).toBe(1700000000123456789n);
   });
+  it("metricType on a snapshot file fills an unknown type and may not contradict a recorded one (D-135)", async () => {
+    const withType = (type: string) => snap({ ...metric, meta: { type } });
+    writeFileSync(join(cwd, "u.json"), canonicalJson(withType("unknown")));
+    const r = await parseFile("u.json", { ...fileOpts(), metricTypeOverride: "counter" });
+    expect(r.dataset.kind === "metric" && r.dataset.meta.type).toBe("counter");
+    writeFileSync(join(cwd, "g.json"), canonicalJson(withType("gauge")));
+    const same = await parseFile("g.json", { ...fileOpts(), metricTypeOverride: "gauge" });
+    expect(same.dataset.kind === "metric" && same.dataset.meta.type).toBe("gauge");
+    const none = await parseFile("g.json", fileOpts());
+    expect(none.dataset.kind === "metric" && none.dataset.meta.type).toBe("gauge");
+    const d = await rejects(parseFile("g.json", { ...fileOpts(), metricTypeOverride: "counter" }));
+    expect(d.code).toBe("E_SCHEMA");
+    expect(d.pointer).toBe("/metricType");
+    expect(d.message).toContain('records the type "gauge"');
+  });
   it("parseFile maps a bad snapshot to E_PARSE with the path, and enforces maxBytes", async () => {
     writeFileSync(join(cwd, "bad.json"), '{"miravizSnapshot":1,"data":{}}');
     const d = await rejects(parseFile("bad.json", fileOpts()));

@@ -56,7 +56,7 @@ export function diagLine(d: Diagnostic): string {
 }
 
 /** Same sanitizing and caps on the json and human paths. */
-function clean(d: Diagnostic): Diagnostic {
+export function cleanDiagnostic(d: Diagnostic): Diagnostic {
   const out: Diagnostic = {
     ...d,
     pointer: sanitizeText(d.pointer, 300),
@@ -68,7 +68,7 @@ function clean(d: Diagnostic): Diagnostic {
 }
 
 export function fail(io: Io, json: boolean, diagnostics: Diagnostic[]): number {
-  const list = diagnostics.slice(0, MAX_DIAGNOSTICS).map(clean);
+  const list = diagnostics.slice(0, MAX_DIAGNOSTICS).map(cleanDiagnostic);
   if (json) io.out(`${canonicalJson({ ok: false, diagnostics: list })}\n`);
   else for (const d of list) io.err(diagLine(d));
   return exitCodeFor(diagnostics);
