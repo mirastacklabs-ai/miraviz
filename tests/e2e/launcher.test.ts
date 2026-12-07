@@ -43,7 +43,7 @@ describe("launcher e2e", () => {
   it("--version --json prints JSON", () => {
     const r = launch(["--version", "--json"]);
     expect(r.code).toBe(0);
-    expect(JSON.parse(r.out)).toEqual({ version: pkg.version });
+    expect(JSON.parse(r.out)).toEqual({ ok: true, version: pkg.version });
   });
 
   it("unknown command exits 2", () => {

@@ -63,8 +63,12 @@ const failed = (e: unknown, file: string, id: string): EntryState => {
   if (!isMiravizError(e)) throw e;
   const diagnostics: Diagnostic[] = e.diagnostics.map((d) => ({
     ...d,
-    pointer: `/data/${id}`,
-    message: d.pointer === "" ? d.message : `${d.message} (at ${d.pointer})`,
+    // `/metricType` is the entry's own field (D-135); any other inner pointer goes into the message.
+    pointer: d.pointer === "/metricType" ? `/data/${id}/metricType` : `/data/${id}`,
+    message:
+      d.pointer === "" || d.pointer === "/metricType"
+        ? d.message
+        : `${d.message} (at ${d.pointer})`,
     ...(d.file === undefined ? { file } : {}),
   }));
   return { status: "failed", diagnostics };
