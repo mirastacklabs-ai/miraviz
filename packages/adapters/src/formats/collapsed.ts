@@ -1,7 +1,15 @@
 import { MiravizError } from "@miraviz/core";
 import type { Adapter, ProfileSample } from "@miraviz/core";
 import { countBytes } from "../util/bytes.js";
-import { addSafe, cutFrameName, headText, profileTruncation } from "./profile-common.js";
+import {
+  MAX_STACK_DEPTH,
+  MAX_TOTAL_FRAMES,
+  SAMPLE_FRAME_COST,
+  addSafe,
+  cutFrameName,
+  headText,
+  profileTruncation,
+} from "./profile-common.js";
 
 const MAX_LINE_BYTES = 1024 * 1024;
 const LINE = /^(\S.*) (\d+)$/;
@@ -35,6 +43,9 @@ export const collapsedAdapter: Adapter = {
     let sawStack = false;
     let total = 0;
     let nameCut = false;
+    let depthCut = false;
+    let spent = false; // the frame budget refused a new stack: later lines only merge into kept ones
+    let frameBudget = MAX_TOTAL_FRAMES;
 
     const handle = (raw: string): void => {
       lineNo++;
@@ -49,25 +60,41 @@ export const collapsedAdapter: Adapter = {
       const m = LINE.exec(line);
       if (!m) throw bad(`line ${lineNo} is not "<frame>;<frame> <count>"`);
       sawStack = true;
-      const stack = (m[1] as string).split(";");
+      let stack = (m[1] as string).split(";");
       if (stack.some((f) => f === "")) throw bad(`line ${lineNo} has an empty frame`);
       const value = Number(m[2]);
       if (!Number.isSafeInteger(value)) throw bad(`line ${lineNo} has a count that is too large`);
       if (value <= 0) return;
-      total = addSafe(total, value, "collapsed");
-      // Frame names over MAX_FRAME_NAME code points are cut and flagged (D-115), before the merge key is built.
+      // D-115 bounds (D-130): the root-most MAX_STACK_DEPTH frames are kept; frame names over MAX_FRAME_NAME code
+      // points are cut; both before the merge key is built, so stacks equal after cutting merge.
+      const deep = stack.length > MAX_STACK_DEPTH;
+      if (deep) stack = stack.slice(0, MAX_STACK_DEPTH);
+      let lineCut = false;
       for (let i = 0; i < stack.length; i++) {
         const f = stack[i] as string;
         const c = cutFrameName(f);
         if (c !== f) {
           stack[i] = c;
-          nameCut = true;
+          lineCut = true;
         }
       }
       const key = stack.join(";");
       const hit = byStack.get(key);
-      if (hit) hit.value += value;
-      else byStack.set(key, { stack, value });
+      if (hit === undefined) {
+        // A new stack costs its length + SAMPLE_FRAME_COST against MAX_TOTAL_FRAMES (D-115).
+        if (spent) return;
+        if (stack.length + SAMPLE_FRAME_COST > frameBudget) {
+          spent = true;
+          depthCut = true;
+          return;
+        }
+        frameBudget -= stack.length + SAMPLE_FRAME_COST;
+        byStack.set(key, { stack, value: 0 });
+      }
+      total = addSafe(total, value, "collapsed");
+      (byStack.get(key) as ProfileSample).value += value;
+      if (deep) depthCut = true;
+      if (lineCut) nameCut = true;
     };
     const feed = (text: string): void => {
       if (!text.includes("\n")) {
@@ -102,7 +129,7 @@ export const collapsedAdapter: Adapter = {
         kind: "profile",
         samples: [...byStack.values()],
         unit: "count",
-        truncation: profileTruncation(false, nameCut),
+        truncation: profileTruncation(depthCut, nameCut),
       },
     };
   },

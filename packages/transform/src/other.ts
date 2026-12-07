@@ -98,12 +98,22 @@ export function countOverTime(
   const last = lo <= hi ? bucketStart(hi, stepMs) : -1;
   const buckets = lo <= hi ? (last - first) / stepMs + 1 : 0;
   const limit = DEFAULT_LIMITS.maxPointsPerSeries;
-  const fill = lo <= hi && buckets <= limit && groups.size * buckets <= MAX_FILL_CELLS;
+  // C3 Q06: only safe-integer bucket bounds are filled, and by index, so `t + stepMs === t` can never stall the loop.
+  const fill =
+    lo <= hi &&
+    Number.isSafeInteger(first) &&
+    Number.isSafeInteger(last) &&
+    buckets <= limit &&
+    groups.size * buckets <= MAX_FILL_CELLS;
   const series = [...groups.entries()]
     .sort((a, b) => cmp(a[0], b[0]))
     .map(([, g]): MetricSeries => {
       const points: MetricPoint[] = [];
-      if (fill) for (let t = first; t <= last; t += stepMs) points.push([t, g.counts.get(t) ?? 0]);
+      if (fill)
+        for (let i = 0; i < buckets; i++) {
+          const t = first + i * stepMs;
+          points.push([t, g.counts.get(t) ?? 0]);
+        }
       else
         for (const [t, c] of [...g.counts.entries()].sort((a, b) => a[0] - b[0]))
           points.push([t, c]);
