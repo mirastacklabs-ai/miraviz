@@ -1,6 +1,14 @@
 // PR #19 review fixes Q01-Q12.
 import { describe, expect, it } from "vitest";
-import { checkEntryStates, runRules, sortDiagnostics, type Diagnostic } from "../../src/index.js";
+import {
+  MiravizError,
+  checkEntryStates,
+  runRules,
+  sanitizeText,
+  sortDiagnostics,
+  type Diagnostic,
+} from "../../src/index.js";
+import { makeDiagnostic } from "../../src/validator/diag.js";
 import { ctx, has, loadedMetric, ok, panelState, shape, spec } from "./helpers.js";
 
 const ref = (s: ReturnType<typeof spec>, over = {}) => runRules(ctx(s, over), "reference");
@@ -201,3 +209,14 @@ describe("Q12 passed-through load diagnostics are re-sanitized", () => {
 });
 
 void ok;
+
+describe("D2-Q05 diagnostic file is sanitized at construction", () => {
+  it("makeDiagnostic and MiravizError strip control characters from file", () => {
+    const bad = "a\u001b[31m\u0007b.json";
+    const d = makeDiagnostic({ specFile: bad }, "E_SCHEMA", "/x", "m");
+    expect(d.file).toBe(sanitizeText(bad, 128));
+    expect(d.file).not.toContain("\u001b");
+    const e = new MiravizError("E_PATH", "m", { file: bad });
+    expect(e.diagnostics[0]?.file).toBe(sanitizeText(bad, 128));
+  });
+});

@@ -7,7 +7,7 @@
 // real endpoint, never the docker compose stack.
 // E_INTERNAL: no input can reach it, so it is triggered by injecting a throwing stage through the CLI `Deps.stages`.
 // E_OUTPUT_TOO_LARGE: needs a > 25 MiB output; an injected `html.renderPage` returns one, the size check is the real one.
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import {
   createServer,
   request as httpRequest,
@@ -407,4 +407,28 @@ describe("every error code has a failing-fixture test", () => {
       }
     }, 15_000);
   }
+});
+
+// Second fixtures for the path and size codes: on a data `file` entry, not only on the spec path (C3 review D2).
+describe("E_PATH and E_FILE_TOO_LARGE on a data file entry", () => {
+  const specFor = (file: string) => ({
+    version: "1",
+    title: "t",
+    ask: "a",
+    data: { d: { file } },
+    panels: [{ id: "p", title: "p", intent: "trend", data: "d", chart: "line", rationale: "r" }],
+  });
+  it("E_PATH: a data file outside the working directory", async () => {
+    const cwd = scratch({ "s.miraviz.json": specFor("../outside.json") });
+    const got = observed(await cli(cwd, ["validate", "s.miraviz.json"]));
+    expect(got.diagnostics[0]?.code).toBe("E_PATH");
+    expect(got.exit).toBe(2);
+  });
+  it("E_FILE_TOO_LARGE: a data file over the size cap (sparse, nothing is written)", async () => {
+    const cwd = scratch({ "s.miraviz.json": specFor("big.csv"), "big.csv": "" });
+    truncateSync(join(cwd, "big.csv"), 500 * 1024 * 1024 + 1);
+    const got = observed(await cli(cwd, ["validate", "s.miraviz.json"]));
+    expect(got.diagnostics[0]?.code).toBe("E_FILE_TOO_LARGE");
+    expect(got.exit).toBe(2);
+  });
 });

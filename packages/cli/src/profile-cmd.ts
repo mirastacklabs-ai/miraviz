@@ -9,28 +9,30 @@ const CAP = 4096;
 
 /** `key: value` lines, most useful first, so that dropping tail lines (never needed in practice) loses least. */
 export function humanLines(s: ShapeSummary): string[] {
+  // Defence in depth: the summary is already sanitized by @miraviz/profile; every string is cleaned again here.
+  const clean = (x: string): string => sanitizeText(x, 1024);
   const lines: string[] = [`kind: ${s.kind}`];
   const src = s.source;
-  lines.push(`source.file: ${src.file}`, `source.format: ${src.format}`);
+  lines.push(`source.file: ${clean(src.file)}`, `source.format: ${clean(src.format)}`);
   if ("source" in src) {
     lines.push(
-      `source.source: ${src.source}`,
-      `source.connector: ${src.connector}`,
-      `source.query: ${src.query}`,
-      `source.time: ${src.time === null ? "none" : `${src.time.from} .. ${src.time.to}`}`,
+      `source.source: ${clean(src.source)}`,
+      `source.connector: ${clean(src.connector)}`,
+      `source.query: ${clean(src.query)}`,
+      `source.time: ${src.time === null ? "none" : `${clean(src.time.from)} .. ${clean(src.time.to)}`}`,
     );
   }
   lines.push(`truncated: ${s.truncated}`);
-  s.hints.forEach((h, i) => lines.push(`hints[${i}]: ${h}`));
+  s.hints.forEach((h, i) => lines.push(`hints[${i}]: ${clean(h)}`));
   if (s.kind === "metric") {
     const m = s.metric;
-    if (m.name !== undefined) lines.push(`metric.name: ${m.name}`);
-    lines.push(`metric.inferredType: ${m.inferredType}`);
-    if (m.unit !== undefined) lines.push(`metric.unit: ${m.unit}`);
+    if (m.name !== undefined) lines.push(`metric.name: ${clean(m.name)}`);
+    lines.push(`metric.inferredType: ${clean(m.inferredType)}`);
+    if (m.unit !== undefined) lines.push(`metric.unit: ${clean(m.unit)}`);
     lines.push(
       `metric.seriesCount: ${m.seriesCount}`,
-      `metric.time.start: ${m.time.start}`,
-      `metric.time.end: ${m.time.end}`,
+      `metric.time.start: ${clean(m.time.start)}`,
+      `metric.time.end: ${clean(m.time.end)}`,
     );
     if (m.time.stepSec !== undefined) lines.push(`metric.time.stepSec: ${m.time.stepSec}`);
     lines.push(
@@ -43,12 +45,12 @@ export function humanLines(s: ShapeSummary): string[] {
     if (m.labelsOmitted !== undefined) lines.push(`metric.labelsOmitted: ${m.labelsOmitted}`);
     m.labels.forEach((l, i) => {
       const extra = [
-        l.role !== undefined ? `role=${l.role}` : "",
+        l.role !== undefined ? `role=${clean(l.role)}` : "",
         l.highCardinality ? "highCardinality" : "",
-        l.sample !== undefined ? `sample=${JSON.stringify(l.sample)}` : "",
+        l.sample !== undefined ? `sample=${clean(JSON.stringify(l.sample))}` : "",
       ].filter((x) => x !== "");
       lines.push(
-        `metric.labels[${i}]: ${l.name} cardinality=${l.cardinality}${extra.map((x) => ` ${x}`).join("")}`,
+        `metric.labels[${i}]: ${clean(l.name)} cardinality=${l.cardinality}${extra.map((x) => ` ${x}`).join("")}`,
       );
     });
   }
@@ -56,21 +58,23 @@ export function humanLines(s: ShapeSummary): string[] {
     const l = s.log;
     lines.push(
       `log.count: ${l.count}`,
-      `log.time.start: ${l.time.start}`,
-      `log.time.end: ${l.time.end}`,
+      `log.time.start: ${clean(l.time.start)}`,
+      `log.time.end: ${clean(l.time.end)}`,
     );
-    l.levels.forEach((v, i) => lines.push(`log.levels[${i}]: ${v.level} ${v.count}`));
+    l.levels.forEach((v, i) => lines.push(`log.levels[${i}]: ${clean(v.level)} ${v.count}`));
     if (l.labelsOmitted !== undefined) lines.push(`log.labelsOmitted: ${l.labelsOmitted}`);
     l.labels.forEach((x, i) => {
       const extra = [
         x.highCardinality ? "highCardinality" : "",
-        x.sample !== undefined ? `sample=${JSON.stringify(x.sample)}` : "",
+        x.sample !== undefined ? `sample=${clean(JSON.stringify(x.sample))}` : "",
       ].filter((e) => e !== "");
       lines.push(
-        `log.labels[${i}]: ${x.name} cardinality=${x.cardinality}${extra.map((e) => ` ${e}`).join("")}`,
+        `log.labels[${i}]: ${clean(x.name)} cardinality=${x.cardinality}${extra.map((e) => ` ${e}`).join("")}`,
       );
     });
-    l.templates.forEach((t, i) => lines.push(`log.templates[${i}]: ${t.count} ${t.template}`));
+    l.templates.forEach((tp, i) =>
+      lines.push(`log.templates[${i}]: ${tp.count} ${clean(tp.template)}`),
+    );
   }
   if (s.kind === "trace") {
     const t = s.trace;
@@ -80,11 +84,25 @@ export function humanLines(s: ShapeSummary): string[] {
       `trace.maxDepth: ${t.maxDepth}`,
       `trace.durationMs.min: ${t.durationMs.min}`,
       `trace.durationMs.max: ${t.durationMs.max}`,
-      `trace.time.start: ${t.time.start}`,
-      `trace.time.end: ${t.time.end}`,
+      `trace.time.start: ${clean(t.time.start)}`,
+      `trace.time.end: ${clean(t.time.end)}`,
     );
     if (t.servicesOmitted !== undefined) lines.push(`trace.servicesOmitted: ${t.servicesOmitted}`);
-    t.services.forEach((v, i) => lines.push(`trace.services[${i}]: ${v.name} spans=${v.spans}`));
+    t.services.forEach((v, i) =>
+      lines.push(`trace.services[${i}]: ${clean(v.name)} spans=${v.spans}`),
+    );
+  }
+  if (s.kind === "profile") {
+    const p = s.profile;
+    lines.push(
+      `profile.sampleCount: ${p.sampleCount}`,
+      `profile.unit: ${clean(p.unit)}`,
+      `profile.total: ${p.total}`,
+      `profile.maxDepth: ${p.maxDepth}`,
+    );
+    p.topSelf.forEach((f, i) =>
+      lines.push(`profile.topSelf[${i}]: ${clean(f.frame)} self=${f.self} selfPct=${f.selfPct}`),
+    );
   }
   return lines;
 }

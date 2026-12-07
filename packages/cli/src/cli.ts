@@ -46,6 +46,8 @@ function helpText(): string {
     "  --version    print version",
     "  --help       print this help",
     "",
+    "A path that starts with '-' must be written with a prefix, e.g. ./-x.json (there is no '--').",
+    "",
     "Exit codes: 0 ok, 1 validation error, 2 input error, 3 internal, 4 backend error.",
     "",
   ].join("\n");
@@ -62,7 +64,7 @@ export async function run(argv: string[], io: Io, deps: Deps = {}): Promise<numb
   const first = args[0];
 
   if (first === "--version" || first === "-v") {
-    io.out(json ? `${JSON.stringify({ version: VERSION })}\n` : `${VERSION}\n`);
+    io.out(json ? `${canonicalJson({ ok: true, version: VERSION })}\n` : `${VERSION}\n`);
     return ExitCode.OK;
   }
   const wantsHelp = args.some((a) => a === "--help" || a === "-h");

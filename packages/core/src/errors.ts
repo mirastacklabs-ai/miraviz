@@ -30,7 +30,7 @@ export class MiravizError extends Error {
         message: text,
       };
       if (extra.suggestion !== undefined) d.suggestion = sanitizeText(extra.suggestion, 300);
-      if (extra.file !== undefined) d.file = extra.file;
+      if (extra.file !== undefined) d.file = sanitizeText(extra.file, 128);
       this.diagnostics = [d];
     } else {
       super(first[0]?.message ?? "miraviz error");

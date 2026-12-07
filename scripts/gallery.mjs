@@ -2,7 +2,7 @@
 // `render` never touches the network. Run after `pnpm build`. Exits 1 if any example fails to render.
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -29,10 +29,15 @@ for (const name of names) {
     [bundle, "render", `examples/${name}/spec.miraviz.json`, "--html", "--out", tmp, "--json"],
     { cwd: root, encoding: "utf8" },
   );
-  const page = join(root, tmp, "spec.miraviz.html");
-  const alt = join(root, tmp, "spec.html");
-  const produced = existsSync(page) ? page : alt;
-  if (r.status !== 0 || !existsSync(produced)) {
+  // The output name comes from the CLI's own `--json` result, never from a guess.
+  let produced = "";
+  try {
+    const file = JSON.parse(r.stdout).outputs?.find((o) => o.format === "html")?.file;
+    if (typeof file === "string") produced = isAbsolute(file) ? file : join(root, file);
+  } catch {
+    // unparsable stdout: reported as a failure below
+  }
+  if (r.status !== 0 || produced === "" || !existsSync(produced)) {
     failed++;
     console.error(`FAIL ${name}: exit ${r.status}\n${r.stdout}${r.stderr}`);
     rmSync(join(root, tmp), { recursive: true, force: true });
