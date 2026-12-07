@@ -571,6 +571,7 @@ So `log` + `trace-list` + `table`, `trace` + `log-table` + `table` and `metric` 
 | `boxplot` | one box per series (min, q1, median, q3, max of non-null points; linear interpolation) |
 | `stat` | one tile per series: last non-null value with the unit |
 | `gauge` | one gauge per series: last non-null value. Range [0,100] for `percent`, [0,1] for `ratio`, else [0, `niceCeil(max)`] |
+|  | **M7c detail (D-125, D-126, D-127):** `bar-horizontal`: nulls last, ties by name, largest bar on top, one ECharts series `s0` (`value`). `bar-grouped`: categories in first-appearance order across entries; ECharts series named by data id; a missing name is null; the first series wins on a repeated name. `gauge`: the range max is that series' own max of non-null points (`niceCeil`; 1 if none or <= 0); unit = `encoding.y.unit` else dataset unit; tile grid as `stat`. `area-stacked`/`bar-stacked`: series aligned to the union of timestamps (null gaps), shared `stack`, stacked area opacity 0.6; `bar-stacked` has no level grouping |
 | `table` (log) | `logTableData` (§5.8): columns time, level, message, labels; newest first. **D-11:** snapshot HTML/SVG embeds at most `SNAPSHOT_LOG_TABLE_MAX_ROWS` (10 000) newest rows, with messages cut to `SNAPSHOT_LOG_MESSAGE_MAX` (500) chars and a visible notice "showing 10,000 of N lines". Live: §6. A `log-volume` panel is always computed from all lines |
 | `table` (trace) | `traceListTable` (§5.7): one row per trace |
 | `waterfall` | the longest trace in the data (ties: smallest `traceId`); header notes "1 of N" when N > 1 |

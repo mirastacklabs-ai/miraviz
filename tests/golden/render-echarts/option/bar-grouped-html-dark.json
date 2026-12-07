@@ -1,0 +1,118 @@
+{
+ "animation": false,
+ "backgroundColor": "#0d1117",
+ "textStyle": {
+  "color": "#e6edf3",
+  "fontFamily": "Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif"
+ },
+ "grid": {
+  "left": 8,
+  "right": 16,
+  "top": 36,
+  "bottom": 8,
+  "containLabel": true
+ },
+ "xAxis": {
+  "type": "category",
+  "data": [
+   "api",
+   "db",
+   "cache",
+   "auth",
+   "{svc=\"api\"}"
+  ],
+  "axisLine": {
+   "lineStyle": {
+    "color": "#6e7681"
+   }
+  },
+  "axisTick": {
+   "lineStyle": {
+    "color": "#6e7681"
+   }
+  },
+  "axisLabel": {
+   "color": "#9198a1",
+   "fontFamily": "Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif",
+   "fontSize": 11,
+   "hideOverlap": true
+  }
+ },
+ "yAxis": {
+  "type": "value",
+  "axisLabel": {
+   "color": "#9198a1",
+   "fontFamily": "Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif",
+   "fontSize": 11,
+   "formatter": "$mv:value:seconds"
+  },
+  "splitLine": {
+   "lineStyle": {
+    "color": "#21262d"
+   }
+  }
+ },
+ "series": [
+  {
+   "id": "s0",
+   "name": "d0",
+   "type": "bar",
+   "data": [
+    4,
+    8,
+    4,
+    4,
+    null
+   ],
+   "itemStyle": {
+    "color": "#60a5fa"
+   },
+   "emphasis": {
+    "focus": "series"
+   }
+  },
+  {
+   "id": "s1",
+   "name": "d1",
+   "type": "bar",
+   "data": [
+    null,
+    null,
+    null,
+    null,
+    2
+   ],
+   "itemStyle": {
+    "color": "#fbbf24"
+   },
+   "emphasis": {
+    "focus": "series"
+   }
+  }
+ ],
+ "legend": {
+  "type": "scroll",
+  "top": 4,
+  "left": 8,
+  "data": [
+   "d0",
+   "d1"
+  ],
+  "textStyle": {
+   "color": "#9198a1",
+   "fontFamily": "Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif",
+   "fontSize": 11
+  }
+ },
+ "tooltip": {
+  "trigger": "axis",
+  "backgroundColor": "#e6edf3",
+  "borderColor": "#30363d",
+  "textStyle": {
+   "color": "#0d1117",
+   "fontFamily": "Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif",
+   "fontSize": 11
+  },
+  "formatter": "$mv:tooltip:seconds"
+ }
+}
