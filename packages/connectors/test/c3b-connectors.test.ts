@@ -17,9 +17,14 @@ const at = (status: number, extra: Interaction["response"] = {}): Interaction =>
 
 describe("A-Q02 the request deadline starts before the queue", () => {
   it("time spent waiting for a slot counts against timeoutMs", async () => {
-    const h = harness([at(200, { body: "a", delayMs: 80 }), at(200, { body: "b", delayMs: 60 })], {
-      limits: { maxConcurrency: 1, timeoutMs: 100 },
-    });
+    // Generous margins for slow CI: the first answers 300 ms inside its deadline; the second waits ~700 ms for the slot
+    // and then needs 600 ms (1 300 ms > 1 000 ms), while on its own it would fit (600 ms < 1 000 ms).
+    const h = harness(
+      [at(200, { body: "a", delayMs: 700 }), at(200, { body: "b", delayMs: 600 })],
+      {
+        limits: { maxConcurrency: 1, timeoutMs: 1000 },
+      },
+    );
     const first = h.http.request(get(), sig());
     const second = failure(h.http.request(get(), sig()));
     expect(new TextDecoder().decode((await first).body)).toBe("a");
@@ -28,14 +33,14 @@ describe("A-Q02 the request deadline starts before the queue", () => {
   });
 
   it("a request still queued at its deadline fails with F_TIMEOUT and frees nothing it never held", async () => {
-    const h = harness([at(200, { body: "a", delayMs: 150 }), at(200, { body: "c" })], {
-      limits: { maxConcurrency: 1, timeoutMs: 200 },
+    const h = harness([at(200, { body: "a", delayMs: 500 }), at(200, { body: "c" })], {
+      limits: { maxConcurrency: 1, timeoutMs: 1000 },
     });
     const first = h.http.request(get(), sig());
-    await new Promise((r) => setTimeout(r, 100)); // the second request queues 100 ms into the first
+    await new Promise((r) => setTimeout(r, 200)); // the second request queues 200 ms into the first
     const queued = h.http.request(get(), sig());
     expect(new TextDecoder().decode((await first).body)).toBe("a");
-    expect(new TextDecoder().decode((await queued).body)).toBe("c"); // 50 ms queued + answer: within 200 ms
+    expect(new TextDecoder().decode((await queued).body)).toBe("c"); // ~300 ms queued + answer: within 1 000 ms
   });
 });
 
@@ -152,16 +157,19 @@ describe("A-Q04 paging has a total deadline", () => {
     const base = 1_700_000_100_000;
     const interactions: Interaction[] = [];
     let end = END;
-    for (let i = 0; i < 12; i++) {
+    for (let i = 0; i < 20; i++) {
       const t = base - i * 1000;
-      interactions.push(lokiGet(lokiQ(20 - i, end), lokiPage([[ns(t), `m${i}`]], { delayMs: 60 })));
+      interactions.push(
+        lokiGet(lokiQ(20 - i, end), lokiPage([[ns(t), `m${i}`]], { delayMs: 150 })),
+      );
       end = (BigInt(ns(t)) + 1n).toString();
     }
-    const { p } = lokiRun(interactions, { timeoutMs: 100 }, 20); // deadline 400 ms, pages every 60 ms
+    // Deadline 1 600 ms, a page every ~150 ms (250 ms under its own timeout): ~10 of the 20 pages, never all of them.
+    const { p } = lokiRun(interactions, { timeoutMs: 400 }, 20);
     const r = await p;
     const n = (r.dataset as { entries: unknown[] }).entries.length;
     expect(n).toBeGreaterThanOrEqual(3);
-    expect(n).toBeLessThan(12);
+    expect(n).toBeLessThan(20);
     expect(r.truncation).toEqual({ truncated: true, hits: [{ limit: "maxLogLines", max: 20 }] });
   });
 
@@ -190,12 +198,13 @@ describe("A-Q04 paging has a total deadline", () => {
             ...(after ? { search_after: after } : {}),
           },
         },
-        response: { status: 200, bodyJson: { hits: { hits } }, delayMs: 120 },
+        response: { status: 200, bodyJson: { hits: { hits } }, delayMs: 400 },
       });
       after = hits[hits.length - 1]!.sort;
     }
     const x = connectorHarness({
-      def: { type: "elasticsearch", url: URL_BASE, limits: { timeoutMs: 150 } } as never,
+      // Deadline 2 400 ms, a page every ≥ 400 ms (200 ms under its own timeout): at most 6 of the 8 pages.
+      def: { type: "elasticsearch", url: URL_BASE, limits: { timeoutMs: 600 } } as never,
       fixture: { interactions },
     });
     const r = await elasticsearchConnector.fetch({
@@ -343,7 +352,7 @@ describe("A-Q06 jaeger API detection is not tied to the first caller's signal", 
         interactions: [
           {
             request: { method: "GET", path: "/api/v3/services" },
-            response: { status: 200, bodyJson: { services: ["web"] }, delayMs: 80 },
+            response: { status: 200, bodyJson: { services: ["web"] }, delayMs: 300 },
           },
           {
             request: { method: "GET", path: `/api/v3/traces/${TID}` },
