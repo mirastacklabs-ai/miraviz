@@ -148,7 +148,7 @@ export default tseslint.config(
   },
   {
     // Build scripts (esbuild) run in containers by `pnpm build:*`.
-    files: ["packages/*/scripts/**/*.mjs"],
+    files: ["packages/*/scripts/**/*.mjs", "scripts/*.mjs"],
     languageOptions: {
       globals: { console: "readonly", process: "readonly" },
     },

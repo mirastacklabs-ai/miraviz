@@ -14,3 +14,6 @@ coverage
 tests/integration/.anchor*
 plugin/bin/assets
 plugin/examples
+gallery/
+test-results/
+playwright-report/

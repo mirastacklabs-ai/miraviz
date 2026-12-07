@@ -1,0 +1,55 @@
+{
+  "version": "1",
+  "title": "Service health",
+  "ask": "How are latency, traffic, errors and queues across cart, checkout and search?",
+  "layout": { "columns": 2 },
+  "data": {
+    "latency": { "file": "data/latency.json" },
+    "requests": { "file": "data/requests.json" },
+    "queue": { "file": "data/queue.json" }
+  },
+  "panels": [
+    {
+      "id": "p95",
+      "title": "p95 latency by service",
+      "intent": "trend",
+      "data": "latency",
+      "transform": [{ "op": "histogram_quantile", "q": 0.95, "by": ["service"] }],
+      "chart": "line",
+      "encoding": { "y": { "unit": "seconds" }, "color": "service" },
+      "rationale": "Histogram buckets become a p95 per service, so the checkout slowdown stands out."
+    },
+    {
+      "id": "traffic",
+      "title": "Requests per second by service",
+      "intent": "trend",
+      "data": "requests",
+      "transform": [{ "op": "rate" }, { "op": "sum", "by": ["service"] }],
+      "chart": "area",
+      "encoding": { "color": "service" },
+      "rationale": "Counters become a per-second rate, drawn as one area per service."
+    },
+    {
+      "id": "errors",
+      "title": "5xx responses per second",
+      "intent": "single-value",
+      "data": "requests",
+      "transform": [
+        { "op": "filter", "label": "code", "operator": "=", "value": "500" },
+        { "op": "rate" },
+        { "op": "sum", "by": ["service"] }
+      ],
+      "chart": "stat",
+      "rationale": "One tile per service with the latest error rate."
+    },
+    {
+      "id": "queue",
+      "title": "Queue depth",
+      "intent": "trend",
+      "data": "queue",
+      "chart": "line",
+      "encoding": { "color": "service" },
+      "rationale": "A gauge over time: a growing queue means work arrives faster than it is done."
+    }
+  ]
+}

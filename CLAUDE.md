@@ -56,6 +56,9 @@ scripts/dev.sh install | lint | typecheck | test | build | format
 ```
 - `test` builds first (the e2e test runs `plugin/bin/miraviz`); `build` writes the gitignored `plugin/bin/miraviz.mjs`.
 - Use these for every install/build/test; never run node/pnpm on the host.
+- Gallery and browser tests (C1): `scripts/dev.sh gallery` renders every example to gitignored `gallery/<name>.html`;
+  `scripts/browser.sh [playwright args]` builds, renders the gallery and runs Playwright (Chromium) in the pinned
+  `mcr.microsoft.com/playwright` container (`tests/browser/*.spec.ts`; never run Playwright on the host).
 - Integration backends: the docker compose stack from P11 only, via `scripts/it.sh up|seed|smoke|test|down|status <profile>`
   (profiles metrics, logs, logs-compat, traces, profiles; one at a time; see `tests/integration/README.md`).
   Never point tests at real or shared endpoints.

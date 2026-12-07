@@ -50,7 +50,7 @@ describe("examples list", () => {
       chart: "flamegraph",
     });
     expect(new Set(doc.examples.map((e: { kind: string }) => e.kind))).toEqual(
-      new Set(["metric", "trace", "profile"]),
+      new Set(["metric", "log", "trace", "profile"]),
     );
   });
   it("human output has one line per example", async () => {

@@ -1,0 +1,24 @@
+{
+  "version": "1",
+  "title": "Slow requests from VictoriaTraces",
+  "ask": "Which traces were slowest in the last ten minutes, and what did the slowest one do?",
+  "data": { "search": { "file": "data/search.snapshot.json" } },
+  "panels": [
+    {
+      "id": "slowest",
+      "title": "Slowest trace",
+      "intent": "trace-waterfall",
+      "data": "search",
+      "chart": "waterfall",
+      "rationale": "The longest of the 30 traces, with every span as a bar on a shared timeline."
+    },
+    {
+      "id": "list",
+      "title": "Traces",
+      "intent": "trace-list",
+      "data": "search",
+      "chart": "table",
+      "rationale": "One row per trace, to compare duration, span count and errors."
+    }
+  ]
+}
