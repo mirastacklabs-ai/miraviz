@@ -1,6 +1,6 @@
 // PR5 helpers specific to the `profiles` profile (Pyroscope + the Go pprof-app); the shared harness is ../support.ts.
 export * from "../support.js";
-import { cli, anchorS, endpoints, iso } from "../support.js";
+import { SECRET, cli, anchorS, endpoints, iso } from "../support.js";
 import { PROFILE_APP, PROFILE_COUNT, PROFILE_STACKS } from "../seed/common.mjs";
 
 export { PROFILE_APP, PROFILE_COUNT, PROFILE_STACKS };
@@ -117,4 +117,15 @@ export async function fetchComplete(
     await new Promise((r) => setTimeout(r, 2000));
   }
   throw new Error(`Pyroscope never reached ${total} (last ${last}); last CLI output: ${lastOut}`);
+}
+
+/** Go publishes memory-profile records only after a completed GC, and the pprof-app barely allocates: `?gc=1` runs a
+ *  GC first, so later heap/allocs fetches see the allocations sampled so far. */
+export async function settleGoHeap(): Promise<void> {
+  const base = endpoints<{ "pprof-app": string }>()["pprof-app"];
+  const r = await fetch(`${base}/debug/pprof/heap?gc=1`, {
+    headers: { authorization: `Bearer ${SECRET}` },
+  });
+  await r.arrayBuffer();
+  if (r.status !== 200) throw new Error(`heap?gc=1 answered ${r.status}`);
 }
