@@ -17,6 +17,8 @@ type FetchFn = (url: string, init: RequestInit) => Promise<Response>;
 const ERROR_BODY_BYTES = 65536;
 /** setTimeout fires immediately above 2^31-1 ms; cap so a huge limits.timeoutMs cannot disarm the timeout. */
 const MAX_TIMER_MS = 2147483647;
+/** Ceiling on the per-request timeout extension (pprof-http cpu captures are at most 60 s). */
+const MAX_EXTRA_TIMEOUT_MS = 60_000;
 /** A UTF-16 surrogate with no partner: encodeURIComponent would throw URIError on it. */
 const LONE_SURROGATE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;
 const REQUEST_HEADERS = new Set(["accept", "content-type"]);
@@ -180,7 +182,7 @@ export function createSharedHttp(opts: { fetch?: FetchFn } = {}): SharedHttp {
 
     const extra =
       req.extraTimeoutMs !== undefined && Number.isFinite(req.extraTimeoutMs)
-        ? Math.max(0, req.extraTimeoutMs)
+        ? Math.min(MAX_EXTRA_TIMEOUT_MS, Math.max(0, req.extraTimeoutMs))
         : 0;
     const timeoutMs = source.limits.timeoutMs + extra;
     const maxResponseBytes =
@@ -324,6 +326,38 @@ function mapStatus(
       status,
     );
   }
+  if (status === 408) {
+    return fetchError(
+      source,
+      "F_TIMEOUT",
+      `${source.name}: ${withConnectCode(body, `request timed out (HTTP 408)`)}`,
+      status,
+    );
+  }
+  if (status === 429) {
+    return fetchError(
+      source,
+      "F_LIMIT",
+      `${source.name}: rate limited or over capacity: ${withConnectCode(body, "HTTP 429")}`,
+      status,
+    );
+  }
   const msg = backendMessage(body);
   return backendError(source, msg === "" ? `HTTP ${status}` : msg, status);
+}
+
+/** D-116: a Connect error body is `{"code":"resource_exhausted","message":"..."}`; the code prefixes the message.
+ *  Anything else falls back to the backend message, or `fallback` when the body is empty. */
+function withConnectCode(body: Uint8Array, fallback: string): string {
+  const msg = backendMessage(body);
+  try {
+    const j = JSON.parse(new TextDecoder("utf-8").decode(body)) as Record<string, unknown>;
+    const code = j["code"];
+    if (typeof code === "string" && /^[a-z_]{1,32}$/.test(code)) {
+      return msg === "" ? code : `${code}: ${msg}`;
+    }
+  } catch {
+    /* not JSON */
+  }
+  return msg === "" ? fallback : msg;
 }

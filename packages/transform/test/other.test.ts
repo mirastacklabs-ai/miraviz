@@ -278,11 +278,12 @@ describe("diff", () => {
   it("a baseline that is not loaded throws E_UNKNOWN_DATA_REF", () => {
     expect(() => run(cur, [{ op: "diff", baseline: "nope" }])).toThrow(MiravizError);
   });
-  it("copies stack arrays and orders target frames first (Q13, D-44)", () => {
+  it("shares the first-seen stack array (no copies) and orders target frames first (Q13, D-44 amended)", () => {
     const o = run(cur, [{ op: "diff", baseline: "base" }], { entries: { base } });
     if (o.kind !== "profile-diff") throw new Error();
-    expect(o.samples[0]!.stack).not.toBe(cur.samples[0]!.stack);
-    expect(o.samples[2]!.stack).not.toBe(base.samples[1]!.stack);
+    // run() structured-clones the input, so identity is checked on the baseline side (ctx entries are not cloned).
+    expect(o.samples[0]!.stack).toEqual(cur.samples[0]!.stack);
+    expect(o.samples[2]!.stack).toBe(base.samples[1]!.stack);
   });
   it("a diff of an empty profile with an empty baseline", () => {
     const o = run(prof([]), [{ op: "diff", baseline: "b" }], { entries: { b: prof([]) } });

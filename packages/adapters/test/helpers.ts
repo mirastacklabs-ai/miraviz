@@ -108,3 +108,34 @@ export function cpuPprof(extra: Partial<PprofSpec> = {}): Uint8Array {
     ...extra,
   });
 }
+
+/** A top-level pprof Location field (4) built directly: id, then `lines` identical lines naming function `fid`
+ *  (< 128). Fast for very long locations; concatenate it after a profile built with buildPprof. */
+export function rawLocation(id: number, fid: number, lines: number): Uint8Array {
+  const idBytes = packed([BigInt(id)]);
+  const bodyLen = 1 + idBytes.length + 4 * lines;
+  const lenBytes = packed([BigInt(bodyLen)]);
+  const out = new Uint8Array(1 + lenBytes.length + bodyLen);
+  let o = 0;
+  out[o++] = 0x22;
+  out.set(lenBytes, o);
+  o += lenBytes.length;
+  out[o++] = 0x08;
+  out.set(idBytes, o);
+  o += idBytes.length;
+  for (let i = 0; i < lines; i++) {
+    out[o++] = 0x22;
+    out[o++] = 0x02;
+    out[o++] = 0x08;
+    out[o++] = fid;
+  }
+  return out;
+}
+
+/** A top-level pprof Sample field (2) built directly: unpacked location ids (leaf first) and one unpacked value. */
+export function rawSample(locs: number[], value: number): Uint8Array {
+  const body: number[] = [];
+  for (const l of locs) body.push(0x08, ...packed([BigInt(l)]));
+  body.push(0x10, ...packed([BigInt(value)]));
+  return Uint8Array.from([0x12, ...packed([BigInt(body.length)]), ...body]);
+}

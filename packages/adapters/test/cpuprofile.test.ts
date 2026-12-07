@@ -58,23 +58,45 @@ describe("cpuprofile adapter", () => {
     const r = await parse(prof({ samples: [3, 4], timeDeltas: [0, -5] }));
     expect((r.dataset as { samples: unknown[] }).samples).toEqual([]);
   });
-  it("E_PARSE (quickly) on a 200k-node linear chain, and on a cycle", async () => {
+  it("cuts a 200k-node linear chain to its root-most 100k frames and flags it; a cycle is E_PARSE", async () => {
     const n = 200_000;
     const chain = Array.from({ length: n }, (_, i) => ({
       id: i + 1,
       callFrame: { functionName: `f${i}` },
       ...(i > 0 ? { parent: i } : {}),
     }));
-    const t0 = Date.now();
-    expect(await code(parse(prof({ nodes: chain, samples: [n], timeDeltas: [5] })))).toBe(
-      "E_PARSE",
-    );
-    expect(Date.now() - t0).toBeLessThan(20_000);
+    const r = await parse(prof({ nodes: chain, samples: [n], timeDeltas: [5] }));
+    const st = (r.dataset as { samples: Array<{ stack: string[] }> }).samples[0]?.stack ?? [];
+    expect(st).toHaveLength(100_000);
+    expect(st[0]).toBe("f0");
+    expect(st[99_999]).toBe("f99999");
+    expect(r.dataset.truncation).toEqual({
+      truncated: true,
+      hits: [{ limit: "maxStackDepth", max: 100_000 }],
+    });
     const cyc = [
       { id: 1, callFrame: { functionName: "a" }, parent: 2 },
       { id: 2, callFrame: { functionName: "b" }, parent: 1 },
     ];
     expect(await code(parse(prof({ nodes: cyc, samples: [1], timeDeltas: [5] })))).toBe("E_PARSE");
+  });
+
+  it("nodes below the depth cap share one capped stack; unsampled deep nodes do not flag (Q03, Q07)", async () => {
+    const n = 100_050;
+    const chain = Array.from({ length: n }, (_, i) => ({
+      id: i + 1,
+      callFrame: { functionName: `f${i}` },
+      ...(i > 0 ? { parent: i } : {}),
+    }));
+    // Only a shallow node carries samples: the deep nodes are walked for validation but nothing is cut.
+    const shallow = await parse(prof({ nodes: chain, samples: [5, n], timeDeltas: [5, 0] }));
+    expect(shallow.dataset.truncation.truncated).toBe(false);
+    const deep = await parse(prof({ nodes: chain, samples: [n - 1, n], timeDeltas: [5, 7] }));
+    const ss = (deep.dataset as { samples: Array<{ stack: string[] }> }).samples;
+    expect(ss).toHaveLength(2);
+    expect(ss[0]?.stack).toBe(ss[1]?.stack); // same capped array, built once
+    expect(ss[0]?.stack).toHaveLength(100_000);
+    expect(deep.dataset.truncation.truncated).toBe(true);
   });
 
   it("accepts a chain at the depth cap and rounds ns to integers", async () => {

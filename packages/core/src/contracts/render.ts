@@ -32,6 +32,8 @@ export interface FlameTree {
   diff: boolean;
   totals: { value: number; baseline?: number };
   maxDepth: number;
+  /** Frames not built because the tree hit its node cap, counted per sample (D-115); absent when 0. */
+  omitted?: number;
 }
 export interface TraceListRow {
   traceId: string;

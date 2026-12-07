@@ -22,6 +22,7 @@ import {
   type TransformContext,
   type Truncation,
 } from "@miraviz/core";
+import { StackIndex } from "./stack-index.js";
 import { bucketStart, cmp, kindError, lab, metric } from "./util.js";
 
 type P<O extends Transform["op"]> = Extract<Transform, { op: O }>;
@@ -152,13 +153,15 @@ export function diff(d: ProfileData, p: P<"diff">, ctx: TransformContext): Profi
       "E_TRANSFORM_KIND",
       `diff baseline has unit ${base.unit}, expected ${d.unit}`,
     );
-  const merged = new Map<string, ProfileDiffSample>();
+  // Stacks are matched by identity of their frame sequence (StackIndex, no string keys) and shared, not copied.
+  const ix = new StackIndex();
+  const merged: ProfileDiffSample[] = [];
   const add = (stack: string[], v: number, side: "value" | "baseline"): void => {
-    const key = JSON.stringify(stack);
-    let m = merged.get(key);
+    const i = ix.indexOf(stack);
+    let m = merged[i];
     if (m === undefined) {
-      m = { stack: [...stack], value: 0, baseline: 0 };
-      merged.set(key, m);
+      m = { stack, value: 0, baseline: 0 };
+      merged[i] = m;
     }
     m[side] += v;
   };
@@ -175,7 +178,7 @@ export function diff(d: ProfileData, p: P<"diff">, ctx: TransformContext): Profi
   return {
     kind: "profile-diff",
     unit: d.unit,
-    samples: [...merged.values()].map((m) => ({
+    samples: merged.map((m) => ({
       ...m,
       value: roundSig(m.value, 12),
       baseline: roundSig(m.baseline, 12),

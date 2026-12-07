@@ -93,7 +93,15 @@ export type PanelDataset = Dataset | ProfileDiffData;
 
 // ---------- limits and truncation ----------
 export type LimitName =
-  "maxSeries" | "maxPointsPerSeries" | "maxLogLines" | "maxSpansPerTrace" | "maxTracesPerSearch";
+  | "maxSeries"
+  | "maxPointsPerSeries"
+  | "maxLogLines"
+  | "maxSpansPerTrace"
+  | "maxTracesPerSearch"
+  | "maxStackDepth" // fixed profile cap (100000 frames, D-115), not a FetchLimits field
+  | "maxFrameNameLength"; // fixed profile cap (1024 code points per frame name, D-115), not a FetchLimits field
+/** The limits that are configurable fields of FetchLimits. */
+export type FetchLimitName = Exclude<LimitName, "maxStackDepth" | "maxFrameNameLength">;
 export interface Truncation {
   truncated: boolean;
   hits: Array<{ limit: LimitName; max: number }>;

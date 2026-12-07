@@ -1,5 +1,6 @@
 // DatasetShape (contracts §5.3, §5.4 definitions of spanOrders and gapsPct).
 import type { DatasetShape, PanelDataset } from "@miraviz/core";
+import { distinctStacks } from "./stack-index.js";
 
 function round1(n: number): number {
   return Math.round(n * 10) / 10 + 0;
@@ -69,14 +70,14 @@ export function shapeOf(d: PanelDataset): DatasetShape {
       return {
         kind: "profile",
         labels: [],
-        seriesCount: new Set(d.samples.map((s) => JSON.stringify(s.stack))).size,
+        seriesCount: distinctStacks(d.samples),
         truncation: d.truncation,
       };
     case "profile-diff":
       return {
         kind: "profile-diff",
         labels: [],
-        seriesCount: new Set(d.samples.map((s) => JSON.stringify(s.stack))).size,
+        seriesCount: distinctStacks(d.samples),
         truncation: d.truncation,
       };
   }

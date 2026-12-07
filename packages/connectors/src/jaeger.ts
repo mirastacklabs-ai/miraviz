@@ -116,7 +116,9 @@ function searchFields(
   tags?: Record<string, string>;
   minDuration?: string;
 } {
-  const q = query as { operation?: unknown; tags?: unknown; minDuration?: unknown };
+  const q: { operation?: unknown; tags?: unknown; minDuration?: unknown } = isObj(query)
+    ? query
+    : {};
   let tags: Record<string, string> | undefined;
   if (q.tags !== undefined) {
     if (!isObj(q.tags) || Object.values(q.tags).some((v) => typeof v !== "string")) {

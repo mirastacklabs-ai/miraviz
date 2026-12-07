@@ -10,7 +10,7 @@ import type {
   ConnectorRequest,
   ConnectorResult,
   HttpClient,
-  LimitName,
+  FetchLimitName,
   ProbeResult,
   ResolvedSource,
   TraceData,
@@ -111,7 +111,7 @@ export const tempoConnector: Connector = {
     // limit + 1 ids are fetched: the canonical order (earliest start, then id) is only known from the spans, so the
     // extra trace is fetched too and the cut happens in finishTraces (D-78).
     const ids = all.slice(0, limit + 1);
-    const extra: LimitName[] = all.length > limit + 1 ? ["maxTracesPerSearch"] : [];
+    const extra: FetchLimitName[] = all.length > limit + 1 ? ["maxTracesPerSearch"] : [];
 
     const parts: TraceData[] = [];
     let spent = 0;

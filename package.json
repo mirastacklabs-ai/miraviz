@@ -12,6 +12,7 @@
     "build": "pnpm --filter @miraviz/render-echarts build:bundle && pnpm --filter @miraviz/html build:browser && pnpm --filter @miraviz/cli build",
     "test": "pnpm build && vitest run",
     "test:it:logs": "pnpm build && vitest run -c vitest.integration.config.ts tests/integration/logs",
+    "test:it:profiles": "pnpm build && vitest run -c vitest.integration.config.ts tests/integration/profiles",
     "test:it:metrics": "pnpm build && vitest run -c vitest.integration.config.ts tests/integration/metrics",
     "test:it:traces": "pnpm build && vitest run -c vitest.integration.config.ts tests/integration/traces",
     "lint": "eslint .",

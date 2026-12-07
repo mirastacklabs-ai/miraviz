@@ -14,17 +14,19 @@ import type {
   ProbeResult,
   ResolvedSource,
 } from "@miraviz/core";
+import { unitInfo } from "@miraviz/adapters";
 import { fetchError } from "./errors.js";
-import { ERROR_SNIFF_BYTES, guardProbe, parsePprofBody, requireRange } from "./shared.js";
+import { ERROR_SNIFF_BYTES, guardProbe, isObj, parsePprofBody, requireRange } from "./shared.js";
 
 const SERVICE = "querier.v1.QuerierService";
 const MAX_QUERY_CHARS = 4096;
 
 /** Splits "<profile type>{<selector>}" at the first `{`. F_QUERY (before any request) on a bad shape. */
 function splitQuery(source: ResolvedSource, query: unknown): { type: string; selector: string } {
-  const q = (query as { query?: unknown }).query;
   const bad = (why: string) =>
     fetchError(source, "F_QUERY", `${source.name}: pyroscope query ${why}`);
+  if (!isObj(query)) throw bad("must be an object");
+  const q = query["query"];
   if (typeof q !== "string" || q.trim() === "") throw bad("needs a non-empty query");
   if (q.length > MAX_QUERY_CHARS) throw bad(`is longer than ${MAX_QUERY_CHARS} characters`);
   const i = q.indexOf("{");
@@ -34,6 +36,11 @@ function splitQuery(source: ResolvedSource, query: unknown): { type: string; sel
   const selector = q.slice(i).trim();
   if (!selector.endsWith("}")) throw bad("has an unterminated label selector");
   return { type, selector };
+}
+
+/** Unit of a Pyroscope profile type id `<name>:<sample type>:<sample unit>:<period type>:<period unit>`. */
+function unitOfType(type: string): "cpu-ns" | "bytes" | "count" {
+  return unitInfo(type.split(":")[2] ?? "").unit;
 }
 
 /** True when `body` is a well-formed protobuf message whose every field is a length-delimited field 1. */
@@ -72,7 +79,17 @@ export const pyroscopeConnector: Connector = {
       },
       signal,
     );
-    return parsePprofBody(source, res.body, limits);
+    const parsed = await parsePprofBody(source, res.body, limits);
+    // Real Pyroscope 2.5.1 answers "nothing matched" with a 6-byte profile (empty sample type, no samples): the
+    // adapter reads it as unit `count`, so an empty result takes its unit from the profile type instead.
+    if (
+      parsed.dataset.kind === "profile" &&
+      parsed.dataset.samples.length === 0 &&
+      parsed.dataset.unit === "count" // no usable sample-type unit in the profile itself
+    ) {
+      return { ...parsed, dataset: { ...parsed.dataset, unit: unitOfType(type) } };
+    }
+    return parsed;
   },
 
   probe(source: ResolvedSource, http: HttpClient, signal: AbortSignal): Promise<ProbeResult> {

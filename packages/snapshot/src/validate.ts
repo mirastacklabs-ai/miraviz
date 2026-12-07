@@ -66,6 +66,8 @@ const LIMITS: readonly LimitName[] = [
   "maxLogLines",
   "maxSpansPerTrace",
   "maxTracesPerSearch",
+  "maxStackDepth",
+  "maxFrameNameLength",
 ];
 const METRIC_TYPES = ["counter", "gauge", "histogram", "summary", "unknown"] as const;
 const SPAN_STATUS = ["ok", "error", "unset"] as const;

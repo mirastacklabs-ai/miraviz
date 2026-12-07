@@ -44,9 +44,9 @@ export const zipkinConnector: Connector = {
       return traceByIdResult(source, "zipkin-v2", traceId, res.body, limits);
     }
     const serviceName = requireField(source, "zipkin", query, "serviceName");
-    const spanName = (query as { spanName?: unknown }).spanName;
+    const spanName = isObj(query) ? query["spanName"] : undefined;
     // Fail loud: Zipkin's `annotationQuery` and `minDuration` are not mapped, so a spec asking for them cannot be honoured.
-    const q = query as { tags?: unknown; minDuration?: unknown };
+    const q = (isObj(query) ? query : {}) as { tags?: unknown; minDuration?: unknown };
     const hasTags = isObj(q.tags) ? Object.keys(q.tags).length > 0 : q.tags !== undefined;
     if (hasTags || (q.minDuration !== undefined && q.minDuration !== "")) {
       throw fetchError(

@@ -46,3 +46,7 @@ export interface SeedLogLine {
 }
 export function buildLogs(): SeedLogLine[];
 export function logCounts(lines?: SeedLogLine[]): Record<string, number>;
+export const PROFILE_APP: string;
+export const PROFILE_COUNT: number;
+export const PROFILE_STACKS: Array<[string[], number]>;
+export const PROFILE_SAMPLE_TOTAL: number;

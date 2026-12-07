@@ -206,7 +206,11 @@ export type PanelDataset = Dataset | ProfileDiffData;
 
 // ---------- limits and truncation ----------
 export type LimitName =
-  | 'maxSeries' | 'maxPointsPerSeries' | 'maxLogLines' | 'maxSpansPerTrace' | 'maxTracesPerSearch';
+  | 'maxSeries' | 'maxPointsPerSeries' | 'maxLogLines' | 'maxSpansPerTrace' | 'maxTracesPerSearch'
+  | 'maxStackDepth'             // fixed profile cap, 100000 frames (D-115); not a FetchLimits field
+  | 'maxFrameNameLength';       // fixed profile cap, 1024 code points per frame name (D-115); not a FetchLimits field
+/** The limits that are configurable fields of FetchLimits. */
+export type FetchLimitName = Exclude<LimitName, 'maxStackDepth' | 'maxFrameNameLength'>;
 export interface Truncation {
   truncated: boolean;                                   // true iff hits.length > 0
   hits: Array<{ limit: LimitName; max: number }>;       // unique by limit, sorted by limit name
@@ -620,7 +624,7 @@ export type Transform =
 | `group_by_level` | log → metric | Same as `count_over_time` with `by: ["level"]` |
 | `bucketize` | metric → metric(histogram) | Bounds from the global min/max of non-null values (log scale needs min > 0, else linear). Per timestamp, counts values ≤ each upper bound (cumulative, Prometheus convention). One series per bucket `{ le: "<bound>" }` plus `{ le: "+Inf" }`. Bounds are printed with 12 significant digits (§11); values are compared with the larger of the raw bound and the printed one, so a value equal to the printed bound is counted and no linear result shrinks (D-89). NaN and ±Infinity values are skipped like nulls; a log scale with min ≤ 0 falls back to linear; bounds whose text is equal are deduplicated keeping the last (min = max → one bound plus `+Inf`). `type` `histogram`, `unit` `count` |
 | `self_time` / `total_time` | profile → metric | One series per frame name `{ frame: "<name>" }` with one point `[0, value]`: self = sum of sample values where the frame is the leaf; total = sum of sample values whose stack contains the frame (counted once per stack). `type` `gauge`; unit `nanoseconds` / `bytes` / `count` from `cpu-ns` / `bytes` / `count` |
-| `diff` | profile → profile-diff | Merges identical stacks of this entry (`value`) and of `baseline` (`baseline`); a missing side is 0; output order: stacks present in this entry first, then baseline-only; `stack` arrays are copied (D-44). `totals` = sums. Renderers colour by `value/totals.value − baseline/totals.baseline` (normalized share; a share whose total is 0 counts as 0). A baseline that is not `profile` kind, or has a different `unit` → `E_TRANSFORM_KIND`. A baseline that is not loaded → its own entry's load diagnostic (e.g. `E_NO_SNAPSHOT`) and the panel is skipped |
+| `diff` | profile → profile-diff | Merges identical stacks of this entry (`value`) and of `baseline` (`baseline`); a missing side is 0; output order: stacks present in this entry first, then baseline-only; stacks are matched by frame identity and the first-seen `stack` array is shared, never mutated (D-44, amended by D-115). `totals` = sums. Renderers colour by `value/totals.value − baseline/totals.baseline` (normalized share; a share whose total is 0 counts as 0). A baseline that is not `profile` kind, or has a different `unit` → `E_TRANSFORM_KIND`. A baseline that is not loaded → its own entry's load diagnostic (e.g. `E_NO_SNAPSHOT`) and the panel is skipped |
 
 Level normalization (case-insensitive) is used by `filter`, `count_over_time`, `group_by_level`, summaries and
 tables. OTLP `severityNumber` is mapped by the adapter first: 1–4 trace, 5–8 debug, 9–12 info, 13–16 warn, 17–20 error,
@@ -989,6 +993,8 @@ export declare function createConnectorRuntime(opts: { config: SourcesConfig; en
 | HTTP 401, 403; referenced env var missing | `F_AUTH` |
 | `timeoutMs` exceeded; HTTP 504 | `F_TIMEOUT` |
 | HTTP 400, 404, 405, 422, 500 and other 4xx; backend error body (Prometheus `status:"error"`, ES `error`, Loki/Tempo text) | `F_QUERY` (backend message passed through, cut to 300) |
+| HTTP 408 (D-116) | `F_TIMEOUT` |
+| HTTP 429 (D-116); a Connect `code` (`^[a-z_]{1,32}$`) in the error body prefixes the message for 408 and 429 | `F_LIMIT` |
 | DNS failure, connection refused/reset, TLS error; HTTP 502, 503 | `F_UNREACHABLE` |
 | Decoded body > `maxResponseBytes`; backend size refusal (Prometheus "exceeded maximum resolution", ES `max_result_window`, Loki max entries); a range over 11 000 Prometheus points | `F_LIMIT` |
 | Any 3xx (redirects are not followed) | `F_UNREACHABLE` |
@@ -1021,6 +1027,33 @@ Profile connector notes (PR4):
   HTTP client and the decompressed size by the same value in the adapter (zip bomb → `F_LIMIT`); a non-pprof 200 is
   `F_QUERY` ("unexpected response from <source>: …"). The pprof adapter applies no `FetchLimits` caps (no
   truncation); profile caps are applied by the summary/render stages (D-79).
+
+PR5 additions (D-115, D-116, D-117):
+- **Empty Pyroscope match:** a profile with no samples (real Pyroscope sends 6 bytes) is an empty `ProfileData`; when the
+  profile has no usable sample-type unit its unit comes from the profile type (`unitInfo`: every time unit is `cpu-ns`). A
+  zero-length 200 body stays `F_QUERY`.
+- **Deep stacks:** the pprof and `.cpuprofile` adapters keep the root-most 100 000 frames, cut the leaf side and add
+  `maxStackDepth` (max 100000) to `truncation.hits`; no `F_QUERY`, no separate sample cap. pprof location ids are read
+  keep-last (the dropped leaf-side ids are not validated). A budget of 2 000 000 frames across all samples drops later
+  new samples and flags `maxStackDepth`. Older builds reject snapshots carrying `maxStackDepth`. `LimitName` gains
+  `maxStackDepth`; `FetchLimitName` is the subset configurable in `FetchLimits` (used by trace helpers).
+- **Hostile-input bounds (D-115):** every kept (distinct) sample is charged its kept stack length + 8 against the
+  2 000 000-frame budget, before its stack is built; once a new sample does not fit, later samples only merge into kept
+  ones. pprof samples with the same walked location sequence merge (values summed, first-seen order), as `.cpuprofile`
+  samples of one node do; a merge-hash bucket holds at most 8 samples, and a sample matching none of a full bucket stays a
+  separate (unmerged) sample, so the merge costs at most 8 compares per sample. pprof tables (strings, functions, locations, sample types) and `.cpuprofile` nodes and
+  distinct child ids are capped at 4 194 304 entries each, `.cpuprofile` samples/timeDeltas at 33 554 432; more is
+  `E_PARSE`. A packed varint over 64 bits is `E_PARSE`. A frame name longer than 1024 code points (any profile format) keeps its first 1024
+  plus `…` and adds `maxFrameNameLength` (max 1024) to `truncation.hits` when a kept stack holds one (`LimitName`
+  gains it; older builds reject such snapshots). `buildFlameTree` builds at most 500 000 nodes
+  (`FLAME_MAX_TREE_NODES`); frames past it are not built, their values stay in the ancestors' totals, and they are
+  counted per sample in the new optional `FlameTree.omitted`, which the drawn `+N frames not drawn` note includes.
+  `FlameTree.maxDepth` is the depth actually built. `shapeOf` and `diff` match stacks by interned frame identity, not
+  string keys (hash buckets of at most 8 stacks, an exact trie past that); `diff` shares the first-seen stack array
+  (D-44 amended).
+- **Guards:** a non-object `query` is `F_QUERY`; `HttpRequest.extraTimeoutMs` is clamped to ≤ 60 000 ms; the pprof adapter
+  destroys its gunzip pipeline in a `finally` and closes the input iterator when it stops early or throws.
+- Integration tests: `tests/integration/profiles/` (profile `profiles` of `scripts/it.sh`).
 
 Trace connector notes (TR4):
 - **Jaeger API choice (D-16).** `GET /api/v3/services` answering 2xx JSON with a `services` array selects v3; a 404 or 405
@@ -1160,7 +1193,8 @@ Definitions:
 - `spanOrders` = `log10(maxAbs / minAbsNonZero)` over non-null values, rounded to 1 decimal; 0 if no non-zero value.
 - `gapsPct` = 100 × Σmissing / Σexpected. Per series, expected = `floor((globalEnd − globalStart)/step) + 1` and
   missing = max(0, expected − non-null points) (D-42). Rounded to 1 decimal; 0 when there is no step.
-- `selfPct`: 1 decimal; 0 when `total` ≤ 0. Profile (D-79): `sampleCount` counts every sample (empty stacks too), `total` is
+- `selfPct`: 1 decimal; 0 when `total` ≤ 0. Profile (D-79): `sampleCount` counts every sample of the dataset (empty stacks too); for pprof and `.cpuprofile`
+  these are the adapter's kept samples, after identical stacks merged (D-115), not the input samples; `total` is
   the sum of values, `topSelf` merges frames after sanitizing and again after each frame cut, sorted self desc then name;
   non-finite sums → `E_INTERNAL`. `highCardinality` threshold: cardinality > 50.
 - Build-time string caps (cut with "…"): `source.file` ≤ 200, `source.source` ≤ 48, `metric.name` ≤ 200, label and
@@ -1360,6 +1394,7 @@ export interface FlameTree {
   root: FlameNode; unit: ProfileUnit; diff: boolean;
   totals: { value: number; baseline?: number };
   maxDepth: number;
+  omitted?: number;                // frames not built past FLAME_MAX_TREE_NODES, counted per sample (D-115); absent when 0
 }
 export declare function buildFlameTree(d: ProfileData | ProfileDiffData): FlameTree;
 export declare function flameWidgetData(t: FlameTree): FlameWidgetData;                          // §6

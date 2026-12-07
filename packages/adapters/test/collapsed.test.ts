@@ -77,4 +77,21 @@ describe("collapsed adapter", () => {
     expect(collapsedAdapter.detect(enc('{"a": 1}\n'))).toBe(false);
     expect(collapsedAdapter.detect(enc(""))).toBe(false);
   });
+
+  it("frame names over 1024 code points are cut (with …) and flagged only when a kept line has one (Q03)", async () => {
+    const long = "y".repeat(1_000_000); // ~1 MB frame, within the 1 MiB line cap
+    const r = await parse(`root;${long} 2\nroot;${long}z 3\nroot;ok 1\n`);
+    const cut = `${"y".repeat(1024)}…`;
+    expect(r.dataset).toEqual({
+      kind: "profile",
+      unit: "count",
+      truncation: { truncated: true, hits: [{ limit: "maxFrameNameLength", max: 1024 }] },
+      samples: [
+        { stack: ["root", cut], value: 5 }, // both long names cut to the same frame: they merge
+        { stack: ["root", "ok"], value: 1 },
+      ],
+    });
+    const quiet = await parse(`root;${long} 0\nroot;ok 1\n`); // zero count: not kept, no flag
+    expect(quiet.dataset.truncation).toEqual({ truncated: false, hits: [] });
+  });
 });
