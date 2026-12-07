@@ -87,8 +87,8 @@ Status legend: ⬜ todo · 🟡 in progress · 🔍 in review · ✅ done · ⛔
 | SK2 | M7 | Signal + query guides (4 signals, 7 query languages) | sonnet | 4.5 | SK1 | T+42.5 → 47h | Sun 06 Dec | ✅ | [#38](https://github.com/mirastacklabs-ai/miraviz/pull/38) |
 | C1 | M7 | Gallery (≥ 10 examples) + Playwright browser tests | sonnet | 4.5 | MT7, PR5, TR5, LG5, P4, P5, M7a, M7b | T+50 → 54.5h | **Mon 07 Dec** | ✅ | [#47](https://github.com/mirastacklabs-ai/miraviz/pull/47) |
 | C4 | M8 | Docs site | sonnet | 4.5 | SK2, MT7 | T+47 → 51.5h | Sun 06 Dec | ✅ | [#42](https://github.com/mirastacklabs-ai/miraviz/pull/42) |
-| C3 | M8 | Whole-repo security + logic review (qa-reviewer) and fixes | opus | 4.5 | C1 | T+54.5 → 59h | Tue 08 Dec | 🟡 | fix PRs: C3a [#50](https://github.com/mirastacklabs-ai/miraviz/pull/50), C3d [#49](https://github.com/mirastacklabs-ai/miraviz/pull/49), C3b, C3c in progress |
-| C2 | M8 | Skill eval: 20 prompts, first/second-try validity | sonnet | 4.5 | C1, M7c, SK2, SK3, MT5 | T+54.5 → 59h | Tue 08 Dec | 🟡 | |
+| C3 | M8 | Whole-repo security + logic review (qa-reviewer) and fixes | opus | 4.5 | C1 | T+54.5 → 59h | Tue 08 Dec | 🟡 | fix PRs: C3a [#50](https://github.com/mirastacklabs-ai/miraviz/pull/50), C3d [#49](https://github.com/mirastacklabs-ai/miraviz/pull/49), C3c [#52](https://github.com/mirastacklabs-ai/miraviz/pull/52) merged; C3b #53 in review (fix round, then integration metrics/logs/logs-compat/traces; profiles 14/14 done) |
+| C2 | M8 | Skill eval: 20 prompts, first/second-try validity | sonnet | 4.5 | C1, M7c, SK2, SK3, MT5 | T+54.5 → 59h | Tue 08 Dec | ✅ | [#51](https://github.com/mirastacklabs-ai/miraviz/pull/51): 20 cases (13 file, 7 live); valid on try 1 100%, within 2 tries 100%, pass 95% (19/20; l01 queue panel drawn as ranking, expected single value); evals/skill/report.md |
 | C5 | M8 | Release: npm provenance, notices, marketplace, plugin/CLI version sync + CI check (**user approves publish**) | sonnet | 3 | C2, C3, C4 | T+59 → 62h | Tue 08 Dec | ⬜ | |
 | C6 | M8 | Fresh-machine install test (< 2 min / < 5 min) | sonnet | 1.5 | C5 | T+62 → 63.5h | **Tue 08 Dec** | ⬜ | |
 
@@ -99,7 +99,7 @@ Bold ETA = milestone complete. Milestone acceptance criteria are in [plan.md §1
 | Milestone | Scope | Done by | Status |
 |---|---|---|---|
 | M0 | Scaffold, contracts, schema | Mon 07 Dec | ✅ (verified 06 Dec: `miraviz --version` from plugin bin, `claude plugin validate` passes) |
-| M1 | Metrics from files → HTML | Mon 14 Dec | 🟡 (06 Dec: spec → valid → offline HTML with synced zoom + goldens verified; "prompt →" step pending C2) |
+| M1 | Metrics from files → HTML | Mon 14 Dec | ✅ (verified 07 Dec: C2 eval prompt → spec → valid 20/20 on try 1 → HTML; eval-produced f08 page (3 time panels) in Playwright: no console errors, no network, strict CSP, wheel zoom synced across panels; goldens 06 Dec) |
 | M2 | Validator, SVG, PNG | Mon 14 Dec | ✅ (verified 06 Dec: 43/43 codes with a failing-fixture test, tests/error-codes.test.ts; SVG byte-identical, tests/determinism.test.ts) |
 | M3 | Live foundation (Prometheus) | Mon 14 Dec | ✅ (verified 06 Dec by MT7 #40 integration run, 20/20: fetch→render vs Prometheus+VM, range re-query, 401/403/400) |
 | M4 | Profiles | Mon 14 Dec | ✅ (verified 07 Dec by PR5 #46 on the real stack: pprof from the Go app + Pyroscope fetch→render 6/6; live Pyroscope range change re-renders the flame graph, live 7/7) |
@@ -190,6 +190,7 @@ Things a task must pick up from earlier work. Repeat the relevant lines in each 
 | 2026-12-06 | Session 2 ends: A4, P7, A5b, MT1, P6, LG1, PR1 merged; P1 (#13), MT4 (#14) reviewed awaiting fixes; TR1 (#11) merged; P8 (#17), MT2 (#15), MT3 (#16) done, awaiting review. |
 | 2026-12-07 | Session 6: M7c merged (#48), M7 ✅. C3 review done in 7 Opus passes (P1s only in parsers: fixed in C3a #50). C3 fixes split in 4 lanes (C3a parsers, C3b connectors/sources, C3c render, C3d CLI/validator). User decisions (C3): visualize skill Read scoped (plan §12); `headersEnv` for secret headers; secrets only from `.env.local` or `MIRAVIZ_*` env, no auth over plain http except loopback (plan §5.4). C2 started (dataset + harness; fresh evaluator agents write the specs). |
 | 2026-12-07 | Session 6: C1 merged (#47), M6 ✅. C3 started (4 parallel Opus area reviews). M7c in fix round (2 P1). |
+| 2026-12-07 | Session 6: C3d #49, C3a #50, C3c #52 and C2 #51 merged; M1 ✅ (eval + browser zoom sync on an eval page). C3b #53 in its review fix round. Finish date unchanged (Tue 08 Dec; C5 needs user publish approval). |
 | 2026-12-07 | Session 6: C1 in review (#47, 14 examples, 20 browser tests). Added task M7c: 5 contract charts (area-stacked, bar-horizontal/grouped/stacked, gauge) validate but render `E_INTERNAL`; no task covered them. C2 now also depends on M7c. Finish date unchanged (Tue 08 Dec). |
 | 2026-12-07 | Session 6: PR5 merged (#46) after a final Opus bounds review (P1 fixed: merge-hash probe cap; StackIndex overflow trie); M4 ✅. Re-baseline: C1 Mon 07 Dec; C2, C3, C5, C6 Tue 08 Dec (projected finish Tue 08 Dec, C5 still needs user publish approval). |
 | 2026-12-07 | Session 5 ends (context limit): TR5 merged (M5 ✅); PR5 fixes landed (38bdb78, CI green, integration 14/14); final bounds re-review pending. Remaining: PR5, C1, C2, C3, C5, C6. |
