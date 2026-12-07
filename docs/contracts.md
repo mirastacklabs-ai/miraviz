@@ -388,7 +388,7 @@ export interface TimeRange {
 export type DataEntry = FileEntry | SourceEntry;
 export interface FileEntry {
   file: string;                 // 1–1024 chars, relative to the spec file's directory; must resolve under cwd (E_PATH)
-  metricType?: MetricType;      // explicit type override (plan §5.1); metric data only
+  metricType?: MetricType;      // explicit type override (plan §5.1); metric data only. On a snapshot file (D-135) it fills a recorded type of `unknown`; any other recorded type that differs → `E_SCHEMA` at `/data/<id>/metricType`; `"unknown"` cannot reset a recorded type (it is a conflict too); ignored on non-metric snapshots
 }
 export interface SourceEntry {
   source: string;               // SourceName in miraviz.sources.json (E_SOURCE_UNKNOWN)
@@ -545,7 +545,7 @@ every entry of a panel MUST end with the same kind.
 |---|---|---|
 | trend, ranking, comparison, composition, correlation, single-value | `metric` | – |
 | distribution | `metric` | `histogram`/`heatmap` need `meta.type` = `histogram` (suggest `bucketize`); `boxplot` any type |
-| log-volume | `metric` | from a LogQL/LogsQL metric query (metric data counts only from a loki/victorialogs source or a log entry; a file's metric data is rejected, D-50), or log data plus `group_by_level` / `count_over_time` (suggest `group_by_level`) |
+| log-volume | `metric` | from a LogQL/LogsQL metric query (metric data counts only from a loki/victorialogs source, a log entry, or a `file` entry holding a snapshot whose provenance connector is loki/victorialogs; any other file's metric data is rejected, D-50, D-134), or log data plus `group_by_level` / `count_over_time` (suggest `group_by_level`) |
 | log-table | `log` | – |
 | trace-waterfall, trace-list | `trace` | – |
 | flame | `profile` | – |
@@ -2021,7 +2021,8 @@ trigger. Its test injects a throwing stage through `PipelineDeps`.
 ## 9. CLI contracts (`miraviz`)
 
 General:
-- `miraviz --version` prints `<version>\n` and exits 0. `--help` on any command prints usage and exits 0.
+- `miraviz --version` prints `<version>\n` and exits 0; with `--json` the document is `{ ok: true, version }`. `--help` on any command prints usage and exits 0; with `--json` it is `{ ok: true, usage: string[] }` (D-136).
+- A word starting with `-` is always a flag and there is no `--` end-of-options marker; a file named `-x.json` is passed as `./-x.json` (D-136).
 - An unknown command or flag, a missing argument or a bad flag value → `E_USAGE` (exit 2).
 - **`--json`** (every command): stdout gets exactly one compact canonical JSON document (§11) plus `\n`. Nothing is
   written to stderr except on a crash (the live server's request log is silenced too). Without `--json`: readable
@@ -2036,13 +2037,13 @@ General:
 
 | Command | Args / flags | `--json` success output | Exit |
 |---|---|---|---|
-| `profile <data-file\|snapshot>` | `--json` | `ShapeSummary` (§5.4), no envelope | 0; 2 input errors |
+| `profile <data-file\|snapshot>` | `--json` | `ShapeSummary` (§5.4), no envelope; human output is the same summary as `key: value` lines, per kind including `profile.sampleCount`, `.unit`, `.total`, `.maxDepth`, `profile.topSelf[i]: <frame> self=<n> selfPct=<p>` (D-138) | 0; 2 input errors |
 | `sources list` | `--json` | `{ ok: true, file: "miraviz.sources.json", sources: Array<{ name, type, flavor?, url, auth: Auth['type'], headers: string[] /* names only */ }> }` (sorted by name) | 0; 2 `E_SOURCES_CONFIG` |
 | `sources test <name>` | `--json` | `{ ok: boolean, result: ProbeResult }` | 0 ok; 4 probe failed; 1 `E_SOURCE_UNKNOWN`; 2 config |
 | `fetch <spec>` | `--data <id>` (repeatable; source entries only, a file entry → `E_USAGE`), `--from <TimeExpr> --to <TimeExpr>` (both or neither), `--source <dataId>=<name>` (repeatable; same connector type, else `E_SOURCE_TYPE`), `--json` | `{ ok: boolean, entries: FetchEntryResult[], diagnostics: Diagnostic[] }` (`ok` = no errors) | 0; 1 spec errors (nothing fetched); 2; 4 any `F_*` (successful entries are still written) |
 | `validate <spec>` | `--json` | `{ ok: boolean /* = valid */, valid, errorCount, warningCount, diagnostics, truncated }` | 0 valid (warnings allowed); 1; 2 |
 | `render <spec>` | `--html` `--svg` `--png` (any mix; none → HTML only, D-03), `--theme light\|dark`, `--out <dir>` (created if missing), `--json` | `{ ok: true, outputs: Array<{ format, file, bytes }>, diagnostics /* warnings */ }` | 0; 1; 2 |
-| `init <spec>` (X1) | `--from <data-file\|source>`, `--json` | `{ ok: true, file, from?: { file } \| { source } }` | 0; 2 (`E_FILE_EXISTS`, `E_FILE_NOT_FOUND`) |
+| `init <spec>` (X1) | `--from <data-file\|source>`, `--json` | `{ ok: true, file, from?: { file } \| { source } }`; the containment check (`E_PATH`) runs before the existence check, so a path outside cwd never reveals whether it exists (D-138) | 0; 2 (`E_FILE_EXISTS`, `E_FILE_NOT_FOUND`) |
 | `examples list` (X1) | `--json` | `{ ok: true, examples: Array<{ name, title, kind, intent, chart }> }` (sorted by name) | 0 |
 | `examples show <name>` (X1) | `--json` | `{ ok: true, name, title, description, spec: Spec, files: string[] }` | 0; 2 (`E_USAGE` if `name` does not match `Id`; `E_FILE_NOT_FOUND` if unknown) |
 | `examples copy <name>` (X1) | `--json` | `{ ok: true, dir, files: string[] }`: copies the spec and data into `<cwd>/<name>/` | 0; 2 (`E_USAGE`, `E_FILE_EXISTS`) |

@@ -14,7 +14,7 @@ import type {
   Spec,
 } from "../contracts/index.js";
 import { MiravizError } from "../errors.js";
-import { checkWriteTarget, relPosix } from "./paths.js";
+import { checkWriteTarget, inside, relPosix } from "./paths.js";
 import { summarizeLoaded } from "./profile.js";
 
 const PLACEHOLDER = {
@@ -118,6 +118,8 @@ export async function init(
       file: rel,
       suggestion: "choose another name or delete it first",
     });
+  // A path outside cwd is E_PATH before any lstat, so it never reveals whether it exists (no existence oracle).
+  if (!inside(resolve(cwd), abs)) await checkWriteTarget(cwd, abs);
   // lstat: any entry at the path, including a dangling symlink, counts as existing.
   if ((await lstat(abs).catch(() => null)) !== null) throw exists();
   await checkWriteTarget(cwd, abs);

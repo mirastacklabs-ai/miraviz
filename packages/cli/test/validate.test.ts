@@ -167,4 +167,67 @@ describe("miraviz validate", () => {
     ]);
     expect(d[0]?.suggestion).toBe('did you mean "job"?');
   });
+
+  describe("metric snapshot read as a file entry", () => {
+    const snapshot = (connector: string, type: string): string =>
+      JSON.stringify({
+        miravizSnapshot: 1,
+        miravizVersion: "0.0.0",
+        spec: { file: "spec.miraviz.json", dataId: "up" },
+        provenance: {
+          type: "source",
+          source: "s",
+          connector,
+          query: { expr: "up" },
+          range: { from: "now-1h", to: "now", fromMs: 1, toMs: 2, stepMs: 1000 },
+          fetchedAt: "2026-12-06T00:00:00.000Z",
+          format: "prometheus-matrix",
+        },
+        data: {
+          kind: "metric",
+          series: [
+            {
+              labels: { level: "error" },
+              points: [
+                [1700000000000, 1],
+                [1700000060000, 2],
+              ],
+            },
+          ],
+          meta: { type },
+          truncation: { truncated: false, hits: [] },
+        },
+      });
+    const volumeSpec = (extra: Record<string, unknown> = {}): string =>
+      spec({
+        data: { up: { file: "data/s.snapshot.json", ...extra } },
+        panels: [
+          { id: "up", title: "up", intent: "log-volume", data: "up", chart: "bar", rationale: "r" },
+        ],
+      });
+
+    it("log-volume over a LogQL metric snapshot is valid; a prometheus one is not (D-134)", async () => {
+      writeFileSync(join(cwd, "data", "s.snapshot.json"), snapshot("loki", "gauge"));
+      const ok = await exec(["validate", volumeSpec(), "--json"]);
+      expect(JSON.parse(ok.out).diagnostics.map((d: { code: string }) => d.code)).toEqual([]);
+      writeFileSync(join(cwd, "data", "s.snapshot.json"), snapshot("prometheus", "gauge"));
+      const bad = await exec(["validate", volumeSpec(), "--json"]);
+      expect(JSON.parse(bad.out).diagnostics[0].code).toBe("E_SIGNAL_CHART_MISMATCH");
+    });
+
+    it("metricType may not contradict the snapshot's recorded type (D-135)", async () => {
+      writeFileSync(join(cwd, "data", "s.snapshot.json"), snapshot("loki", "gauge"));
+      const r = await exec(["validate", volumeSpec({ metricType: "counter" }), "--json"]);
+      expect(r.code).toBe(1);
+      const d = JSON.parse(r.out).diagnostics[0];
+      expect([d.code, d.pointer]).toEqual(["E_SCHEMA", "/data/up/metricType"]);
+      expect(d.message).toContain('records the type "gauge"');
+      writeFileSync(join(cwd, "data", "s.snapshot.json"), snapshot("loki", "unknown"));
+      const fill = await exec(["validate", volumeSpec({ metricType: "counter" }), "--json"]);
+      // the override took effect: the entry is now a counter, so the raw-counter rule fires
+      expect(JSON.parse(fill.out).diagnostics.map((x: { code: string }) => x.code)).toEqual([
+        "E_COUNTER_NO_RATE",
+      ]);
+    });
+  });
 });

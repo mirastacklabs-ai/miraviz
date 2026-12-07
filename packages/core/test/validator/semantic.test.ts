@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { runRules } from "../../src/index.js";
-import { ctx, has, loadedMetric, ok, panelState, shape, spec } from "./helpers.js";
+import { type Json, ctx, has, loadedMetric, ok, panelState, shape, spec } from "./helpers.js";
 
 const sem = (s: ReturnType<typeof spec>, panels: ReturnType<typeof panelState>[], over = {}) =>
   runRules(ctx(s, { panels, ...over }), "semantic");
@@ -132,6 +132,19 @@ describe("signal-chart", () => {
     s.data.latency.source = "loki";
     s.data.latency.query = { expr: 'rate({a="b"}[1m])' };
     expect(sem(s, st, { entries: { latency: loadedMetric() } })).toEqual([]);
+  });
+  it("log-volume over a file entry that holds a loki/victorialogs snapshot is accepted (D-134)", () => {
+    const s = panel("log-volume", "bar");
+    s.panels[0].data = "archive";
+    const st = [panelState(0, ["archive", ok("metric")])];
+    const snapOf = (connector: string) =>
+      loadedMetric({ provenance: { ...(loadedMetric() as Json).provenance, connector } });
+    for (const c of ["loki", "victorialogs"]) {
+      expect(sem(s, st, { entries: { archive: snapOf(c) } })).toEqual([]);
+    }
+    expect(sem(s, st, { entries: { archive: snapOf("prometheus") } })).toHaveLength(1);
+    const plain = loadedMetric({ provenance: { type: "file", file: "a.json", format: "csv" } });
+    expect(sem(s, st, { entries: { archive: plain } })).toHaveLength(1);
   });
   it("skips panels with an unloaded or failed input and charts the intent rule owns", () => {
     expect(sem(panel("log-table", "table"), [panelState(0, ["latency", null])])).toEqual([]);

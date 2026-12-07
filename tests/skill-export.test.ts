@@ -16,6 +16,7 @@ const EXPECTED_TOOLS = [
   ...SUBCOMMANDS.map((s) => `Bash(miraviz ${s} *)`),
   ...SUBCOMMANDS.map((s) => `Bash(node \${CLAUDE_PLUGIN_ROOT}/bin/miraviz.mjs ${s} *)`),
   "Read(*.miraviz.json)",
+  "Read(~/.claude/plugins/cache/*/miraviz/*/skills/**)",
 ];
 
 /** Long flags (`--svg`, `--out`, ...) in a text. */

@@ -29,6 +29,8 @@ jobs:
       - name: Generated bundles are committed and up to date
         run: git diff --exit-code -- packages/render-echarts/src/bundle/echarts-bundle.generated.ts packages/html/src/generated/
   browser:
+    # Goldens and determinism are authoritative only in the `ci` job (Node from .nvmrc); this job runs on the
+    # Playwright image's own Node, so a byte difference here is not a golden failure.
     # C1 (D-119): gallery + Playwright (Chromium) in the official image; the tag matches the pinned @playwright/test.
     runs-on: ubuntu-latest
     timeout-minutes: 15
