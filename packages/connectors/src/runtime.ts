@@ -145,7 +145,7 @@ export function createConnectorRuntime(opts: RuntimeOptions): ConnectorRuntime {
       } catch (e) {
         if (isFetchError(e)) return failed(e.code, e.message);
         // A config rule broken while resolving the source (U1/A2-Q05: E_SOURCES_CONFIG) is not a probe outcome: it is
-        // thrown, so `sources test` reports the config error and its exit code (contracts §5.2 amended, D-140).
+        // thrown, so `sources test` reports the config error and its exit code (contracts §5.2 amended, D-144).
         if (isMiravizError(e)) throw e;
         return failed(
           "F_QUERY",

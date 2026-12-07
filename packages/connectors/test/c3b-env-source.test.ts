@@ -192,7 +192,11 @@ describe("U3 headersEnv", () => {
   });
 
   it("denied names, and a name in both maps, are refused", () => {
-    for (const headersEnv of [{ Authorization: "MIRAVIZ_T" }, { "Accept-Encoding": "MIRAVIZ_T" }]) {
+    const maps: Array<Record<string, string>> = [
+      { Authorization: "MIRAVIZ_T" },
+      { "Accept-Encoding": "MIRAVIZ_T" },
+    ];
+    for (const headersEnv of maps) {
       expect(
         fetchErr(() =>
           resolveSource("s", { type: "loki", url: HTTPS, headersEnv }, { MIRAVIZ_T: "t" }),
