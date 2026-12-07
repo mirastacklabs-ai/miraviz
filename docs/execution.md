@@ -83,11 +83,12 @@ Status legend: ⬜ todo · 🟡 in progress · 🔍 in review · ✅ done · ⛔
 | LG5 | M6 | Logs integration + perf (100k lines < 3 MB) | sonnet | 3 | LG2–4, P11, P10 | T+38 → 41h | **Sun 06 Dec** | ✅ | [#44](https://github.com/mirastacklabs-ai/miraviz/pull/44) |
 | M7a | M7 | Heatmap, histogram, boxplot, dual axis, scatter + bucketize | sonnet | 4.5 | MT4 | T+33.5 → 38h | Sun 06 Dec | ✅ | [#41](https://github.com/mirastacklabs-ai/miraviz/pull/41) |
 | M7b | M7 | Multi-panel layouts + dark theme | sonnet | 3 | P3 | T+36.5 → 39.5h | Sun 06 Dec | ✅ | [#35](https://github.com/mirastacklabs-ai/miraviz/pull/35) |
+| M7c | M7 | render-echarts: area-stacked, bar-horizontal, bar-grouped, bar-stacked, gauge (contract charts no task covered; found by C1) | sonnet | 2 | MT4, M7a | — | Mon 07 Dec | 🟡 | |
 | SK2 | M7 | Signal + query guides (4 signals, 7 query languages) | sonnet | 4.5 | SK1 | T+42.5 → 47h | Sun 06 Dec | ✅ | [#38](https://github.com/mirastacklabs-ai/miraviz/pull/38) |
-| C1 | M7 | Gallery (≥ 10 examples) + Playwright browser tests | sonnet | 4.5 | MT7, PR5, TR5, LG5, P4, P5, M7a, M7b | T+50 → 54.5h | **Mon 07 Dec** | 🟡 | |
+| C1 | M7 | Gallery (≥ 10 examples) + Playwright browser tests | sonnet | 4.5 | MT7, PR5, TR5, LG5, P4, P5, M7a, M7b | T+50 → 54.5h | **Mon 07 Dec** | 🔍 | [#47](https://github.com/mirastacklabs-ai/miraviz/pull/47) |
 | C4 | M8 | Docs site | sonnet | 4.5 | SK2, MT7 | T+47 → 51.5h | Sun 06 Dec | ✅ | [#42](https://github.com/mirastacklabs-ai/miraviz/pull/42) |
 | C3 | M8 | Whole-repo security + logic review (qa-reviewer) and fixes | opus | 4.5 | C1 | T+54.5 → 59h | Tue 08 Dec | ⬜ | |
-| C2 | M8 | Skill eval: 20 prompts, first/second-try validity | sonnet | 4.5 | C1, SK2, SK3, MT5 | T+54.5 → 59h | Tue 08 Dec | ⬜ | |
+| C2 | M8 | Skill eval: 20 prompts, first/second-try validity | sonnet | 4.5 | C1, M7c, SK2, SK3, MT5 | T+54.5 → 59h | Tue 08 Dec | ⬜ | |
 | C5 | M8 | Release: npm provenance, notices, marketplace, plugin/CLI version sync + CI check (**user approves publish**) | sonnet | 3 | C2, C3, C4 | T+59 → 62h | Tue 08 Dec | ⬜ | |
 | C6 | M8 | Fresh-machine install test (< 2 min / < 5 min) | sonnet | 1.5 | C5 | T+62 → 63.5h | **Tue 08 Dec** | ⬜ | |
 
@@ -149,6 +150,7 @@ v3 404 → empty only for the exact "No traces found" body), D-114 (Jaeger legac
 
 Things a task must pick up from earlier work. Repeat the relevant lines in each brief.
 
+- **C3 (from C1 #47):** (a) `log-volume` over a LogQL metric snapshot read as a `file` entry fails `E_SIGNAL_CHART_MISMATCH` (D-50 checks only source entries' connector); (b) `metricType` on a snapshot `file` entry is ignored, the snapshot's recorded type wins; (c) the `browser` CI job runs Node 26 (Playwright image), `ci` stays Node 22.
 - **C3 (from PR5 final review):** Q08: cpuprofile `Map`s keyed by attacker-chosen node ids (V8 number hashing is unseeded); benchmark, and if slow renumber ids by first-seen order. Q07 (flame `omitted` sums two units, documented upper bound) needs no change.
 - **C3 (from PR5):** fetched profile snapshots write every stack in full (shared stacks not deduplicated on disk); size is bounded by the frame budget but could shrink.
 - **C3 (from PR5 review):** core `streamJsonArray` reads each array element with no size limit; one huge `.cpuprofile` node
@@ -185,6 +187,7 @@ Things a task must pick up from earlier work. Repeat the relevant lines in each 
 | 2026-12-06 | A5b merged (#7). Session 2: MT1, PR1, LG1, TR1 adapters in review; A4 (#5), P7 (#6) merged. |
 | 2026-12-06 | User relaxed the project's deviation rule: the orchestrator decides contract gaps, logs them in DECISIONS.md as "(orchestrator)" and lists them in the handoff; the user is asked only about scope, security posture, plan §14, publishing and force-push. |
 | 2026-12-06 | Session 2 ends: A4, P7, A5b, MT1, P6, LG1, PR1 merged; P1 (#13), MT4 (#14) reviewed awaiting fixes; TR1 (#11) merged; P8 (#17), MT2 (#15), MT3 (#16) done, awaiting review. |
+| 2026-12-07 | Session 6: C1 in review (#47, 14 examples, 20 browser tests). Added task M7c: 5 contract charts (area-stacked, bar-horizontal/grouped/stacked, gauge) validate but render `E_INTERNAL`; no task covered them. C2 now also depends on M7c. Finish date unchanged (Tue 08 Dec). |
 | 2026-12-07 | Session 6: PR5 merged (#46) after a final Opus bounds review (P1 fixed: merge-hash probe cap; StackIndex overflow trie); M4 ✅. Re-baseline: C1 Mon 07 Dec; C2, C3, C5, C6 Tue 08 Dec (projected finish Tue 08 Dec, C5 still needs user publish approval). |
 | 2026-12-07 | Session 5 ends (context limit): TR5 merged (M5 ✅); PR5 fixes landed (38bdb78, CI green, integration 14/14); final bounds re-review pending. Remaining: PR5, C1, C2, C3, C5, C6. |
 | 2026-12-06 | Session 4 paused by the user: 12 task merges + M2a; TR5 and PR5 in flight; remaining C1, C2, C3, C5, C6. |
