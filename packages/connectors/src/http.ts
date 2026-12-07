@@ -164,10 +164,19 @@ export function createSharedHttp(opts: { fetch?: FetchFn } = {}): SharedHttp {
     return s;
   };
 
+  /** One request's deadline (A-Q02, D-143): armed BEFORE the concurrency queue, so time spent waiting for a slot counts
+   *  against timeoutMs, and a request still queued at the deadline fails with F_TIMEOUT. */
+  interface Deadline {
+    readonly signal: AbortSignal;
+    readonly timeoutMs: number;
+    timedOut(): boolean;
+  }
+
   async function run(
     source: ResolvedSource,
     req: HttpRequest,
     signal: AbortSignal,
+    deadline: Deadline,
   ): Promise<HttpResponse> {
     const { headers: staticHeaders } = sourceInternals(source);
     const url = buildUrl(source, req);
@@ -180,34 +189,18 @@ export function createSharedHttp(opts: { fetch?: FetchFn } = {}): SharedHttp {
       headers[lower] = v;
     }
 
-    const extra =
-      req.extraTimeoutMs !== undefined && Number.isFinite(req.extraTimeoutMs)
-        ? Math.min(MAX_EXTRA_TIMEOUT_MS, Math.max(0, req.extraTimeoutMs))
-        : 0;
-    const timeoutMs = source.limits.timeoutMs + extra;
+    const { timeoutMs } = deadline;
     const maxResponseBytes =
       req.maxBytes === undefined
         ? source.limits.maxResponseBytes
         : Math.min(source.limits.maxResponseBytes, Math.max(0, req.maxBytes));
-    const controller = new AbortController();
-    let timedOut = false;
-    const timer = setTimeout(
-      () => {
-        timedOut = true;
-        controller.abort();
-      },
-      Math.min(timeoutMs, MAX_TIMER_MS),
-    );
-    const onAbort = (): void => controller.abort();
-    signal.addEventListener("abort", onAbort, { once: true });
-    if (signal.aborted) controller.abort();
 
     try {
       const init: RequestInit = {
         method: req.method,
         headers,
         redirect: "manual",
-        signal: controller.signal,
+        signal: deadline.signal,
       };
       if (req.body !== undefined && req.method === "POST")
         init.body = req.body as NonNullable<RequestInit["body"]>;
@@ -255,7 +248,7 @@ export function createSharedHttp(opts: { fetch?: FetchFn } = {}): SharedHttp {
       return { status, headers: outHeaders, body };
     } catch (e) {
       if (isFetchError(e)) throw e;
-      if (timedOut) {
+      if (deadline.timedOut()) {
         throw fetchError(source, "F_TIMEOUT", `${source.name}: no response within ${timeoutMs} ms`);
       }
       if (signal.aborted) {
@@ -266,9 +259,6 @@ export function createSharedHttp(opts: { fetch?: FetchFn } = {}): SharedHttp {
         "F_UNREACHABLE",
         `${source.name}: cannot reach ${source.url.host}: ${reasonOf(e)}`,
       );
-    } finally {
-      clearTimeout(timer);
-      signal.removeEventListener("abort", onAbort);
     }
   }
 
@@ -279,15 +269,48 @@ export function createSharedHttp(opts: { fetch?: FetchFn } = {}): SharedHttp {
         async request(req: HttpRequest, signal: AbortSignal): Promise<HttpResponse> {
           buildUrl(source, req); // fail on a bad path before queueing; nothing is sent
           const sem = semaphoreFor(source);
+          const extra =
+            req.extraTimeoutMs !== undefined && Number.isFinite(req.extraTimeoutMs)
+              ? Math.min(MAX_EXTRA_TIMEOUT_MS, Math.max(0, req.extraTimeoutMs))
+              : 0;
+          const timeoutMs = source.limits.timeoutMs + extra;
+          const controller = new AbortController();
+          let timedOut = false;
+          const timer = setTimeout(
+            () => {
+              timedOut = true;
+              controller.abort();
+            },
+            Math.min(timeoutMs, MAX_TIMER_MS),
+          );
+          const onAbort = (): void => controller.abort();
+          signal.addEventListener("abort", onAbort, { once: true });
+          if (signal.aborted) controller.abort();
+          const deadline: Deadline = {
+            signal: controller.signal,
+            timeoutMs,
+            timedOut: () => timedOut,
+          };
           try {
-            await sem.acquire(signal);
-          } catch {
-            throw fetchError(source, "F_UNREACHABLE", `${source.name}: request aborted`);
-          }
-          try {
-            return await run(source, req, signal);
+            try {
+              await sem.acquire(controller.signal);
+            } catch {
+              throw timedOut
+                ? fetchError(
+                    source,
+                    "F_TIMEOUT",
+                    `${source.name}: no response within ${timeoutMs} ms (queued behind ${source.limits.maxConcurrency} requests)`,
+                  )
+                : fetchError(source, "F_UNREACHABLE", `${source.name}: request aborted`);
+            }
+            try {
+              return await run(source, req, signal, deadline);
+            } finally {
+              sem.release();
+            }
           } finally {
-            sem.release();
+            clearTimeout(timer);
+            signal.removeEventListener("abort", onAbort);
           }
         },
       };

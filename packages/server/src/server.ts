@@ -238,7 +238,14 @@ export const startLiveServer: StartLiveServerFn = async (
     res.on("close", () => {
       if (!res.writableFinished) ac.abort();
     });
-    const result = await call(body as PanelRequest, ac.signal);
+    let result: unknown;
+    try {
+      result = await call(body as PanelRequest, ac.signal);
+    } catch (e) {
+      // A-Q01: whatever failed, nothing the call started may keep running (fetches, writes).
+      ac.abort();
+      throw e;
+    }
     let json: string;
     try {
       json = canonicalJson(result);

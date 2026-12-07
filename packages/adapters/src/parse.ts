@@ -149,7 +149,7 @@ export const parseFile: ParseFileFn = async (rawPath, opts) => {
     try {
       if (format === "miraviz-snapshot") {
         // A snapshot carries its own SourceProvenance (contracts §5.1, §7).
-        const snap = await parseSnapshotStream(countBytes(stream, opts.maxBytes));
+        const snap = await parseSnapshotStream(countBytes(stream, opts.maxBytes), opts.limits);
         const dataset = applyTypeOverride(deserializeDataset(snap.data), opts.metricTypeOverride);
         return { dataset, provenance: snap.provenance };
       }

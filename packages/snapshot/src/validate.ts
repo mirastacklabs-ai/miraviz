@@ -11,6 +11,7 @@ import {
 import type {
   AttrValue,
   ConnectorType,
+  FetchLimits,
   FormatId,
   LimitName,
   LogEntry,
@@ -72,6 +73,40 @@ const LIMITS: readonly LimitName[] = [
 const METRIC_TYPES = ["counter", "gauge", "histogram", "summary", "unknown"] as const;
 const SPAN_STATUS = ["ok", "error", "unset"] as const;
 const PROFILE_UNITS = ["cpu-ns", "bytes", "count"] as const;
+
+/** A2-Q01 (D-145): the adapters' bounds for a snapshot read as a FILE data entry. `@miraviz/adapters` builds it from
+ *  `ParseOptions.limits` and its profile helpers (this package may not import adapters, contracts §1.2), so nothing is
+ *  duplicated. Each cap applies before the allocation it limits (arrays are cut before their elements are validated
+ *  and copied) and is flagged in `truncation` as the adapters flag it. Snapshots under `.miraviz/` (source entries)
+ *  are read without bounds: fetch wrote them within the source's limits. */
+export interface SnapshotBounds {
+  limits: Readonly<
+    Pick<
+      FetchLimits,
+      "maxSeries" | "maxPointsPerSeries" | "maxLogLines" | "maxSpansPerTrace" | "maxTracesPerSearch"
+    >
+  >;
+  /** Root-most frames kept per stack (MAX_STACK_DEPTH). */
+  maxStackDepth: number;
+  /** Frame budget of one profile (MAX_TOTAL_FRAMES); each kept sample costs its kept length + sampleFrameCost. */
+  maxTotalFrames: number;
+  sampleFrameCost: number;
+  /** The adapters' frame-name cut (MAX_FRAME_NAME code points plus "…"). */
+  cutFrameName: (name: string) => string;
+  /** The adapters' profile truncation for a depth and/or name cut. */
+  profileTruncation: (depthCut: boolean, nameCut: boolean) => Truncation;
+}
+
+/** Union of truncations by limit name (the first max of a name is kept), sorted by limit name, as the adapters do. */
+function mergeTruncation(own: Truncation, added: Truncation["hits"]): Truncation {
+  if (added.length === 0) return own;
+  const byLimit = new Map<LimitName, number>();
+  for (const h of [...own.hits, ...added]) if (!byLimit.has(h.limit)) byLimit.set(h.limit, h.max);
+  const hits = [...byLimit.entries()]
+    .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
+    .map(([limit, max]) => ({ limit, max }));
+  return { truncated: true, hits };
+}
 
 type Obj = Record<string, unknown>;
 
@@ -157,19 +192,23 @@ function truncation(v: unknown, p: string): Truncation {
   const hits = arr(o["hits"], at(p, "hits")).map((h, i) => {
     const hp = at(at(p, "hits"), i);
     const ho = obj(h, hp, ["limit", "max"]);
-    return {
-      limit: oneOf(ho["limit"], at(hp, "limit"), LIMITS),
-      max: num(ho["max"], at(hp, "max")),
-    };
+    const max = int(ho["max"], at(hp, "max"));
+    if (max < 1) fail(at(hp, "max"), "must be at least 1");
+    return { limit: oneOf(ho["limit"], at(hp, "limit"), LIMITS), max };
   });
   if (truncated !== hits.length > 0)
     fail(p, "truncated must be true exactly when hits is not empty");
   return { truncated, hits };
 }
 
-function metricSeries(v: unknown, p: string): MetricSeries {
+function metricSeries(v: unknown, p: string, maxPoints: number, cut: () => void): MetricSeries {
   const o = obj(v, p, ["labels", "points"]);
-  const points = arr(o["points"], at(p, "points")).map((pt, i) => {
+  const raw = arr(o["points"], at(p, "points"));
+  // The latest points are kept (a snapshot's points are in time order), as the adapters keep the latest.
+  const skip = raw.length > maxPoints ? raw.length - maxPoints : 0;
+  if (skip > 0) cut();
+  const points = raw.slice(skip).map((pt, k) => {
+    const i = k + skip;
     const pp = at(at(p, "points"), i);
     const a = arr(pt, pp);
     if (a.length !== 2) fail(pp, "must be [tsMs, value]");
@@ -206,28 +245,114 @@ function span(v: unknown, p: string): SerializedSpan {
     if (!DECIMAL.test(s)) fail(at(p, k), "must be a decimal integer string");
     return s;
   };
+  const startNs = dec("startNs");
+  const endNs = dec("endNs");
+  if (BigInt(endNs) < BigInt(startNs)) fail(at(p, "endNs"), "must not be before startNs");
   return {
     traceId: hex("traceId"),
     spanId: hex("spanId"),
     ...(o["parentId"] !== undefined ? { parentId: hex("parentId") } : {}),
     name: str(o["name"], at(p, "name")),
     service: str(o["service"], at(p, "service")),
-    startNs: dec("startNs"),
-    endNs: dec("endNs"),
+    startNs,
+    endNs,
     status: oneOf(o["status"], at(p, "status"), SPAN_STATUS),
     attrs: record(o["attrs"], at(p, "attrs"), attrValue),
   };
 }
 
-function sample(v: unknown, p: string): ProfileSample {
-  const o = obj(v, p, ["stack", "value"]);
-  return {
-    stack: arr(o["stack"], at(p, "stack")).map((f, i) => str(f, at(at(p, "stack"), i))),
-    value: num(o["value"], at(p, "value")),
-  };
+interface ProfileCuts {
+  depth: boolean;
+  name: boolean;
 }
 
-function data(v: unknown, p: string): SerializedDataset {
+/** One sample. With bounds, the stack is cut to its root-most `maxStackDepth` frames before its frames are read, and
+ *  every frame name goes through `cutFrameName`. */
+function sample(
+  v: unknown,
+  p: string,
+  b: SnapshotBounds | undefined,
+  cuts: ProfileCuts,
+): ProfileSample {
+  const o = obj(v, p, ["stack", "value"]);
+  let raw = arr(o["stack"], at(p, "stack"));
+  if (b !== undefined && raw.length > b.maxStackDepth) {
+    raw = raw.slice(0, b.maxStackDepth);
+    cuts.depth = true;
+  }
+  const stack = raw.map((f, i) => {
+    const name = str(f, at(at(p, "stack"), i));
+    if (b === undefined) return name;
+    const c = b.cutFrameName(name);
+    if (c !== name) cuts.name = true;
+    return c;
+  });
+  const value = num(o["value"], at(p, "value"));
+  if (value < 0) fail(at(p, "value"), "must not be negative");
+  return { stack, value };
+}
+
+/** Profile samples under the frame budget: a sample whose kept stack (+ sampleFrameCost) does not fit is dropped with
+ *  every later one (flagged maxStackDepth), before its stack is copied. */
+function samples(
+  v: unknown,
+  p: string,
+  b: SnapshotBounds | undefined,
+  cuts: ProfileCuts,
+): ProfileSample[] {
+  const raw = arr(v, p);
+  if (b === undefined) return raw.map((s, i) => sample(s, at(p, i), undefined, cuts));
+  const out: ProfileSample[] = [];
+  let budget = b.maxTotalFrames;
+  for (let i = 0; i < raw.length; i++) {
+    const st = (raw[i] as { stack?: unknown } | null)?.stack;
+    const len = Array.isArray(st) ? Math.min(st.length, b.maxStackDepth) : 0;
+    if (len + b.sampleFrameCost > budget) {
+      cuts.depth = true;
+      break;
+    }
+    budget -= len + b.sampleFrameCost;
+    out.push(sample(raw[i], at(p, i), b, cuts));
+  }
+  return out;
+}
+
+/** Spans under the trace caps (first `maxTracesPerSearch` traces in file order, first `maxSpansPerTrace` spans of
+ *  each): a span over a cap is skipped before it is validated or copied. */
+function spans(
+  v: unknown,
+  p: string,
+  b: SnapshotBounds | undefined,
+  hits: Truncation["hits"],
+): SerializedSpan[] {
+  const raw = arr(v, p);
+  if (b === undefined) return raw.map((s, i) => span(s, at(p, i)));
+  const perTrace = new Map<string, number>();
+  let traceCut = false;
+  let spanCut = false;
+  const out: SerializedSpan[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    const id = (raw[i] as { traceId?: unknown } | null)?.traceId;
+    if (typeof id === "string") {
+      const seen = perTrace.get(id);
+      if (seen === undefined && perTrace.size >= b.limits.maxTracesPerSearch) {
+        traceCut = true;
+        continue;
+      }
+      if (seen !== undefined && seen >= b.limits.maxSpansPerTrace) {
+        spanCut = true;
+        continue;
+      }
+      perTrace.set(id, (seen ?? 0) + 1);
+    }
+    out.push(span(raw[i], at(p, i)));
+  }
+  if (spanCut) hits.push({ limit: "maxSpansPerTrace", max: b.limits.maxSpansPerTrace });
+  if (traceCut) hits.push({ limit: "maxTracesPerSearch", max: b.limits.maxTracesPerSearch });
+  return out;
+}
+
+function data(v: unknown, p: string, b?: SnapshotBounds): SerializedDataset {
   if (typeof v !== "object" || v === null || Array.isArray(v)) return fail(p, "must be an object");
   const kind = oneOf((v as Obj)["kind"], at(p, "kind"), [
     "metric",
@@ -240,46 +365,71 @@ function data(v: unknown, p: string): SerializedDataset {
       const o = obj(v, p, ["kind", "series", "meta", "truncation"]);
       const mp = at(p, "meta");
       const m = obj(o["meta"], mp, ["type"], ["unit", "step"]);
+      const own = truncation(o["truncation"], at(p, "truncation"));
+      const hits: Truncation["hits"] = [];
+      let rawSeries = arr(o["series"], at(p, "series"));
+      if (b !== undefined && rawSeries.length > b.limits.maxSeries) {
+        rawSeries = rawSeries.slice(0, b.limits.maxSeries);
+        hits.push({ limit: "maxSeries", max: b.limits.maxSeries });
+      }
+      let pointsCut = false;
+      const maxPoints = b?.limits.maxPointsPerSeries ?? Number.POSITIVE_INFINITY;
+      const series = rawSeries.map((s, i) =>
+        metricSeries(s, at(at(p, "series"), i), maxPoints, () => (pointsCut = true)),
+      );
+      if (b !== undefined && pointsCut) {
+        hits.push({ limit: "maxPointsPerSeries", max: b.limits.maxPointsPerSeries });
+      }
+      let step: number | undefined;
+      if (m["step"] !== undefined) {
+        step = num(m["step"], at(mp, "step"));
+        if (step <= 0) fail(at(mp, "step"), "must be greater than 0");
+      }
       return {
         kind,
-        series: arr(o["series"], at(p, "series")).map((s, i) =>
-          metricSeries(s, at(at(p, "series"), i)),
-        ),
+        series,
         meta: {
           type: oneOf(m["type"], at(mp, "type"), METRIC_TYPES),
           ...(m["unit"] !== undefined ? { unit: str(m["unit"], at(mp, "unit"), 32) } : {}),
-          ...(m["step"] !== undefined ? { step: num(m["step"], at(mp, "step")) } : {}),
+          ...(step !== undefined ? { step } : {}),
         },
-        truncation: truncation(o["truncation"], at(p, "truncation")),
+        truncation: mergeTruncation(own, hits),
       };
     }
     case "log": {
       const o = obj(v, p, ["kind", "entries", "truncation"]);
+      const own = truncation(o["truncation"], at(p, "truncation"));
+      const hits: Truncation["hits"] = [];
+      // A snapshot's entries are newest first: the first maxLogLines are the newest, as the adapters keep.
+      let raw = arr(o["entries"], at(p, "entries"));
+      if (b !== undefined && raw.length > b.limits.maxLogLines) {
+        raw = raw.slice(0, b.limits.maxLogLines);
+        hits.push({ limit: "maxLogLines", max: b.limits.maxLogLines });
+      }
       return {
         kind,
-        entries: arr(o["entries"], at(p, "entries")).map((e, i) =>
-          logEntry(e, at(at(p, "entries"), i)),
-        ),
-        truncation: truncation(o["truncation"], at(p, "truncation")),
+        entries: raw.map((e, i) => logEntry(e, at(at(p, "entries"), i))),
+        truncation: mergeTruncation(own, hits),
       };
     }
     case "trace": {
       const o = obj(v, p, ["kind", "spans", "truncation"]);
-      return {
-        kind,
-        spans: arr(o["spans"], at(p, "spans")).map((s, i) => span(s, at(at(p, "spans"), i))),
-        truncation: truncation(o["truncation"], at(p, "truncation")),
-      };
+      const own = truncation(o["truncation"], at(p, "truncation"));
+      const hits: Truncation["hits"] = [];
+      const kept = spans(o["spans"], at(p, "spans"), b, hits);
+      return { kind, spans: kept, truncation: mergeTruncation(own, hits) };
     }
     case "profile": {
       const o = obj(v, p, ["kind", "samples", "unit", "truncation"]);
+      const own = truncation(o["truncation"], at(p, "truncation"));
+      const cuts: ProfileCuts = { depth: false, name: false };
+      const kept = samples(o["samples"], at(p, "samples"), b, cuts);
+      const added = b !== undefined ? b.profileTruncation(cuts.depth, cuts.name).hits : [];
       return {
         kind,
-        samples: arr(o["samples"], at(p, "samples")).map((s, i) =>
-          sample(s, at(at(p, "samples"), i)),
-        ),
+        samples: kept,
         unit: oneOf(o["unit"], at(p, "unit"), PROFILE_UNITS),
-        truncation: truncation(o["truncation"], at(p, "truncation")),
+        truncation: mergeTruncation(own, added),
       };
     }
   }
@@ -380,7 +530,7 @@ function provenance(v: unknown, p: string): SourceProvenance {
 }
 
 /** Throws `Bad` (internal); callers convert it to E_PARSE. */
-function snapshot(v: unknown): SnapshotFile {
+function snapshot(v: unknown, b?: SnapshotBounds): SnapshotFile {
   const o = obj(v, "", ["miravizSnapshot", "miravizVersion", "spec", "provenance", "data"]);
   if (o["miravizSnapshot"] !== 1)
     fail("/miravizSnapshot", "unsupported snapshot format version (expected 1)");
@@ -388,7 +538,7 @@ function snapshot(v: unknown): SnapshotFile {
   const dataId = str(sp["dataId"], "/spec/dataId", 48, 1);
   if (!ID.test(dataId)) fail("/spec/dataId", "must be a kebab-case id");
   const prov = provenance(o["provenance"], "/provenance");
-  const d = data(o["data"], "/data");
+  const d = data(o["data"], "/data", b);
   if (!KINDS_OF_CONNECTOR[prov.connector].includes(d.kind)) {
     fail("/provenance/connector", `${prov.connector} does not produce ${d.kind} data`);
   }
@@ -405,8 +555,8 @@ function snapshot(v: unknown): SnapshotFile {
 }
 
 /** Parses and checks snapshot bytes. Throws E_PARSE whose message is the bare detail (callers add the file and
- *  format), with `pointer` set. */
-export function parseSnapshotBytes(bytes: Uint8Array): SnapshotFile {
+ *  format), with `pointer` set. `bounds` (file data entries only, A2-Q01) caps the data as the adapters do. */
+export function parseSnapshotBytes(bytes: Uint8Array, bounds?: SnapshotBounds): SnapshotFile {
   let text: string;
   try {
     text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
@@ -424,7 +574,7 @@ export function parseSnapshotBytes(bytes: Uint8Array): SnapshotFile {
     );
   }
   try {
-    return snapshot(parsed.value);
+    return snapshot(parsed.value, bounds);
   } catch (e) {
     if (e instanceof Bad) {
       throw new MiravizError(

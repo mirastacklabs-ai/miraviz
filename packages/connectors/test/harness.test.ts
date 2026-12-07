@@ -9,7 +9,7 @@ describe("fixture harness", () => {
       interactions: [{ request: { method: "GET", path: "/a", query: { q: "1" } }, response: {} }],
     });
     await f
-      .fetch("http://x.test/a?q=2", { method: "GET", redirect: "manual" })
+      .fetch("https://x.test/a?q=2", { method: "GET", redirect: "manual" })
       .catch(() => undefined);
     expect(() => f.assertDone()).toThrow(/query/);
   });
@@ -33,7 +33,7 @@ describe("fixture harness", () => {
         },
       ],
     });
-    const bad = f.fetch("http://x.test/p", {
+    const bad = f.fetch("https://x.test/p", {
       method: "POST",
       body: '{"a":2}',
       headers: { accept: "application/json" },
@@ -47,11 +47,11 @@ describe("fixture harness", () => {
     await expect(f.fetch("https://example.com/", { redirect: "manual" })).rejects.toThrow(
       /non-test host/,
     );
-    await expect(f.fetch("http://x.test/", {})).rejects.toThrow(/manual/);
+    await expect(f.fetch("https://x.test/", {})).rejects.toThrow(/manual/);
   });
   it("loads a JSON fixture with gzip + chunks", async () => {
     const h = connectorHarness({
-      def: { type: "loki", url: "http://x.test", auth: { type: "bearer", tokenEnv: "T" } },
+      def: { type: "loki", url: "https://x.test", auth: { type: "bearer", tokenEnv: "T" } },
       env: { T: "fake-token" },
       fixture: loadFixture("example-labels"),
     });
@@ -72,7 +72,7 @@ describe("fixture harness", () => {
   });
   it("supports chunked bodies and works end to end via connectorHarness", async () => {
     const h = connectorHarness({
-      def: { type: "loki", url: "http://x.test", auth: { type: "bearer", tokenEnv: "T" } },
+      def: { type: "loki", url: "https://x.test", auth: { type: "bearer", tokenEnv: "T" } },
       env: { T: "fake" },
       fixture: {
         interactions: [

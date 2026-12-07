@@ -71,6 +71,7 @@
         },
         "auth": { "$ref": "#/$defs/Auth" },
         "headers": { "$ref": "#/$defs/Headers" },
+        "headersEnv": { "$ref": "#/$defs/HeadersEnv" },
         "limits": { "$ref": "#/$defs/Limits" }
       },
       "allOf": [
@@ -160,22 +161,30 @@
       "additionalProperties": {
         "type": "string",
         "maxLength": 256,
-        "pattern": "^[^\\u0000-\\u001F\\u007F]*$"
+        "pattern": "^[\\u0020-\\u007E\\u0009]*$"
       }
+    },
+    "HeadersEnv": {
+      "title": "HeadersEnv",
+      "description": "Secret headers: header name -> env-var name (contracts section 4).",
+      "type": "object",
+      "maxProperties": 20,
+      "propertyNames": { "type": "string", "pattern": "^[A-Za-z0-9-]{1,64}$" },
+      "additionalProperties": { "$ref": "#/$defs/EnvName" }
     },
     "Limits": {
       "title": "Limits",
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "maxSeries": { "type": "integer", "minimum": 1 },
-        "maxPointsPerSeries": { "type": "integer", "minimum": 1 },
-        "maxLogLines": { "type": "integer", "minimum": 1 },
-        "maxSpansPerTrace": { "type": "integer", "minimum": 1 },
-        "maxTracesPerSearch": { "type": "integer", "minimum": 1 },
-        "timeoutMs": { "type": "integer", "minimum": 1 },
-        "maxResponseBytes": { "type": "integer", "minimum": 1 },
-        "maxConcurrency": { "type": "integer", "minimum": 1 }
+        "maxSeries": { "type": "integer", "minimum": 1, "maximum": 10000 },
+        "maxPointsPerSeries": { "type": "integer", "minimum": 1, "maximum": 200000 },
+        "maxLogLines": { "type": "integer", "minimum": 1, "maximum": 1000000 },
+        "maxSpansPerTrace": { "type": "integer", "minimum": 1, "maximum": 100000 },
+        "maxTracesPerSearch": { "type": "integer", "minimum": 1, "maximum": 1000 },
+        "timeoutMs": { "type": "integer", "minimum": 1, "maximum": 600000 },
+        "maxResponseBytes": { "type": "integer", "minimum": 1, "maximum": 1073741824 },
+        "maxConcurrency": { "type": "integer", "minimum": 1, "maximum": 64 }
       }
     }
   }

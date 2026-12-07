@@ -3,7 +3,7 @@
 //   import { connectorHarness, loadFixture } from "./harness/index.js";
 //
 //   const h = connectorHarness({
-//     def: { type: "prometheus", url: "http://prom.test:9090", auth: { type: "bearer", tokenEnv: "T" } },
+//     def: { type: "prometheus", url: "https://prom.test:9090", auth: { type: "bearer", tokenEnv: "T" } },
 //     env: { T: "fake-token-123" },                    // obviously fake values only
 //     fixture: loadFixture("prometheus-range"),        // test/fixtures/prometheus-range.json (or an inline object)
 //   });

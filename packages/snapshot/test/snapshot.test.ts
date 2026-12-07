@@ -479,3 +479,37 @@ describe("loki / victorialogs metric snapshots (D-50, D-86)", () => {
     expect(deserializeDataset((await readSnapshot(target, cwd)).data)).toEqual(metric);
   });
 });
+
+describe("C3b A2-Q09: value checks (E_PARSE)", () => {
+  const edit = (d: Dataset, f: (data: any) => void): Uint8Array => {
+    const s = JSON.parse(JSON.stringify(wrap(serializeDataset(d))));
+    f(s["data"]);
+    return bytes(s);
+  };
+  it.each<[string, Dataset, (data: any) => void, string]>([
+    ["hits[].max 0", log, (d) => (d.truncation.hits[0].max = 0), "/data/truncation/hits/0/max"],
+    ["hits[].max 1.5", log, (d) => (d.truncation.hits[0].max = 1.5), "/data/truncation/hits/0/max"],
+    ["meta.step 0", metric, (d) => (d.meta.step = 0), "/data/meta/step"],
+    ["meta.step negative", metric, (d) => (d.meta.step = -5), "/data/meta/step"],
+    [
+      "span endNs < startNs",
+      trace,
+      (d) => (d.spans[0].endNs = "1700000000123456788"),
+      "/data/spans/0/endNs",
+    ],
+    ["profile value < 0", profile, (d) => (d.samples[0].value = -1), "/data/samples/0/value"],
+  ])("rejects %s", async (_n, ds, f, pointer) => {
+    const d = await code(() => parseSnapshotBytes(edit(ds, f)));
+    expect(d.code).toBe("E_PARSE");
+    expect(d.message).toContain(pointer);
+  });
+  it("accepts the edges: max 1, endNs = startNs, value 0", () => {
+    expect(() =>
+      parseSnapshotBytes(edit(log, (d) => (d.truncation.hits[0].max = 1))),
+    ).not.toThrow();
+    expect(() =>
+      parseSnapshotBytes(edit(trace, (d) => (d.spans[0].endNs = d.spans[0].startNs))),
+    ).not.toThrow();
+    expect(() => parseSnapshotBytes(edit(profile, (d) => (d.samples[0].value = 0)))).not.toThrow();
+  });
+});

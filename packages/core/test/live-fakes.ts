@@ -26,8 +26,8 @@ export const SOURCES: SourcesConfig = {
   sources: {
     prom: {
       type: "prometheus",
-      url: "http://prom.internal.test",
-      auth: { type: "bearer", tokenEnv: "PROM_TOKEN" },
+      url: "https://prom.internal.test",
+      auth: { type: "bearer", tokenEnv: "MIRAVIZ_PROM_TOKEN" },
     },
     "prom-two": { type: "prometheus", url: "http://prom2.internal.test" },
     "prom-three": { type: "prometheus", url: "http://prom3.internal.test" },

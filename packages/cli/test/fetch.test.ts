@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -8,10 +9,10 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { statSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   FetchError,
@@ -46,13 +47,17 @@ const SOURCES = {
     prom: {
       type: "prometheus",
       flavor: "mimir",
-      url: "http://prom.test",
-      auth: { type: "bearer", tokenEnv: "PROM_TOKEN" },
+      url: "https://prom.test",
+      auth: { type: "bearer", tokenEnv: "MIRAVIZ_PROM_TOKEN" },
     },
     "prom-two": { type: "prometheus", url: "http://prom2.test" },
     logs: { type: "loki", url: "http://loki.test" },
     pprof: { type: "pprof-http", url: "http://app.test" },
-    needs: { type: "tempo", url: "http://tempo.test", auth: { type: "bearer", tokenEnv: "NOPE" } },
+    needs: {
+      type: "tempo",
+      url: "https://tempo.test",
+      auth: { type: "bearer", tokenEnv: "MIRAVIZ_NOPE" },
+    },
   },
 };
 
@@ -162,7 +167,7 @@ async function exec(
     { out: (s) => (out += s), err: (s) => (err += s) },
     {
       cwd,
-      env: opts.env ?? { PROM_TOKEN: SECRET },
+      env: opts.env ?? { MIRAVIZ_PROM_TOKEN: SECRET },
       runtime: { connectors },
       clock: { nowMs: () => NOW },
     },
@@ -267,7 +272,7 @@ describe("fetch: success", () => {
       }),
     );
     const r = await exec(["fetch", "s.miraviz.json", "--json"], {
-      env: { NOPE: "x" },
+      env: { MIRAVIZ_NOPE: "x" },
       h: (req) => (req.source.name === "pprof" ? ok(profile, "pprof") : ok(trace, "otlp-traces")),
     });
     expect(r.code).toBe(0);
@@ -688,7 +693,7 @@ describe("fetch: backend errors (exit 4), entries fail independently", () => {
     expect(r.code).toBe(4);
     expect(r.json.entries[0].error).toMatchObject({
       code: "F_AUTH",
-      message: expect.stringContaining("PROM_TOKEN"),
+      message: expect.stringContaining("MIRAVIZ_PROM_TOKEN"),
     });
   });
 
@@ -783,7 +788,7 @@ describe("fetch: write targets and secrets", () => {
     const good = await exec(["fetch", "s.miraviz.json", "--json"]);
     expect(good.out + good.err).not.toContain(SECRET);
     expect(readFileSync(join(cwd, snapFile), "utf8")).not.toContain(SECRET);
-    expect(readFileSync(join(cwd, snapFile), "utf8")).not.toContain("PROM_TOKEN");
+    expect(readFileSync(join(cwd, snapFile), "utf8")).not.toContain("MIRAVIZ_PROM_TOKEN");
     expect(readFileSync(join(cwd, snapFile), "utf8")).not.toContain("prom.test");
   });
 });
@@ -815,4 +820,67 @@ describe("fetch -> render: LogQL metric query (D-50, D-86)", () => {
     expect(r.code).toBe(0);
     expect(existsSync(join(cwd, "out"))).toBe(true);
   });
+});
+
+describe("fetch: C3b A2-Q03 .miraviz ignore check", () => {
+  const hasGit = spawnSync("git", ["--version"]).status === 0;
+  it.each([[".miraviz/**"], ["**/.miraviz"], ["**/.miraviz/"], [".miraviz/   "], ["/.miraviz/**"]])(
+    "lexical: no warning for %j",
+    async (line) => {
+      setup();
+      put(".gitignore", line + "\n");
+      expect((await exec(["fetch", "s.miraviz.json", "--json"])).json.diagnostics).toEqual([]);
+    },
+  );
+  it.each([[".miraviz/\n!.miraviz/"], [".miraviz/\n!/.miraviz/snapshots"], ["  .miraviz/"]])(
+    "lexical: warns for %j",
+    async (content) => {
+      setup();
+      put(".gitignore", content + "\n");
+      expect(diagCodes((await exec(["fetch", "s.miraviz.json", "--json"])).json)).toEqual([
+        "W_SNAPSHOTS_NOT_IGNORED",
+      ]);
+    },
+  );
+  it("lexical: a negation before the ignore line does not undo it", async () => {
+    setup();
+    put(".gitignore", "!.miraviz/keep\n.miraviz/\n");
+    expect((await exec(["fetch", "s.miraviz.json", "--json"])).json.diagnostics).toEqual([]);
+  });
+  it.skipIf(process.platform === "win32")(
+    "C3b review Q01: a git planted in cwd never runs, even with . and cwd on PATH",
+    async () => {
+      setup();
+      const planted = join(cwd, "git");
+      writeFileSync(planted, '#!/bin/sh\necho ran > "$PWD/planted-ran"\nexit 0\n');
+      chmodSync(planted, 0o755);
+      const before = process.env["PATH"];
+      process.env["PATH"] = [".", cwd, before ?? ""].join(delimiter);
+      try {
+        const r = await exec(["fetch", "s.miraviz.json", "--json"]);
+        expect(existsSync(join(cwd, "planted-ran"))).toBe(false);
+        // setup()'s .gitignore ignores .miraviz/: real git (not a work tree here) or the lexical check says so.
+        expect(r.json.diagnostics).toEqual([]);
+      } finally {
+        process.env["PATH"] = before;
+      }
+    },
+  );
+  it.runIf(hasGit)(
+    "in a git work tree, git decides (.miraviz/* and info/exclude count)",
+    async () => {
+      setup();
+      expect(spawnSync("git", ["init", "-q"], { cwd }).status).toBe(0);
+      put(".gitignore", ".miraviz/*\n");
+      expect((await exec(["fetch", "s.miraviz.json", "--json"])).json.diagnostics).toEqual([]);
+      rmSync(join(cwd, ".gitignore"));
+      writeFileSync(join(cwd, ".git", "info", "exclude"), ".miraviz\n");
+      expect((await exec(["fetch", "s.miraviz.json", "--json"])).json.diagnostics).toEqual([]);
+      writeFileSync(join(cwd, ".git", "info", "exclude"), "");
+      put(".gitignore", ".miraviz/*\n!.miraviz/snapshots/\n");
+      expect(diagCodes((await exec(["fetch", "s.miraviz.json", "--json"])).json)).toEqual([
+        "W_SNAPSHOTS_NOT_IGNORED",
+      ]);
+    },
+  );
 });

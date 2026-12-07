@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_LIMITS, isFetchError, type FetchError, type SourceDef } from "@miraviz/core";
 import { resolveSource } from "../src/index.js";
 
-const base = { type: "loki", url: "http://backend.test:9000" } as const;
+const base = { type: "loki", url: "https://backend.test:9000" } as const;
 
 function fail(def: SourceDef, env: Record<string, string> = {}): FetchError {
   try {
@@ -33,20 +33,23 @@ describe("resolveSource", () => {
   });
 
   it("missing or empty env var -> F_AUTH naming only the variable", () => {
-    for (const env of [{} as Record<string, string>, { T: "" }]) {
-      const e = fail({ ...base, auth: { type: "bearer", tokenEnv: "T" } }, env);
+    for (const env of [{} as Record<string, string>, { MIRAVIZ_T: "" }]) {
+      const e = fail({ ...base, auth: { type: "bearer", tokenEnv: "MIRAVIZ_T" } }, env);
       expect(e.code).toBe("F_AUTH");
-      expect(e.message).toBe("env var T is not set");
+      expect(e.message).toBe("env var MIRAVIZ_T is not set");
     }
     expect(
-      fail({ ...base, auth: { type: "basic", userEnv: "U", passwordEnv: "P" } }, { U: "u" })
+      fail({ ...base, auth: { type: "basic", userEnv: "U", passwordEnv: "MIRAVIZ_P" } }, { U: "u" })
         .message,
-    ).toBe("env var P is not set");
+    ).toBe("env var MIRAVIZ_P is not set");
   });
 
   it("does not read inherited env names", () => {
-    const e = fail({ ...base, auth: { type: "bearer", tokenEnv: "toString" } }, {});
+    const e = fail({ ...base, auth: { type: "bearer", tokenEnv: "MIRAVIZ_toString" } }, {});
     expect(e.code).toBe("F_AUTH");
+    expect(() =>
+      resolveSource("s", { ...base, auth: { type: "bearer", tokenEnv: "toString" } }, {}),
+    ).toThrow(/not allowed/);
   });
 
   it("apikey only for elasticsearch", () => {
@@ -56,7 +59,7 @@ describe("resolveSource", () => {
     expect(() =>
       resolveSource(
         "e",
-        { type: "elasticsearch", url: "http://x.test", auth: { type: "apikey", keyEnv: "K" } },
+        { type: "elasticsearch", url: "https://x.test", auth: { type: "apikey", keyEnv: "K" } },
         { K: "k" },
       ),
     ).not.toThrow();

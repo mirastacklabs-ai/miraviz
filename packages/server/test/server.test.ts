@@ -710,3 +710,23 @@ describe("PR #22 review fixes", () => {
     expect(bad.status).toBe(400);
   });
 });
+
+describe("C3b A-Q01: a failed API call aborts its work", () => {
+  it("the signal handed to the session is aborted once the call fails", async () => {
+    await start();
+    await server?.close();
+    let seen: AbortSignal | undefined;
+    const failing: LiveSession = {
+      ...session,
+      panel: async (_id, _body, sig) => {
+        seen = sig;
+        throw new FetchError("F_QUERY", "backend said no");
+      },
+    };
+    server = await startLiveServer({ session: failing, log: () => undefined });
+    token = new URL(server.url).searchParams.get("token") ?? "";
+    const r = await api("/api/panels/p-lat/data", {});
+    expect(r.json?.error?.code).toBe("F_QUERY");
+    expect(seen?.aborted).toBe(true);
+  });
+});

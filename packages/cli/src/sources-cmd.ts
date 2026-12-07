@@ -111,7 +111,10 @@ function rowOf(name: string, def: SourceDef): ListRow {
     ...(flavor !== undefined ? { flavor } : {}),
     url: def.url,
     auth: def.auth?.type ?? "none",
-    headers: Object.keys(def.headers ?? {}).sort(cmp),
+    // U3: names of literal and env headers alike; never a value or an env-var name.
+    headers: [
+      ...new Set([...Object.keys(def.headers ?? {}), ...Object.keys(def.headersEnv ?? {})]),
+    ].sort(cmp),
   };
 }
 

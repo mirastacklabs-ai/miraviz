@@ -12,7 +12,14 @@ import type {
   ResolvedSource,
 } from "@miraviz/core";
 import { isFetchError, type FetchError } from "@miraviz/core";
-import { ERROR_SNIFF_BYTES, formatSeconds, isObj, once, requireRange } from "./shared.js";
+import {
+  ERROR_SNIFF_BYTES,
+  formatSeconds,
+  isObj,
+  once,
+  probeRequest,
+  requireRange,
+} from "./shared.js";
 import { backendError, backendMessage, fetchError, wrapAdapterError } from "./errors.js";
 
 export { formatSeconds };
@@ -111,11 +118,13 @@ export const prometheusConnector: Connector = {
     const started = performance.now();
     const latency = (): number => Math.round(performance.now() - started);
     try {
-      const res = await http.request(
+      // A-Q05: a status document is small; a 2xx body over PROBE_MAX_BYTES is not read further ("not this API").
+      const res = await probeRequest(
+        http,
         { method: "GET", path: ["api", "v1", "status", "buildinfo"] },
         signal,
       );
-      if (!isPrometheusSuccess(res.body)) {
+      if (res === null || !isPrometheusSuccess(res.body)) {
         return {
           name: source.name,
           type: source.type,

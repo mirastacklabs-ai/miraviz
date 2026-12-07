@@ -18,6 +18,7 @@ const COMMON: Record<keyof SourceCommon, true> = {
   url: true,
   auth: true,
   headers: true,
+  headersEnv: true,
   limits: true,
 };
 const LIMITS: Record<keyof FetchLimits, true> = {
@@ -72,6 +73,7 @@ const EXAMPLES = [
         url: "https://prom.test/api",
         auth: { type: "basic", userEnv: "U", passwordEnv: "P" },
         headers: { "X-Scope-OrgID": "t" },
+        headersEnv: { "X-Token": "MIRAVIZ_X_TOKEN" },
         limits: {
           maxSeries: 1,
           maxPointsPerSeries: 1,
@@ -86,10 +88,10 @@ const EXAMPLES = [
       e: {
         type: "elasticsearch",
         flavor: "opensearch",
-        url: "http://es.test",
+        url: "https://es.test",
         auth: { type: "apikey", keyEnv: "K" },
       },
-      l: { type: "loki", url: "http://l.test", auth: { type: "bearer", tokenEnv: "T" } },
+      l: { type: "loki", url: "https://l.test", auth: { type: "bearer", tokenEnv: "T" } },
       n: { type: "tempo", url: "http://t.test", auth: { type: "none" } },
     },
   },

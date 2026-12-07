@@ -714,8 +714,9 @@ export type SourceDef =
 export interface SourceCommon {
   url: string;                               // http: or https: only; ≤ 2048; no userinfo, query or fragment; path prefix allowed
   auth?: Auth;                               // default { type: 'none' }
-  headers?: Record<string, string>;          // static, non-secret (e.g. X-Scope-OrgID); ≤ 20; name ^[A-Za-z0-9-]{1,64}$; value PlainText ≤ 256
-  limits?: Partial<FetchLimits>;             // positive integers; overlay DEFAULT_LIMITS for this source
+  headers?: Record<string, string>;          // static, non-secret (e.g. X-Scope-OrgID); ≤ 20; name ^[A-Za-z0-9-]{1,64}$; value ^[\x20-\x7E\t]*$ ≤ 256 (D-144)
+  headersEnv?: Record<string, string>;       // secret headers: header name -> EnvName; ≤ 20; same name rules as headers (D-141)
+  limits?: Partial<FetchLimits>;             // integers 1..LIMIT_MAXIMA (D-144); overlay DEFAULT_LIMITS for this source
 }
 export interface PrometheusSource extends SourceCommon {
   type: 'prometheus';
@@ -739,15 +740,28 @@ export declare function parseSourcesConfig(text: string, file: string): { config
 Rules:
 - `flavor` is allowed only on `prometheus` and `elasticsearch`. VictoriaTraces is `type: "jaeger"` whose `url` includes
   its Jaeger API prefix (D-07).
-- `headers` MUST NOT name `Authorization`, `Proxy-Authorization`, `Cookie`, `X-Api-Key`, `Host`, `Content-Length`,
-  `Content-Type`, `Transfer-Encoding`, `Connection`, `TE` or `Upgrade` (case-insensitive) → `E_SOURCES_CONFIG`.
-  Credentials go through `auth`; the client owns the transport headers.
-- **Secret values** come from `loadEnv(cwd)`, which reads `<cwd>/.env.local` and `process.env`. `process.env` wins when
-  both define a name. `.env.local` format: `KEY=VALUE` lines, `#` comment lines, blank lines, optional matching `'`/`"`
-  quotes around VALUE, no expansion. A referenced env var that is missing or empty → `F_AUTH` with message
-  `env var <NAME> is not set` (name only).
+- `headers` and `headersEnv` MUST NOT name `Authorization`, `Proxy-Authorization`, `Cookie`, `X-Api-Key`, `Host`,
+  `Content-Length`, `Content-Type`, `Transfer-Encoding`, `Connection`, `TE`, `Upgrade`, `Keep-Alive`, `Expect`,
+  `Proxy-Connection`, `Trailer`, `Accept` or `Accept-Encoding` (case-insensitive; D-144) → `E_SOURCES_CONFIG`.
+  Credentials go through `auth` or `headersEnv`; the client owns the transport headers. A header name may appear only
+  once across both maps (case-insensitive, D-141).
+- `limits` fields have maxima (`LIMIT_MAXIMA`, D-144): `maxSeries` 10 000, `maxPointsPerSeries` 200 000, `maxLogLines`
+  1 000 000, `maxSpansPerTrace` 100 000, `maxTracesPerSearch` 1 000, `timeoutMs` 600 000, `maxResponseBytes` 1 073 741 824,
+  `maxConcurrency` 64.
+- **No credentials over plain http (D-140).** A source with an `auth` other than `none` or a non-empty `headersEnv` whose
+  `url` is `http:` → `E_SOURCES_CONFIG` at `/sources/<name>/url`, unless the host is `127.0.0.1`, `[::1]` or `localhost`.
+- **Secret values** come from `loadEnv(cwd)` (D-140, D-142): every name defined in `<cwd>/.env.local` (with the file's
+  value) plus the process env vars whose names start with `MIRAVIZ_` (these win over the file). No other process env var
+  is visible. `.env.local` is read only when its realpath is inside cwd, opened `O_NONBLOCK | O_NOFOLLOW` and re-checked
+  (realpath and dev/ino) after opening, regular files only, ≤ 256 KiB (D-142, D-143). Any exported `MIRAVIZ_*` variable can
+  be named by any sources file (residual, documented; D-140).
+  Format: `KEY=VALUE` lines, `#` comment lines, blank lines, optional matching `'`/`"` quotes around VALUE, no expansion.
+  A referenced name that is neither in `.env.local` nor `MIRAVIZ_`-prefixed → `E_SOURCES_CONFIG` naming the variable and
+  the rule (pointer to the `...Env` field). A `MIRAVIZ_` name that is missing, or any empty value → `F_AUTH` with message
+  `env var <NAME> is not set` (name only). A `headersEnv`, bearer `tokenEnv` or apikey `keyEnv` value that is not printable ASCII → `F_AUTH` (name only; D-141, D-144).
 - Secret values never appear in specs, snapshots, stdout/stderr, logs, HTTP responses or pages. `sources list` prints
-  only `name`, `type`, `flavor`, `url`, `auth.type` and the header **names**.
+  only `name`, `type`, `flavor`, `url`, `auth.type` and the header **names** of `headers` and `headersEnv` (never values
+  or env-var names).
 
 ---
 
@@ -915,7 +929,8 @@ export interface HttpResponse { status: number; headers: Record<string, string>;
 /** Shared client (one per process; queues per source):
  *  - adds the source's static and auth headers;
  *  - redirect: 'manual' — any 3xx → F_UNREACHABLE ("redirect to <host> not followed"), so auth never reaches another host;
- *  - enforces timeoutMs (F_TIMEOUT) and maxResponseBytes, counted on the DECODED (decompressed) body as it streams (F_LIMIT);
+ *  - enforces timeoutMs (F_TIMEOUT), measured from the call, so time queued for a slot counts (D-143), and
+ *    maxResponseBytes, counted on the DECODED (decompressed) body as it streams (F_LIMIT);
  *  - queues past maxConcurrency; maps transport errors and statuses (5.2.2);
  *  - scrubs every resolved secret value (and the basic-auth base64 form) from any text it puts in a FetchError, replacing
  *    it with "***", before the message is cut to 300 chars;
@@ -946,7 +961,7 @@ export interface Connector<Q extends QueryObject = QueryObject> {
   readonly type: ConnectorType;
   readonly timeless: boolean;            // true only for pprof-http
   fetch(req: ConnectorRequest<Q>): Promise<ConnectorResult>;                                 // throws FetchError
-  probe(source: ResolvedSource, http: HttpClient, signal: AbortSignal): Promise<ProbeResult>;  // never throws
+  probe(source: ResolvedSource, http: HttpClient, signal: AbortSignal): Promise<ProbeResult>;  // never throws; reads ≤ 64 KiB + 1 of a 2xx body (D-143)
 }
 
 // Declared in @miraviz/core (§1.3) so that server and pipeline can catch it.
@@ -960,15 +975,17 @@ export declare function isFetchError(e: unknown): e is FetchError;
 // ("unexpected response from <source>: <detail>"), E_FILE_TOO_LARGE → F_LIMIT.
 
 export declare const CONNECTORS: Readonly<Record<ConnectorType, Connector>>;
-export declare function loadEnv(cwd: string): Record<string, string>;
-export declare function resolveSource(name: string, def: SourceDef, env: Record<string, string>): ResolvedSource;  // throws FetchError F_AUTH
+export declare function loadEnv(cwd: string): Record<string, string>;   // .env.local names + MIRAVIZ_* process vars only (D-140)
+/** `env` must come from loadEnv. Throws FetchError F_AUTH (missing/empty value), FetchError F_QUERY (bad url or header),
+ *  or MiravizError E_SOURCES_CONFIG for a config rule (D-140 allowlist and plain http, D-144 limit maxima). */
+export declare function resolveSource(name: string, def: SourceDef, env: Record<string, string>): ResolvedSource;
 
 /** deps.connectors for the pipeline (§5.10). */
 export interface ConnectorRuntime {
   readonly sources: SourcesConfig;
   fetch(sourceName: string, query: QueryObject, range: ResolvedRange | null,
         opts: { metricTypeOverride?: MetricType; signal: AbortSignal }): Promise<ConnectorResult>;
-  probe(sourceName: string, signal: AbortSignal): Promise<ProbeResult>;
+  probe(sourceName: string, signal: AbortSignal): Promise<ProbeResult>;   // throws only MiravizError E_SOURCES_CONFIG from resolveSource (D-144)
 }
 export declare function createConnectorRuntime(opts: { config: SourcesConfig; env: Record<string, string> }): ConnectorRuntime;
 ```
@@ -985,10 +1002,14 @@ export declare function createConnectorRuntime(opts: { config: SourcesConfig; en
   (truncated), on an empty page, or when the oldest entry reaches `start`. A page with entries but none new stops
   silently only if it is short (normal end); a full page with none new (more than a page at one ns, or a backend
   ignoring `end`) stops and flags truncation. The sum of all page bodies is capped by `maxResponseBytes`; reaching
-  it stops paging, keeps the newest lines and flags truncation (D-56).
+  it stops paging, keeps the newest lines and flags truncation (D-56). A later page is requested with
+  `maxBytes = maxResponseBytes − bytes read so far`, and the client's body-size `F_LIMIT` on it ends paging the same way
+  (D-143). All pages of one fetch share a total deadline of 4 × `timeoutMs`; on expiry the page in flight is aborted and
+  the pages kept so far are returned, flagged `maxLogLines` (D-143).
 - **Elasticsearch:** page with `search_after` until `maxLogLines`. A page asks for `min(remaining + 1, 10000)` hits; the
   extra hit on the final page flags truncation exactly. `timed_out` or `_shards.failed > 0` is `F_QUERY` with the first
-  failure reason (D-55). `maxResponseBytes` caps the sum of page bodies as for Loki (D-56). `search_after` with
+  failure reason (D-55). `maxResponseBytes` caps the sum of page bodies, and the total paging deadline applies, as for
+  Loki (D-56, D-143). `search_after` with
   equal timestamps across shards may skip or repeat documents (no PIT in v1, D-57).
 - **Jaeger `minDuration`:** `ms s m h` pass through unchanged; `d`/`w` are converted to hours (`2d` → `48h`), since Go
   durations lack them.
@@ -1082,8 +1103,9 @@ Trace connector notes (TR4):
   (D-56): each request of a batch gets an equal share of the remaining budget as `HttpRequest.maxBytes`; a trace over its share
   stops fetching and flags `maxTracesPerSearch`. A per-id 404 inside a search skips that id and flags `maxTracesPerSearch`; a
   fatal error aborts the batch's siblings. Search ids are lowercased and deduplicated.
-- **Jaeger API choice, strict (D-77).** v3 is chosen only on a 200 `{"services":[…]}` (any size), legacy only on 400/404/405 (D-112); any
-  other 200 is `F_QUERY` (fixed message) and not cached; the probe is shared by parallel first fetches. A blank by-id body is
+- **Jaeger API choice, strict (D-77).** v3 is chosen only on a 200 `{"services":[…]}` (any size), legacy only on 404/405 or a 400 whose message starts with `unsupported path` (D-112, D-147); any
+  other 200 is `F_QUERY` (fixed message) and not cached; the probe is shared by parallel first fetches and runs on its own
+  AbortController with its own `timeoutMs` deadline, so one caller aborting does not fail the others (D-143). A blank by-id body is
   `F_QUERY` "trace not found" for every trace connector. v3: any `{"error":…}` line is `F_QUERY`. Legacy `errors` are fatal
   only when `data` is null or empty. `minDuration` converts integer `d`/`w` to hours, other forms pass through. Zipkin rejects
   spec `tags`/`minDuration` (`F_QUERY`); Jaeger tag values must be strings. Range values beyond ±8.64e15 ms are `F_QUERY`.
@@ -1934,7 +1956,12 @@ export declare function deserializeDataset(d: SerializedDataset): Dataset;
 export declare function readSnapshot(path: string, cwd: string): Promise<SnapshotFile>;   // realpath under cwd else E_PATH (ELOOP too); regular files only (D-32)
 export declare function writeSnapshot(path: string, s: SnapshotFile, cwd: string): Promise<void>;   // canonical JSON size counted first, without building it: over MAX_FILE_BYTES → E_FILE_TOO_LARGE before mkdir (D-131); mkdir -p; temp file (mode 0600, fsync) + rename; canonical JSON (§11); realpath under cwd (§5.10); mkdir/open/rename failures (ENOSPC, EACCES, EISDIR, ENOTDIR…) → E_PATH (D-32, D-34)
 // Validation also checks: provenance.query via checkQueryShape(connector, query) and ≤ 64 KiB canonical JSON; range ints with
-// fromMs < toMs and |ms| ≤ MAX_MS; metric/log timestamps ints ≤ MAX_MS; connector and format consistent with data.kind (loki and victorialogs: log or metric, D-86; every other connector exactly one kind).
+// fromMs < toMs and |ms| ≤ MAX_MS; metric/log timestamps ints ≤ MAX_MS; connector and format consistent with data.kind (loki and victorialogs: log or metric, D-86; every other connector exactly one kind);
+// truncation.hits[].max an integer ≥ 1, meta.step > 0, span endNs ≥ startNs, profile sample value ≥ 0 (D-145).
+// A snapshot read as a FILE data entry (parseFile / parseStream "miraviz-snapshot") is capped like every adapter: ParseOptions.limits
+// (series, latest points, newest log lines, traces, spans per trace) and the profile bounds (root-most MAX_STACK_DEPTH frames, the
+// MAX_TOTAL_FRAMES budget, 1024-code-point frame names), each before the allocation it limits, flagged in truncation (D-145).
+// parseSnapshotBytes(bytes, bounds?: SnapshotBounds) takes them from @miraviz/adapters; readSnapshot (source entries) passes none.
 // serializeDataset lives in @miraviz/core (D-35).
 ```
 - Snapshots never contain secrets: `provenance` has the source **name** only, never the URL, headers or env values.
@@ -2459,3 +2486,21 @@ it was chosen; it is named below.
   backends from `IT_ENDPOINTS` (run `scripts/it.sh test logs`, then separately `logs-compat`). Line-cap tests use a `<name>-cap`
   source with `limits.maxLogLines: 500`; a capped live response carries `truncation.hits` (`maxLogLines`), a notice and
   `W_TRUNCATED`. The 100k-line size check is `tests/log-perf.test.ts` (page < 3 MiB; table = newest 10 000 rows + notice).
+
+### C3b review fixes (C3 parts A and A2; D-140 to D-147)
+
+- **U1/U2/U3 (user):** §4 secret env allowlist and plain-http rule (D-140), `.env.local` realpath/O_NONBLOCK checks
+  (D-142), `headersEnv` (D-141); §5.2 `loadEnv`/`resolveSource`/`probe` amended.
+- **A-Q01:** the live `loadEntries` aborts sibling fetches on the first failure; the live server aborts a failed call's
+  signal (D-143).
+- **A-Q02 to A-Q06:** request deadline includes queue time; Loki/ES later pages get the remaining byte budget and a total
+  4 × `timeoutMs` deadline; probes read ≤ 64 KiB + 1 (Jaeger services ≤ 1 MiB + 1); the shared Jaeger detection has its
+  own controller and timeout (D-143). A-Q07 accepted as is (D-147).
+- **A2-Q01, A2-Q09:** §7 snapshot file bounds and value checks (D-145). **A2-Q03:** `fetch` asks `git check-ignore` first,
+  then an improved lexical check (D-146). **A2-Q04, A2-Q05:** §4 header denylist, header values and limit maxima (D-144).
+  **A2-Q06:** the sources file is opened `O_RDONLY | O_NONBLOCK`, regular files only. **A2-Q07:** `CSP_LIVE` is built from
+  `CSP_SNAPSHOT`. **A2-Q08:** D-112 text matches `jaeger.ts`.
+- **C3b review round (D-143, D-144, D-146):** Q01 `fetch` runs git only by an absolute path from PATH entries outside cwd,
+  never on win32; Q02 `.env.local` O_NOFOLLOW plus a post-open check; Q03 `readSnapshot` reads at most
+  `MAX_FILE_BYTES` + 1 bytes from its descriptor; Q04 bearer/apikey values must be valid header values (`F_AUTH`);
+  Q05 the `MIRAVIZ_*` residual is documented (D-140).

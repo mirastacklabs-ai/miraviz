@@ -25,6 +25,7 @@ import {
   limitPlusOne,
   parseJsonBody,
   parseTraceBody,
+  probeRequest,
   requireField,
   requireBody,
   requireRange,
@@ -84,17 +85,75 @@ async function probeApi(
   );
 }
 
-/** Asks `/api/v3/services` which API the backend speaks (D-77): v3 only on a `services` array, legacy only on 404/405,
- *  anything else is an error and is not cached. The in-flight probe is shared by parallel first fetches. */
-function detectApi(source: ResolvedSource, http: HttpClient, signal: AbortSignal): Promise<Api> {
-  const known = chosen.get(source);
-  if (known !== undefined) return known;
-  const p = probeApi(source, http, signal);
-  chosen.set(source, p);
-  p.catch(() => {
-    if (chosen.get(source) === p) chosen.delete(source);
+/** setTimeout fires at once above 2^31-1 ms. */
+const MAX_TIMER_MS = 2147483647;
+/** A-Q05 (D-143): the probe reads a services document up to 1 MiB (+1 to tell "over"): big installs list more than the
+ *  64 KiB of a status document, and fetch-time detection (D-77) accepts any size. A larger 2xx body is "not a Jaeger API". */
+const SERVICES_PROBE_BYTES = 1024 * 1024 + 1;
+
+/** The shared detection runs on its own AbortController with its own timeoutMs deadline (A-Q06, D-143), never on the
+ *  first caller's signal: one caller aborting must not fail the parallel callers that share the promise. */
+function sharedProbe(source: ResolvedSource, http: HttpClient): Promise<Api> {
+  const ac = new AbortController();
+  let expired = false;
+  const timeoutMs = source.limits.timeoutMs;
+  const timer = setTimeout(
+    () => {
+      expired = true;
+      ac.abort();
+    },
+    Math.min(timeoutMs, MAX_TIMER_MS),
+  );
+  return probeApi(source, http, ac.signal)
+    .catch((e: unknown) => {
+      if (expired && !(isFetchError(e) && e.code === "F_TIMEOUT")) {
+        throw fetchError(
+          source,
+          "F_TIMEOUT",
+          `${source.name}: no answer from /api/v3/services within ${timeoutMs} ms`,
+        );
+      }
+      throw e;
+    })
+    .finally(() => clearTimeout(timer));
+}
+
+/** Waits for the shared detection, but gives up (F_UNREACHABLE "request aborted", as the HTTP client says) when THIS
+ *  caller's signal aborts; the detection itself keeps running for the others. */
+function untilAborted<T>(source: ResolvedSource, p: Promise<T>, signal: AbortSignal): Promise<T> {
+  const aborted = (): Error =>
+    fetchError(source, "F_UNREACHABLE", `${source.name}: request aborted`);
+  if (signal.aborted) return Promise.reject(aborted());
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = (): void => reject(aborted());
+    signal.addEventListener("abort", onAbort, { once: true });
+    p.then(
+      (v) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(v);
+      },
+      (e: unknown) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(e);
+      },
+    );
   });
-  return p;
+}
+
+/** Asks `/api/v3/services` which API the backend speaks (D-77): v3 only on a `services` array, legacy only on 404/405
+ *  or a 400 whose body starts with "unsupported path" (D-112), anything else is an error and is not cached. The
+ *  in-flight detection is shared by parallel first fetches. */
+function detectApi(source: ResolvedSource, http: HttpClient, signal: AbortSignal): Promise<Api> {
+  let p = chosen.get(source);
+  if (p === undefined) {
+    const q = sharedProbe(source, http);
+    chosen.set(source, q);
+    q.catch(() => {
+      if (chosen.get(source) === q) chosen.delete(source);
+    });
+    p = q;
+  }
+  return untilAborted(source, p, signal);
 }
 
 /** `ms s m h` pass through; an integer `d` or `w` becomes hours (Go durations have no days) (§5.2.1). Anything else
@@ -249,8 +308,15 @@ export const jaegerConnector: Connector = {
     return guardProbe(
       source,
       async () => {
+        // A-Q05: at most SERVICES_PROBE_BYTES of a 2xx body is read; more is "not this API" (undefined below).
         const services = async (path: string[], key: string): Promise<unknown> => {
-          const res = await http.request({ method: "GET", path }, signal);
+          const res = await probeRequest(
+            http,
+            { method: "GET", path },
+            signal,
+            SERVICES_PROBE_BYTES,
+          );
+          if (res === null) return undefined;
           const doc = jsonOrUndefined(res.body);
           return isObj(doc) ? doc[key] : undefined;
         };

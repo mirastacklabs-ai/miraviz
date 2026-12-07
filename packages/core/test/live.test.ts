@@ -631,3 +631,65 @@ describe("saveSnapshot hardening (PR #22 review)", () => {
 it("SOURCES fixture sanity", () => {
   expect(SOURCES.sources.prom?.type).toBe("prometheus");
 });
+
+describe("C3b A-Q01: loadEntries aborts sibling fetches on the first failure", () => {
+  it("a failing entry aborts the other entries' in-flight fetches", async () => {
+    const signals: AbortSignal[] = [];
+    const { s } = await session({
+      over: {
+        connectors: (config) => ({
+          sources: config,
+          fetch: async (_source, query, _range, o) => {
+            signals.push(o.signal);
+            if ((query as { expr?: string }).expr === "errors") {
+              throw new FetchError("F_QUERY", "bad query");
+            }
+            // waits until aborted (or 1 s, so the test cannot hang without the fix)
+            await new Promise<void>((resolve) => {
+              const t = setTimeout(resolve, 1000);
+              o.signal.addEventListener("abort", () => {
+                clearTimeout(t);
+                resolve();
+              });
+            });
+            throw new FetchError("F_UNREACHABLE", "aborted");
+          },
+          probe: async () => {
+            throw new Error("unused");
+          },
+        }),
+      },
+    });
+    const started = performance.now();
+    await expect(s.panel("p-cmp", {}, signal)).rejects.toMatchObject({ code: "F_QUERY" });
+    expect(signals).toHaveLength(2);
+    expect(signals.every((x) => x.aborted)).toBe(true);
+    expect(performance.now() - started).toBeLessThan(900);
+  });
+
+  it("the caller's own signal still aborts every fetch", async () => {
+    const ac = new AbortController();
+    const signals: AbortSignal[] = [];
+    const { s } = await session({
+      over: {
+        connectors: (config) => ({
+          sources: config,
+          fetch: async (_source, _query, _range, o) => {
+            signals.push(o.signal);
+            await new Promise<void>((resolve) =>
+              o.signal.addEventListener("abort", () => resolve()),
+            );
+            throw new FetchError("F_UNREACHABLE", "aborted");
+          },
+          probe: async () => {
+            throw new Error("unused");
+          },
+        }),
+      },
+    });
+    const p = s.panel("p-cmp", {}, ac.signal);
+    setTimeout(() => ac.abort(), 20);
+    await expect(p).rejects.toBeDefined();
+    expect(signals.every((x) => x.aborted)).toBe(true);
+  });
+});

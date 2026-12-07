@@ -80,7 +80,7 @@ describe("pprof-http fetch", () => {
 
   it("keeps the url path prefix (base without /debug/pprof)", async () => {
     const x = h("pprof-http", [get("/svc/debug/pprof/heap", body())], {
-      url: "http://backend.test:9000/svc/",
+      url: "https://backend.test:9000/svc/",
     });
     await run(pprofHttpConnector, x, { profile: "heap" }, { range: null });
     x.fake.assertDone();
@@ -169,7 +169,7 @@ describe("pprof-http fetch", () => {
       { networkError: "ECONNREFUSED" },
       { status: 503, body: "" },
       { status: 502, body: "" },
-      { status: 301, headers: { location: "http://other.test/debug/pprof/heap" } },
+      { status: 301, headers: { location: "https://other.test/debug/pprof/heap" } },
     ]) {
       const x = h("pprof-http", [get(P("heap"), r)]);
       expect(
@@ -257,7 +257,7 @@ describe("pprof-http probe", () => {
           response: { status: 200, body: INDEX },
         },
       ],
-      { url: "http://backend.test:9000/svc" },
+      { url: "https://backend.test:9000/svc" },
     );
     expect((await probe(x)).ok).toBe(true);
   });
@@ -275,7 +275,7 @@ describe("pprof-http probe", () => {
     for (const [r, code] of [
       [{ status: 401, body: "no" }, "F_AUTH"],
       [{ status: 404, body: "no" }, "F_QUERY"],
-      [{ status: 302, headers: { location: "http://o.test/" } }, "F_UNREACHABLE"],
+      [{ status: 302, headers: { location: "https://o.test/" } }, "F_UNREACHABLE"],
       [{ networkError: "ECONNREFUSED" }, "F_UNREACHABLE"],
     ] as const) {
       const x = h("pprof-http", [idx(r)]);

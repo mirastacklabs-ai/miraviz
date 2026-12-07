@@ -203,7 +203,7 @@ describe("error mapping", () => {
     ["403", { status: 403, body: "nope" }, "F_AUTH"],
     ["504", { status: 504 }, "F_TIMEOUT"],
     ["503", { status: 503 }, "F_UNREACHABLE"],
-    ["302", { status: 302, headers: { location: "http://evil.test/" } }, "F_UNREACHABLE"],
+    ["302", { status: 302, headers: { location: "https://evil.test/" } }, "F_UNREACHABLE"],
     ["refused", { networkError: "ECONNREFUSED" }, "F_UNREACHABLE"],
     ["404", { status: 404, body: "not found" }, "F_QUERY"],
   ];

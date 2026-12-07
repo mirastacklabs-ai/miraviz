@@ -8,6 +8,7 @@ import type {
   FetchLimits,
   FormatId,
   HttpClient,
+  HttpResponse,
   FetchLimitName,
   ProbeResult,
   ResolvedRange,
@@ -128,7 +129,39 @@ export async function guardProbe(
   }
 }
 
-/** Runs a probe request, turning any failure into a not-ok result. `check` decides ok on a 2xx body. */
+/** A-Q05 (D-143): the most a probe reads of a 2xx body. One byte past ERROR_SNIFF_BYTES, so "too big for a status
+ *  document" is told apart from "exactly at the limit" without reading the rest. */
+export const PROBE_MAX_BYTES = ERROR_SNIFF_BYTES + 1;
+
+/** True for the HTTP client's body-size F_LIMIT on a 2xx answer (not a 429 or a backend size refusal). */
+export function isBodyCap(e: unknown): boolean {
+  return (
+    isFetchError(e) &&
+    e.code === "F_LIMIT" &&
+    e.status !== undefined &&
+    e.status >= 200 &&
+    e.status < 300
+  );
+}
+
+/** A probe request capped at `maxBytes` (default PROBE_MAX_BYTES): a 2xx body over the cap resolves to null ("not
+ *  this API"); every other failure is thrown. */
+export async function probeRequest(
+  http: HttpClient,
+  request: Parameters<HttpClient["request"]>[0],
+  signal: AbortSignal,
+  maxBytes = PROBE_MAX_BYTES,
+): Promise<HttpResponse | null> {
+  try {
+    return await http.request({ ...request, maxBytes }, signal);
+  } catch (e) {
+    if (isBodyCap(e)) return null;
+    throw e;
+  }
+}
+
+/** Runs a probe request, turning any failure into a not-ok result. `check` decides ok on a 2xx body of at most
+ *  ERROR_SNIFF_BYTES; a larger body is never read past PROBE_MAX_BYTES and is "not this API". */
 export function runProbe(
   source: ResolvedSource,
   http: HttpClient,
@@ -140,11 +173,77 @@ export function runProbe(
   return guardProbe(
     source,
     async () => {
-      const res = await http.request(request, signal);
-      return res.body.byteLength <= ERROR_SNIFF_BYTES && check(res.body);
+      const res = await probeRequest(http, request, signal);
+      return res !== null && res.body.byteLength <= ERROR_SNIFF_BYTES && check(res.body);
     },
     notOkMessage,
   );
+}
+
+/** A-Q04 (D-143): a paging fetch (loki, elasticsearch) may run at most this many timeoutMs in total. Each page is
+ *  already bounded by timeoutMs; without a total, 20 Loki pages (100 000 lines / 5 000) could take 20 x timeoutMs. Four
+ *  gives two minutes at the default 30 s, room for a full default-limit fetch from a healthy backend. */
+export const PAGING_DEADLINE_FACTOR = 4;
+/** setTimeout fires at once above 2^31-1 ms. */
+const MAX_TIMER_MS = 2147483647;
+
+export interface PagingDeadline {
+  /** Aborts on the caller's signal or at the deadline; pass it to every page request. */
+  readonly signal: AbortSignal;
+  expired(): boolean;
+  dispose(): void;
+}
+
+/** The total deadline of one paging fetch: `timeoutMs x PAGING_DEADLINE_FACTOR` from now. When it expires, the page in
+ *  flight is aborted and the connector keeps the pages it has, flagged as truncated (never silent). */
+export function pagingDeadline(signal: AbortSignal, timeoutMs: number): PagingDeadline {
+  const ac = new AbortController();
+  let expired = false;
+  const timer = setTimeout(
+    () => {
+      expired = true;
+      ac.abort();
+    },
+    Math.min(timeoutMs * PAGING_DEADLINE_FACTOR, MAX_TIMER_MS),
+  );
+  const onAbort = (): void => ac.abort();
+  signal.addEventListener("abort", onAbort, { once: true });
+  if (signal.aborted) ac.abort();
+  return {
+    signal: ac.signal,
+    expired: () => expired,
+    dispose: () => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", onAbort);
+    },
+  };
+}
+
+/** A later page of a paging fetch, under the D-56 byte budget and the A-Q03/A-Q04 rules: the request may read only
+ *  what is left of `maxResponseBytes`; a body over that share, the total deadline, or no budget left ends paging
+ *  (`null`, the caller flags truncation). The first page is a plain request (its failures are errors). */
+export async function nextPage(
+  source: ResolvedSource,
+  send: (maxBytes: number | undefined, signal: AbortSignal) => Promise<HttpResponse>,
+  first: boolean,
+  budgetLeft: number,
+  deadline: PagingDeadline,
+): Promise<HttpResponse | null> {
+  if (!first && (deadline.expired() || budgetLeft <= 0)) return null;
+  try {
+    return await send(first ? undefined : budgetLeft, deadline.signal);
+  } catch (e) {
+    if (deadline.expired()) {
+      if (!first) return null;
+      throw fetchError(
+        source,
+        "F_TIMEOUT",
+        `${source.name}: paging did not finish within ${PAGING_DEADLINE_FACTOR} x timeoutMs`,
+      );
+    }
+    if (!first && isBodyCap(e)) return null;
+    throw e;
+  }
 }
 
 // ---------- trace connectors (jaeger, tempo, zipkin) ----------

@@ -209,49 +209,67 @@ export async function loadEntries(
   signal: AbortSignal,
 ): Promise<Map<string, LoadedEntry>> {
   const { deps, spec } = ctx;
-  const loaded = await Promise.all(
-    ids.map(async (id): Promise<[string, LoadedEntry]> => {
-      const e = spec.data[id];
-      if (e === undefined) throw new MiravizError("E_INTERNAL", `data entry "${id}" is missing`);
-      if (!("source" in e)) {
-        const file = await deps.adapters.parseFile(resolve(dirname(ctx.specAbs), e.file), {
-          cwd: deps.cwd,
-          limits: FILE_LIMITS,
-          maxBytes: MAX_FILE_BYTES,
+  // A-Q01: one child controller for the siblings. The first entry that fails aborts it, so the other in-flight fetches
+  // stop instead of running on after Promise.all has already rejected (the pattern of tempo.ts).
+  const child = new AbortController();
+  const onAbort = (): void => child.abort();
+  signal.addEventListener("abort", onAbort, { once: true });
+  if (signal.aborted) child.abort();
+  const loadOne = async (id: string): Promise<[string, LoadedEntry]> => {
+    const e = spec.data[id];
+    if (e === undefined) throw new MiravizError("E_INTERNAL", `data entry "${id}" is missing`);
+    if (!("source" in e)) {
+      const file = await deps.adapters.parseFile(resolve(dirname(ctx.specAbs), e.file), {
+        cwd: deps.cwd,
+        limits: FILE_LIMITS,
+        maxBytes: MAX_FILE_BYTES,
+        ...(e.metricType !== undefined ? { metricTypeOverride: e.metricType } : {}),
+      });
+      return [id, { dataset: file.dataset }];
+    }
+    const name = Object.hasOwn(req.overrides, id) ? (req.overrides[id] as string) : e.source;
+    const def = ctx.sources.sources[name] as SourceDef;
+    const timeless = def.type === "pprof-http";
+    if (!timeless && req.range === null) {
+      throw new MiravizError(
+        "E_TIME",
+        `time is required: data entry "${id}" uses a time-ranged source`,
+        {
+          suggestion: 'add "time": {"from": "now-1h", "to": "now"}',
+        },
+      );
+    }
+    const result = await ctx
+      .runtime()
+      .fetch(
+        name,
+        e.query as unknown as QueryObject,
+        timeless ? null : toResolved(req.range as ResolvedRangeJson),
+        {
           ...(e.metricType !== undefined ? { metricTypeOverride: e.metricType } : {}),
-        });
-        return [id, { dataset: file.dataset }];
+          signal: child.signal,
+        },
+      );
+    return [
+      id,
+      { dataset: result.dataset, source: { name, def, format: result.format, timeless } },
+    ];
+  };
+  const loading = Promise.all(
+    ids.map(async (id): Promise<[string, LoadedEntry]> => {
+      try {
+        return await loadOne(id);
+      } catch (e) {
+        child.abort();
+        throw e;
       }
-      const name = Object.hasOwn(req.overrides, id) ? (req.overrides[id] as string) : e.source;
-      const def = ctx.sources.sources[name] as SourceDef;
-      const timeless = def.type === "pprof-http";
-      if (!timeless && req.range === null) {
-        throw new MiravizError(
-          "E_TIME",
-          `time is required: data entry "${id}" uses a time-ranged source`,
-          {
-            suggestion: 'add "time": {"from": "now-1h", "to": "now"}',
-          },
-        );
-      }
-      const result = await ctx
-        .runtime()
-        .fetch(
-          name,
-          e.query as unknown as QueryObject,
-          timeless ? null : toResolved(req.range as ResolvedRangeJson),
-          {
-            ...(e.metricType !== undefined ? { metricTypeOverride: e.metricType } : {}),
-            signal,
-          },
-        );
-      return [
-        id,
-        { dataset: result.dataset, source: { name, def, format: result.format, timeless } },
-      ];
     }),
   );
-  return new Map(loaded);
+  try {
+    return new Map(await loading);
+  } finally {
+    signal.removeEventListener("abort", onAbort);
+  }
 }
 
 /** True when every data entry of the panel is a file or a pprof-http entry (§6 LiveConfig.panels). */

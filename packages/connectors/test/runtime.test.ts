@@ -3,6 +3,7 @@ import {
   FetchError,
   MiravizError,
   isFetchError,
+  isMiravizError,
   type Connector,
   type ConnectorRequest,
   type ConnectorResult,
@@ -42,18 +43,18 @@ const config: SourcesConfig = {
   sources: {
     prom: {
       type: "prometheus",
-      url: "http://prom.test:9090",
-      auth: { type: "bearer", tokenEnv: "PT" },
+      url: "https://prom.test:9090",
+      auth: { type: "bearer", tokenEnv: "MIRAVIZ_PT" },
     },
     loki: {
       type: "loki",
-      url: "http://loki.test:3100",
+      url: "https://loki.test:3100",
       auth: { type: "bearer", tokenEnv: "LT" },
       limits: { maxLogLines: 50 },
     },
   },
 };
-const env = { PT: "prom-token-fake", LT: "loki-token-fake" };
+const env = { MIRAVIZ_PT: "prom-token-fake", LT: "loki-token-fake" };
 
 function rt(connectors: RuntimeOptions["connectors"], e: Record<string, string> = env) {
   const fake = createFakeFetch({ interactions: [] });
@@ -127,7 +128,7 @@ describe("createConnectorRuntime", () => {
     const s = resolveSource("l", lokiDef, env);
     expect(effectiveLimits(s, { expr: "x", limit: 10 }).maxLogLines).toBe(10);
     expect(effectiveLimits(s, { expr: "x", limit: 1000 }).maxLogLines).toBe(50);
-    const j = resolveSource("j", { type: "jaeger", url: "http://j.test" }, {});
+    const j = resolveSource("j", { type: "jaeger", url: "https://j.test" }, {});
     expect(effectiveLimits(j, { service: "a", limit: 7 }).maxTracesPerSearch).toBe(7);
     expect(effectiveLimits(j, { service: "a", limit: 700 }).maxTracesPerSearch).toBe(100);
   });
@@ -142,7 +143,7 @@ describe("createConnectorRuntime", () => {
     await expect(r.fetch("loki", q, null, { signal: sig() })).resolves.toBe(result);
     const e = await caught(r.fetch("prom", q, null, { signal: sig() }));
     expect(e.code).toBe("F_AUTH");
-    expect(e.message).toBe("env var PT is not set");
+    expect(e.message).toBe("env var MIRAVIZ_PT is not set");
   });
 
   it("wraps adapter E_PARSE -> F_QUERY and E_FILE_TOO_LARGE -> F_LIMIT", async () => {
@@ -250,5 +251,30 @@ describe("probe", () => {
     const a = await r.probe("prom", sig());
     expect(a.error?.code).toBe("F_UNREACHABLE");
     expect(a.error?.message).not.toContain("prom-token-fake");
+  });
+});
+
+describe("C3b: config errors from resolveSource", () => {
+  it("probe throws E_SOURCES_CONFIG (not a probe outcome); fetch rejects with it", async () => {
+    const config = {
+      sources: {
+        gh: {
+          type: "loki",
+          url: "https://l.test",
+          auth: { type: "bearer", tokenEnv: "GITHUB_TOKEN" },
+        },
+      },
+    } as SourcesConfig;
+    const r = createConnectorRuntime({ config, env: {} });
+    const e = await r.probe("gh", sig()).then(
+      () => undefined,
+      (x: unknown) => x,
+    );
+    expect(isMiravizError(e)).toBe(true);
+    expect((e as MiravizError).diagnostics[0]?.code).toBe("E_SOURCES_CONFIG");
+    expect((e as MiravizError).message).toContain("GITHUB_TOKEN");
+    await expect(r.fetch("gh", { expr: "x" }, null, { signal: sig() })).rejects.toThrow(
+      /GITHUB_TOKEN is not allowed/,
+    );
   });
 });

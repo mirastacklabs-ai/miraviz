@@ -114,7 +114,7 @@ Fix by `code`; `pointer` says where, `suggestion` usually has the exact text. Er
 | `E_FILE_TOO_LARGE`   | The input exceeds its limit: ask for a shorter range or an aggregated export; for sources aggregate in the query.                                                                     |
 | `E_FORMAT_UNKNOWN`   | The format cannot be detected: ask for a supported export (Prometheus matrix JSON, CSV, OTLP JSON, Loki/ES JSON, NDJSON, Jaeger/Zipkin/Tempo JSON, pprof, speedscope, folded stacks). |
 | `E_PARSE`            | The file is malformed or unsupported: re-export from the source; do not Read it to debug.                                                                                             |
-| `E_SOURCES_CONFIG`   | `miraviz.sources.json` is missing or invalid: tell the user (env-var names only, no secrets in it).                                                                                   |
+| `E_SOURCES_CONFIG`   | `miraviz.sources.json` is missing or invalid (also: an env var outside `.env.local`/`MIRAVIZ_*`, or auth over plain http): tell the user (env-var names only, no secrets in it).      |
 | `E_OUTPUT_TOO_LARGE` | Output over 25 MiB, or a PNG over 16 384 px per side or 64 Mpx (D-81): reduce series (`topk`), range (`window`) or log lines, or use a smaller size.                                  |
 | `E_INTERNAL`         | A CLI bug: stop, report the diagnostic and the spec path to the user.                                                                                                                 |
 

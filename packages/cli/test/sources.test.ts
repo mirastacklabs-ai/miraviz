@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -20,7 +21,7 @@ const CONFIG = {
       type: "prometheus",
       flavor: "mimir",
       url: "https://prom.test/api",
-      auth: { type: "bearer", tokenEnv: "PROM_TOKEN" },
+      auth: { type: "bearer", tokenEnv: "MIRAVIZ_PROM_TOKEN" },
       headers: { "X-Scope-OrgID": "t1", "Accept-Language": "en" },
     },
     logs: { type: "loki", url: "http://loki.test:3100" },
@@ -124,7 +125,7 @@ describe("loadSourcesConfig", () => {
 describe("sources list", () => {
   it("--json: exact shape, sorted by name, header names only, no secrets", async () => {
     write();
-    const r = await exec(["sources", "list", "--json"], { env: { PROM_TOKEN: SECRET } });
+    const r = await exec(["sources", "list", "--json"], { env: { MIRAVIZ_PROM_TOKEN: SECRET } });
     expect(r.code).toBe(0);
     expect(r.err).toBe("");
     expect(JSON.parse(r.out)).toEqual({
@@ -144,7 +145,7 @@ describe("sources list", () => {
       ],
     });
     expect(r.out).not.toContain(SECRET);
-    expect(r.out).not.toContain("PROM_TOKEN");
+    expect(r.out).not.toContain("MIRAVIZ_PROM_TOKEN");
     expect(r.out).not.toContain("t1");
     expect(r.out.endsWith("\n")).toBe(true);
     expect(r.out.trim().split("\n")).toHaveLength(1);
@@ -160,7 +161,7 @@ describe("sources list", () => {
 
   it("human output: one line per source, never secrets", async () => {
     write();
-    const r = await exec(["sources", "list"], { env: { PROM_TOKEN: SECRET } });
+    const r = await exec(["sources", "list"], { env: { MIRAVIZ_PROM_TOKEN: SECRET } });
     expect(r.code).toBe(0);
     expect(r.out).toContain("prom-prod  prometheus/mimir  https://prom.test/api  auth=bearer");
     expect(r.out).toContain("headers=Accept-Language,X-Scope-OrgID");
@@ -239,7 +240,7 @@ describe("sources test", () => {
   it("ok probe: exit 0, { ok, result }", async () => {
     write();
     const r = await exec(["sources", "test", "prom-prod", "--json"], {
-      env: { PROM_TOKEN: SECRET },
+      env: { MIRAVIZ_PROM_TOKEN: SECRET },
     });
     expect(r.code).toBe(0);
     expect(JSON.parse(r.out)).toEqual({
@@ -247,7 +248,7 @@ describe("sources test", () => {
       result: { name: "prom-prod", type: "prometheus", ok: true, latencyMs: 7 },
     });
     expect(r.out).not.toContain(SECRET);
-    const h = await exec(["sources", "test", "prom-prod"], { env: { PROM_TOKEN: SECRET } });
+    const h = await exec(["sources", "test", "prom-prod"], { env: { MIRAVIZ_PROM_TOKEN: SECRET } });
     expect(h.code).toBe(0);
     expect(h.out).toBe("ok prom-prod (prometheus) 7ms\n");
   });
@@ -262,7 +263,7 @@ describe("sources test", () => {
       error: { code: "F_AUTH", message: `rejected token ${SECRET}` },
     }));
     const r = await exec(["sources", "test", "prom-prod", "--json"], {
-      env: { PROM_TOKEN: SECRET },
+      env: { MIRAVIZ_PROM_TOKEN: SECRET },
       connectors: { prometheus: failing },
     });
     expect(r.code).toBe(4);
@@ -272,7 +273,7 @@ describe("sources test", () => {
     expect(doc.result.error.code).toBe("F_AUTH");
     expect(r.out).not.toContain(SECRET);
     const h = await exec(["sources", "test", "prom-prod"], {
-      env: { PROM_TOKEN: SECRET },
+      env: { MIRAVIZ_PROM_TOKEN: SECRET },
       connectors: { prometheus: failing },
     });
     expect(h.code).toBe(4);
@@ -286,7 +287,7 @@ describe("sources test", () => {
       throw new Error(`boom ${SECRET}`);
     });
     const r = await exec(["sources", "test", "prom-prod", "--json"], {
-      env: { PROM_TOKEN: SECRET },
+      env: { MIRAVIZ_PROM_TOKEN: SECRET },
       connectors: { prometheus: throwing },
     });
     expect(r.code).toBe(4);
@@ -298,15 +299,20 @@ describe("sources test", () => {
     const r = await exec(["sources", "test", "prom-prod", "--json"], { env: {} });
     expect(r.code).toBe(4);
     const doc = JSON.parse(r.out);
-    expect(doc.result.error).toEqual({ code: "F_AUTH", message: "env var PROM_TOKEN is not set" });
+    expect(doc.result.error).toEqual({
+      code: "F_AUTH",
+      message: "env var MIRAVIZ_PROM_TOKEN is not set",
+    });
     expect(doc.result.type).toBe("prometheus");
   });
 
   it("empty env var counts as missing", async () => {
     write();
-    const r = await exec(["sources", "test", "prom-prod", "--json"], { env: { PROM_TOKEN: "" } });
+    const r = await exec(["sources", "test", "prom-prod", "--json"], {
+      env: { MIRAVIZ_PROM_TOKEN: "" },
+    });
     expect(r.code).toBe(4);
-    expect(JSON.parse(r.out).result.error.message).toBe("env var PROM_TOKEN is not set");
+    expect(JSON.parse(r.out).result.error.message).toBe("env var MIRAVIZ_PROM_TOKEN is not set");
   });
 
   it("unknown source: exit 1, E_SOURCE_UNKNOWN with did-you-mean", async () => {
@@ -356,7 +362,7 @@ describe("sources test", () => {
 
   it("reads .env.local from cwd when no env override is given", async () => {
     write();
-    writeFileSync(join(cwd, ".env.local"), `PROM_TOKEN=${SECRET}\n`);
+    writeFileSync(join(cwd, ".env.local"), `MIRAVIZ_PROM_TOKEN=${SECRET}\n`);
     let seen = "";
     const probeFake = fake("prometheus", async (s) => {
       seen = "probed";
@@ -379,10 +385,10 @@ describe("sources test", () => {
   it("--json output is deterministic", async () => {
     write();
     const a = await exec(["sources", "test", "prom-prod", "--json"], {
-      env: { PROM_TOKEN: SECRET },
+      env: { MIRAVIZ_PROM_TOKEN: SECRET },
     });
     const b = await exec(["sources", "test", "prom-prod", "--json"], {
-      env: { PROM_TOKEN: SECRET },
+      env: { MIRAVIZ_PROM_TOKEN: SECRET },
     });
     expect(a.out).toBe(b.out);
   });
@@ -414,8 +420,8 @@ describe("sources: review fixes", () => {
     }
   });
 
-  it("a hung backend gives F_TIMEOUT from the client, exit 4; huge timeoutMs is not E_INTERNAL", async () => {
-    for (const timeoutMs of [50, 9999999999]) {
+  it("a hung backend gives F_TIMEOUT from the client, exit 4; the largest timeoutMs is not E_INTERNAL", async () => {
+    for (const timeoutMs of [50, 600000]) {
       write({
         sources: { logs: { type: "loki", url: "http://loki.test", limits: { timeoutMs } } },
       });
@@ -453,5 +459,73 @@ describe("sources: review fixes", () => {
         expect(doc.result.error.message).toContain("no response within 50 ms");
       }
     }
+  });
+});
+
+describe("sources: C3b", () => {
+  it("U1: an env name outside the allowlist is E_SOURCES_CONFIG naming it, exit 2", async () => {
+    write({
+      sources: {
+        gh: {
+          type: "loki",
+          url: "https://l.test",
+          auth: { type: "bearer", tokenEnv: "GITHUB_TOKEN" },
+        },
+      },
+    });
+    const r = await exec(["sources", "test", "gh", "--json"], { env: {} });
+    expect(r.code).toBe(2);
+    const d = JSON.parse(r.out).diagnostics[0];
+    expect(d.code).toBe("E_SOURCES_CONFIG");
+    expect(d.pointer).toBe("/sources/gh/auth/tokenEnv");
+    expect(d.message).toContain("GITHUB_TOKEN");
+    expect(d.message).toContain(".env.local");
+    expect(d.message).toContain("MIRAVIZ_");
+  });
+
+  it("U1: credentials over plain http to a remote host: every command refuses the file", async () => {
+    write({
+      sources: {
+        p: { type: "loki", url: "http://l.test", auth: { type: "bearer", tokenEnv: "MIRAVIZ_T" } },
+      },
+    });
+    const r = await exec(["sources", "list", "--json"]);
+    expect(r.code).toBe(2);
+    expect(JSON.parse(r.out).diagnostics[0]).toMatchObject({
+      code: "E_SOURCES_CONFIG",
+      pointer: "/sources/p/url",
+    });
+  });
+
+  it("U3: list shows the names of literal and env headers, never values or env names", async () => {
+    write({
+      sources: {
+        p: {
+          type: "loki",
+          url: "https://l.test",
+          headers: { "X-Scope-OrgID": "tenant-value" },
+          headersEnv: { "X-Grafana-Token": "MIRAVIZ_GRAFANA_ENVNAME" },
+        },
+      },
+    });
+    const r = await exec(["sources", "list", "--json"], {
+      env: { MIRAVIZ_GRAFANA_ENVNAME: SECRET },
+    });
+    expect(r.code).toBe(0);
+    expect(JSON.parse(r.out).sources[0].headers).toEqual(["X-Grafana-Token", "X-Scope-OrgID"]);
+    expect(r.out).not.toContain("tenant-value");
+    expect(r.out).not.toContain("MIRAVIZ_GRAFANA_ENVNAME");
+    expect(r.out).not.toContain(SECRET);
+    const h = await exec(["sources", "list"]);
+    expect(h.out).toContain("headers=X-Grafana-Token,X-Scope-OrgID");
+    expect(h.out).not.toContain("MIRAVIZ_GRAFANA_ENVNAME");
+  });
+
+  it("A2-Q06: a FIFO in place of the sources file is refused at once (no blocking open)", () => {
+    const r = spawnSync("mkfifo", [join(cwd, "miraviz.sources.json")]);
+    if (r.status !== 0) return; // no mkfifo here
+    const l = loadSourcesConfig(cwd, { required: true });
+    expect(l.config).toBeNull();
+    expect(l.diagnostics[0]?.message).toContain("is not a regular file");
   });
 });

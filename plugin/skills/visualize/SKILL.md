@@ -20,7 +20,7 @@ Request: $ARGUMENTS
    references; never data files, snapshots, `.env*` or `miraviz.sources.json` (use `miraviz sources list`).
 2. **Never write HTML, SVG or JS.** The only file you write is a `*.miraviz.json` spec, in the user's working directory.
 3. **Never put credentials in a spec** (no tokens, passwords, keys, URLs with userinfo). A spec names a `source`
-   from `miraviz.sources.json`; secrets live in env vars and a gitignored `.env.local`, which you never read.
+   from `miraviz.sources.json`; secrets live in a gitignored `.env.local` or `MIRAVIZ_*` env vars, which you never read.
 4. **Always (fetch ->) profile -> spec -> validate -> fix -> render.** Never skip validate, never render a spec that
    does not report `valid: true`.
 5. **Every panel needs an `intent` and a `rationale`** (why this chart for this data, at most 200 characters).
@@ -143,7 +143,7 @@ error) comes from `fetch` (and `sources test`), never from `validate`, `render` 
 
 - `miraviz sources list --json` shows configured sources (`name`, `type`, `url`, `auth` type, header names).
   Never read `miraviz.sources.json` and never write one with secrets; to add a source, tell the user
-  to edit it (env-var names only) and put values in `.env.local`.
+  to edit it (env-var names only) and put values in `.env.local` (or `MIRAVIZ_*` env vars; others are refused).
 - `miraviz fetch <spec> [--data <id>] [--from <t> --to <t>] [--source <dataId>=<name>] --json` writes snapshots
   under `.miraviz/snapshots/`. `--from` and `--to` go together (both or neither). Profile the `entries[].file` it prints. If you change a query, fetch again.
 - `miraviz serve --live <spec> --no-open --json` starts a loopback-only live page with a time-range picker and

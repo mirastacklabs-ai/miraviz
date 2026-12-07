@@ -2,7 +2,7 @@ import type { FetchError, HttpResponse, SourceDef } from "@miraviz/core";
 import { isFetchError } from "@miraviz/core";
 import { connectorHarness, type ConnectorHarness, type Interaction } from "./harness/index.js";
 
-export const URL_BASE = "http://backend.test:9000";
+export const URL_BASE = "https://backend.test:9000";
 export const sig = (): AbortSignal => new AbortController().signal;
 
 export function harness(
