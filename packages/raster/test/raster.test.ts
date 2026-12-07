@@ -124,9 +124,8 @@ describe("rasterize", () => {
       `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"/>`;
     for (const [w, h, scale] of [
       [40000, 40000, 2],
-      [9000, 10, 2],
-      [8192, 8192, 2],
-      [7000, 7000, 2],
+      [17000, 10, 1],
+      [9000, 9000, 1],
     ] as const) {
       await expect(rasterize(mk(w, h), { scale }), `${w}x${h}@${scale}`).rejects.toMatchObject({
         code: "E_OUTPUT_TOO_LARGE",
@@ -134,6 +133,80 @@ describe("rasterize", () => {
     }
     // exactly at the per-side cap and under the pixel cap is fine
     expect(dims(await rasterize(mk(8192, 4), { scale: 2 }))).toEqual([16384, 8]);
+  });
+
+  it("lowers the scale to fit instead of refusing (C2-Q01, D-150)", async () => {
+    const [w, h] = dims(
+      await rasterize(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="10186"><rect width="5" height="5"/></svg>',
+        { scale: 2 },
+      ),
+    );
+    expect(h).toBeLessThanOrEqual(16384);
+    expect(h).toBeGreaterThan(10186); // still above scale 1
+    expect(w).toBeGreaterThan(1000);
+    const again = await rasterize(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="10186"><rect width="5" height="5"/></svg>',
+      { scale: 2 },
+    );
+    expect(dims(again)).toEqual([w, h]);
+  });
+
+  it("removes svg:image, feImage and refuses style blocks with url() or @import (C2-Q08)", async () => {
+    const base = (inner: string): string =>
+      `<svg xmlns="http://www.w3.org/2000/svg" xmlns:svg="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="20" height="20"><rect width="20" height="20" fill="#fff"/>${inner}</svg>`;
+    const plain = sha(await rasterize(base("")));
+    for (const inner of [
+      '<svg:image href="file:///etc/passwd" width="20" height="20"/>',
+      '<filter id="f"><feImage href="http://127.0.0.1:1/x.png"/></filter>',
+    ]) {
+      expect(sha(await rasterize(base(inner))), inner).toBe(plain);
+    }
+    for (const inner of [
+      "<style>@import url(http://127.0.0.1:1/x.css);</style>",
+      "<style>rect{fill:url(http://127.0.0.1:1/x)}</style>",
+      "<style>@import 'http://127.0.0.1:1/x.css';</style>",
+    ]) {
+      await expect(rasterize(base(inner)), inner).rejects.toThrow(/cannot render/);
+    }
+    await rasterize(base("<style>rect{fill:#fff}</style>"));
+  });
+
+  it("every href of an image must be data:image/; style entity escapes are refused (C3c Q05)", async () => {
+    const base = (inner: string): string =>
+      `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="20" height="20"><rect width="20" height="20" fill="#fff"/>${inner}</svg>`;
+    const plain = sha(await rasterize(base("")));
+    const px =
+      "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    for (const inner of [
+      `<image data-href="${px}" href="http://127.0.0.1:1/a.png" width="20" height="20"/>`,
+      `<image href="${px}" xlink:href="http://127.0.0.1:1/a.png" width="20" height="20"/>`,
+      `<image xlink:href="${px}" href="file:///etc/passwd" width="20" height="20"/>`,
+    ]) {
+      expect(sha(await rasterize(base(inner))), inner).toBe(plain);
+    }
+    for (const inner of [
+      "<style>@&#x69;mport 'http://127.0.0.1:1/x.css';</style>",
+      "<style>rect{fill:u&#114;l(http://127.0.0.1:1/x)}</style>",
+    ]) {
+      await expect(rasterize(base(inner)), inner).rejects.toThrow(/cannot render/);
+    }
+  });
+
+  // resvg rounds the scaled size to the nearest pixel (3.3 -> 3, 7.7 -> 8); fit.ts bounds it by the ceiling.
+  it("the pixmap is at most ceil(w x zoom) by ceil(h x zoom), as fit.ts assumes (C3c Q06)", async () => {
+    for (const [w, h, s] of [
+      [3, 7, 1.1],
+      [5, 9, 1.5],
+      [1000, 10186, 1.6083],
+    ] as const) {
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"/>`;
+      const [pw, ph] = dims(await rasterize(svg, { scale: s }));
+      expect(pw).toBeLessThanOrEqual(Math.ceil(w * s));
+      expect(ph).toBeLessThanOrEqual(Math.ceil(h * s));
+      expect(pw).toBeGreaterThanOrEqual(Math.floor(w * s));
+      expect(ph).toBeGreaterThanOrEqual(Math.floor(h * s));
+    }
   });
 
   it("errors have fixed messages (no paths, no raw resvg text)", async () => {

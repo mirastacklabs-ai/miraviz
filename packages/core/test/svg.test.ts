@@ -65,6 +65,16 @@ describe("serializeSvg", () => {
     for (const n of bad) expect(() => serializeSvg(n)).toThrowError(/invalid SVG node/);
   });
 
+  it("rejects a backslash in any string attribute (CSS escape bypass, C-Q04)", () => {
+    for (const attrs of <Array<Record<string, string>>>[
+      { style: "fill:u\\72l(http://x/a)" },
+      { fill: "u\\72l(#a)" },
+      { "stroke-dasharray": "1\\2" },
+    ]) {
+      expect(() => serializeSvg({ tag: "rect", attrs })).toThrowError(/invalid SVG node/);
+    }
+  });
+
   it("allows a style without url(", () => {
     expect(serializeSvg({ tag: "rect", attrs: { style: "fill:red" } })).toBe(
       '<rect style="fill:red"/>',
@@ -273,5 +283,13 @@ describe("composeSvg", () => {
     expect(cut(29)).toContain(`>${"x".repeat(27)}…</text>`);
     expect(cut(28)).toContain(`>${"x".repeat(28)}</text>`);
     expect(cut(500)).not.toContain("x".repeat(28));
+  });
+
+  it("cuts by code point, never splitting a surrogate pair (C-Q05)", () => {
+    const i = input(1, 4);
+    i.panels[0]!.title = "😀".repeat(40);
+    const out = serializeSvg(composeSvg(i));
+    expect(out).toContain(`>${"😀".repeat(27)}…</text>`);
+    expect(out).not.toMatch(/[\ud800-\udbff](?![\udc00-\udfff])/);
   });
 });

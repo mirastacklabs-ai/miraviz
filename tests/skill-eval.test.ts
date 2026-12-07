@@ -4,11 +4,13 @@ import { spawnSync } from "node:child_process";
 import {
   cpSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -371,5 +373,32 @@ describe("skill eval harness (self-test with dummy attempts)", () => {
     const report = run(join(tmp, "nowhere2"));
     expect(report.partial).toBe(true);
     expect(markdown(report)).toContain("Partial run 0/2");
+  });
+});
+
+describe("scripts/skill-eval-cli.sh guards (Q01, Q08)", () => {
+  const SH = join(ROOT, "scripts/skill-eval-cli.sh");
+  const tmp = mkdtempSync(join(tmpdir(), "skill-eval-sh-"));
+  afterAll(() => rmSync(tmp, { recursive: true, force: true }));
+  const sh = (dir: string) =>
+    spawnSync("sh", [SH, dir, "--version"], { cwd: ROOT, encoding: "utf8" });
+
+  it("rejects a workspace outside evals/skill/work and a symlinked workspace", () => {
+    const outside = join(tmp, "ws");
+    mkdirSync(outside);
+    expect(sh(outside)).toMatchObject({ status: 2 });
+    expect(sh(outside).stderr).toContain("under evals/skill/work");
+    const link = join(tmp, "link");
+    symlinkSync(join(ROOT, "evals/skill/cases"), link);
+    expect(sh(link).stderr).toContain("must not be a symlink");
+  });
+
+  it("runs with no network unless LIVE=1, no capabilities and no privilege escalation", () => {
+    const src = readFileSync(SH, "utf8");
+    expect(src).toContain('net="--network none"');
+    expect(src).toMatch(/LIVE:-\}" = 1 \]; then net="--network host"/);
+    expect(src).toContain("--cap-drop ALL");
+    expect(src).toContain("--security-opt no-new-privileges");
+    expect(src).toContain("pwd -P");
   });
 });

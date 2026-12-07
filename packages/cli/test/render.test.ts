@@ -256,6 +256,69 @@ describe("miraviz render", () => {
     expect(png.readUInt32BE(16)).toBe(svgW * 2);
   });
 
+  // C2-Q01 (D-150): 500 drawn rows make the SVG ~10 200 px tall; scale 2 would exceed 16 384 px, so the scale is lowered.
+  it("--png of a 1000-span trace succeeds (scale lowered to fit)", async () => {
+    const TID = "5b8efff798038103d269b633813fc60c";
+    const spans = Array.from({ length: 1000 }, (_, i) => ({
+      traceID: TID,
+      spanID: `${(i + 1).toString(16).padStart(16, "0")}`,
+      operationName: `op ${i}`,
+      references:
+        i === 0 ? [] : [{ refType: "CHILD_OF", traceID: TID, spanID: "0000000000000001" }],
+      startTime: 1700000000000000 + i * 10,
+      duration: 100,
+      tags: [],
+      processID: "p1",
+    }));
+    writeFileSync(
+      join(cwd, "tr.json"),
+      JSON.stringify({
+        data: [{ traceID: TID, spans, processes: { p1: { serviceName: "svc", tags: [] } } }],
+      }),
+    );
+    writeFileSync(
+      join(cwd, "w.miraviz.json"),
+      JSON.stringify({
+        version: "1",
+        title: "T",
+        ask: "A",
+        data: { t: { file: "tr.json" } },
+        panels: [
+          {
+            id: "w",
+            title: "W",
+            intent: "trace-waterfall",
+            data: "t",
+            chart: "waterfall",
+            rationale: "r",
+          },
+        ],
+      }),
+    );
+    const r = await cli(["render", "w.miraviz.json", "--svg", "--png"]);
+    expect(r.err).toBe("");
+    expect(r.code).toBe(0);
+    const png = readFileSync(join(cwd, "w.png"));
+    const svgH = Number(/viewBox="0 0 (\d+) (\d+)"/.exec(read("w.svg"))?.[2]);
+    expect(svgH).toBeGreaterThan(8192);
+    expect(png.readUInt32BE(20)).toBeLessThanOrEqual(16384);
+    expect(png.readUInt32BE(20)).toBeGreaterThan(svgH);
+  }, 60_000);
+
+  // C3c Q03: "javascript:" in a label is text, not a URL; only tag attributes and <style> are checked.
+  it("a series named javascript:node renders to SVG and PNG", async () => {
+    setup();
+    // two series, so the legend draws both names into the raw ECharts SVG
+    const two = JSON.parse(matrix("javascript:node"));
+    two.data.result.push({ ...two.data.result[0], metric: { job: "api" } });
+    writeFileSync(join(cwd, "m.json"), JSON.stringify(two));
+    const r = await cli(["render", "s.miraviz.json", "--svg", "--png"]);
+    expect(r.err).toBe("");
+    expect(r.code).toBe(0);
+    expect(read("s.svg")).toContain("javascript:node");
+    expect(existsSync(join(cwd, "s.png"))).toBe(true);
+  }, 60_000);
+
   it("lays out columns: two columns put panel 1 beside panel 0", async () => {
     setup({ panels: 3, columns: 2 });
     await cli(["render", "s.miraviz.json", "--svg"]);
