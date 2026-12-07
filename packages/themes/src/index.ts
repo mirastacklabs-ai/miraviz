@@ -24,8 +24,14 @@ export function getTheme(name: ThemeName): ThemeTokens {
   return t;
 }
 
+/** C2-Q09: a token value that could end a declaration, a rule or the `<style>` element is refused. */
+const SAFE_CSS_VALUE = /^[^<>{};\\]*$/;
+
 function cssValue(v: string | number): string {
-  return typeof v === "number" ? `${v}px` : v;
+  if (typeof v === "number") return `${v}px`;
+  if (!SAFE_CSS_VALUE.test(v))
+    throw new RangeError("theme token value contains a forbidden character");
+  return v;
 }
 
 /** `:root{--mv-<group>-<key>:<value>;…}` with groups and keys in sorted order; arrays as `--mv-palette-0…9`. */

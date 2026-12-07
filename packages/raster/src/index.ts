@@ -7,12 +7,10 @@ import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Resvg, initWasm } from "@resvg/resvg-wasm";
 import type { RasterizeFn } from "@miraviz/core";
+import { fitZoom } from "./fit.js";
 
 const FONT_FILES = ["Inter-Regular.ttf", "Inter-Bold.ttf", "JetBrainsMono-Regular.ttf"] as const;
 const SCALE_MAX = 8;
-/** D-81: per side and total pixels after scaling (resvg-wasm runs in a wasm32 heap). */
-const SIDE_MAX = 16_384;
-const PIXELS_MAX = 64 * 1024 * 1024;
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -52,16 +50,30 @@ function initOnce(dir: string): Promise<void> {
   return wasm;
 }
 
-/** `<image>` elements whose href is not a `data:image/` URI are removed: only embedded images are rendered. */
+/** Only embedded images render: an `<image>` / `<feImage>` (any namespace prefix, e.g. `<svg:image>`) is removed unless
+ *  it has an href and EVERY `href` / `xlink:href` attribute on it is a `data:image/` URI (C2-Q08, C3c Q05, D-151).
+ *  The attribute must follow whitespace, so `data-href` does not count as the image's href. */
+const HREF = /(?:^|\s)(?:[\w-]+:)?href\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]*))/gi;
 function stripExternalImages(svg: string): string {
   return svg.replace(
-    /<image\b(?:[^>"']|"[^"]*"|'[^']*')*?(?:\/>|>[\s\S]*?<\/image\s*>)/gi,
+    /<(?:[\w-]+:)?(?:image|feImage)\b(?:[^>"']|"[^"]*"|'[^']*')*?(?:\/>|>[\s\S]*?<\/(?:[\w-]+:)?(?:image|feImage)\s*>)/gi,
     (el) => {
-      const m = /\b(?:xlink:)?href\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(el);
-      const href = (m?.[1] ?? m?.[2] ?? "").trim();
-      return /^data:image\//i.test(href) ? el : "";
+      const open = /^<[^\s/>]+((?:[^>"']|"[^"]*"|'[^']*')*)/.exec(el)?.[1] ?? "";
+      const hrefs = [...open.matchAll(HREF)].map((m) => (m[1] ?? m[2] ?? m[3] ?? "").trim());
+      return hrefs.length > 0 && hrefs.every((h) => /^data:image\//i.test(h)) ? el : "";
     },
   );
+}
+
+/** A `<style>` block that references `url(`, `@import` or a character reference (`&#`, decoded before CSS parsing,
+ *  so `@&#x69;mport` is `@import`) could load external resources: refused (D-151). An unterminated `<style>` is
+ *  checked to the end of the input. */
+const STYLE_BLOCK = /<(?:[\w-]+:)?style\b[^>]*>([\s\S]*?)(?:<\/(?:[\w-]+:)?style\s*>|$)/gi;
+function hasExternalStyle(svg: string): boolean {
+  for (const m of svg.matchAll(STYLE_BLOCK)) {
+    if (/url\s*\(|@import|&#|\\/i.test(m[1] ?? "")) return true;
+  }
+  return false;
 }
 
 const fail = (message: string, code?: string): Error =>
@@ -96,10 +108,11 @@ export function createRasterizer(assetsDir: string = defaultAssetsDir()): Raster
     } catch {
       throw fail("raster: cannot initialise resvg");
     }
-    let resvg: InstanceType<typeof Resvg> | undefined;
-    try {
-      resvg = new Resvg(stripExternalImages(svg), {
-        fitTo: { mode: "zoom", value: scale },
+    if (hasExternalStyle(svg)) throw fail("raster: cannot render the SVG");
+    const source = stripExternalImages(svg);
+    const make = (zoom: number): InstanceType<typeof Resvg> =>
+      new Resvg(source, {
+        fitTo: { mode: "zoom", value: zoom },
         font: {
           loadSystemFonts: false,
           fontBuffers,
@@ -108,10 +121,17 @@ export function createRasterizer(assetsDir: string = defaultAssetsDir()): Raster
           monospaceFamily: "JetBrains Mono",
         },
       });
-      const w = resvg.width * scale;
-      const h = resvg.height * scale;
-      if (w > SIDE_MAX || h > SIDE_MAX || w * h > PIXELS_MAX) {
-        throw fail("raster: image too large", "E_OUTPUT_TOO_LARGE");
+    let resvg: InstanceType<typeof Resvg> | undefined;
+    try {
+      resvg = make(scale);
+      // D-81/D-150: an image over the caps even at scale 1 is refused; otherwise the scale is lowered (never below
+      // what fits) so a tall waterfall still renders. Deterministic: pure arithmetic on the intrinsic size (fit.ts).
+      const zoom = fitZoom(resvg.width, resvg.height, scale);
+      if (zoom === null) throw fail("raster: image too large", "E_OUTPUT_TOO_LARGE");
+      if (zoom !== scale) {
+        resvg.free();
+        resvg = undefined;
+        resvg = make(zoom);
       }
       const img = resvg.render();
       try {

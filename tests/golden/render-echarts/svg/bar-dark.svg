@@ -9,6 +9,7 @@
 <path d="M81.6 16.5L537 16.5" fill="none" pointer-events="visible" stroke="#21262d" class="p0-cls-0"></path>
 <path d="M81.6 293.5L537 293.5" fill="none" pointer-events="visible" stroke="#6e7681" stroke-linecap="round" class="p0-cls-0"></path>
 <path d="M134.5 293L134.5 298" fill="none" pointer-events="visible" stroke="#6e7681" class="p0-cls-0"></path>
+<path d="M367.5 293L367.5 298" fill="none" pointer-events="visible" stroke="#6e7681" class="p0-cls-0"></path>
 <text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" xml:space="preserve" transform="translate(73.61 293)" fill="#9198a1">0 B</text>
 <text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" xml:space="preserve" transform="translate(73.61 246.8333)" fill="#9198a1">1 B</text>
 <text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" xml:space="preserve" transform="translate(73.61 200.6667)" fill="#9198a1">2 B</text>
@@ -17,6 +18,7 @@
 <text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" xml:space="preserve" transform="translate(73.61 62.1667)" fill="#9198a1">5 B</text>
 <text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" xml:space="preserve" transform="translate(73.61 16)" fill="#9198a1">6 B</text>
 <text dominant-baseline="central" text-anchor="middle" style="font: normal normal 11px Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" xml:space="preserve" y="5.5" transform="translate(133.9799 301)" fill="#9198a1">2026-01-01 00:00:00</text>
+<text dominant-baseline="central" text-anchor="middle" style="font: normal normal 11px Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" xml:space="preserve" y="5.5" transform="translate(367.7467 301)" fill="#9198a1">2026-01-01 00:02:00</text>
 <path d="M93.7 293l80.6 0l0 -138.5l-80.6 0Z" fill="#9198a1" ecmeta_series_index="0" ecmeta_data_index="0" ecmeta_ssr_type="chart" class="p0-cls-1"></path>
 <path d="M210.5 293l80.6 0l0 -184.7l-80.6 0Z" fill="#9198a1" ecmeta_series_index="0" ecmeta_data_index="1" ecmeta_ssr_type="chart" class="p0-cls-1"></path>
 <path d="M327.4 293l80.6 0l0 -92.3l-80.6 0Z" fill="#9198a1" ecmeta_series_index="0" ecmeta_data_index="2" ecmeta_ssr_type="chart" class="p0-cls-1"></path>

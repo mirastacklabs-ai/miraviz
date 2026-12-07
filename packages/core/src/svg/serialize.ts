@@ -64,7 +64,8 @@ function attrString(name: string, value: string | number, isRootSvg: boolean): s
     return `${name}="${formatNumber(value, 2)}"`;
   }
   if (typeof value !== "string") fail(`attribute "${name}" must be a string or number`);
-  if (lower === "style" && value.includes("\\")) fail('"style" must not contain a backslash');
+  // C-Q04: a CSS escape such as `u\72l(` would bypass the url( check, so no string attribute may hold a backslash.
+  if (value.includes("\\")) fail(`"${name}" must not contain a backslash`);
   if (lower === "style" && value.toLowerCase().includes("url("))
     fail('"style" must not contain url(');
   checkUrls(name, value);

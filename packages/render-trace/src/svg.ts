@@ -30,7 +30,15 @@ export function waterfallSvgHeight(w: WaterfallData, theme: ThemeTokens): number
   return theme.size.waterfallRowHeight * (rows + 2 + header) + 8;
 }
 
+/** The static waterfall as a nested `<svg>` whose height is `waterfallSvgHeight` (C2-Q02): the panel is sized from it. */
 export function renderWaterfallSvg(w: WaterfallData, theme: ThemeTokens, width: number): SvgNode {
+  const height = waterfallSvgHeight(w, theme);
+  return el("svg", { width, height, viewBox: `0 0 ${width} ${height}` }, [
+    waterfallBody(w, theme, width),
+  ]);
+}
+
+function waterfallBody(w: WaterfallData, theme: ThemeTokens, width: number): SvgNode {
   const { color, font, palette } = theme;
   const rowH = theme.size.waterfallRowHeight;
   const fs = font.sizeSmall;

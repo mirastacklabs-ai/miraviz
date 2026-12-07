@@ -1,4 +1,4 @@
-import { labelKey, roundSig, type Labels, type MetricData } from "@miraviz/core";
+import { MiravizError, labelKey, roundSig, type Labels, type MetricData } from "@miraviz/core";
 
 export interface Bin {
   /** Upper bound as text (the first `le` seen for this bound; `+Inf` for the last). */
@@ -12,6 +12,10 @@ export interface BucketGrid {
   times: number[];
   cells: Array<Array<number | null>>;
 }
+
+/** C2-Q04 (D-149): at most this many grid cells (bins x distinct timestamps) are allocated; over it the chart fails with
+ *  E_OUTPUT_TOO_LARGE before `cells` is built. 2 M cells is far above 100 buckets x 500 merged columns' worth of data. */
+export const BUCKET_CELLS_MAX = 2_000_000;
 
 const NUM = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
 
@@ -81,6 +85,13 @@ export function bucketGrid(inputs: MetricData[]): BucketGrid {
   const inf = totals.get(Infinity);
   if (inf !== undefined && ![...inf.values()].some((v) => v !== null && v > 0)) {
     bounds = bounds.filter((b) => b !== Infinity);
+  }
+  if (bounds.length * times.length > BUCKET_CELLS_MAX) {
+    throw new MiravizError(
+      "E_OUTPUT_TOO_LARGE",
+      `histogram data has ${bounds.length} buckets x ${times.length} timestamps (more than ${BUCKET_CELLS_MAX} cells)`,
+      { suggestion: "narrow the range, aggregate in the query or use a bucketize transform" },
+    );
   }
   return {
     bins: bounds.map((bound) => ({ le: texts.get(bound) as string, bound })),
