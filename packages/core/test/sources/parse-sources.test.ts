@@ -19,7 +19,7 @@ function valid(): Json {
       logs: { type: "loki", url: "http://loki.test:3100" },
       es: {
         type: "elasticsearch",
-        url: "http://es.test:9200",
+        url: "https://es.test:9200",
         auth: { type: "apikey", keyEnv: "ES_KEY" },
       },
     },

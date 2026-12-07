@@ -46,13 +46,13 @@ const SOURCES = {
     prom: {
       type: "prometheus",
       flavor: "mimir",
-      url: "http://prom.test",
-      auth: { type: "bearer", tokenEnv: "PROM_TOKEN" },
+      url: "https://prom.test",
+      auth: { type: "bearer", tokenEnv: "MIRAVIZ_PROM_TOKEN" },
     },
     "prom-two": { type: "prometheus", url: "http://prom2.test" },
     logs: { type: "loki", url: "http://loki.test" },
     pprof: { type: "pprof-http", url: "http://app.test" },
-    needs: { type: "tempo", url: "http://tempo.test", auth: { type: "bearer", tokenEnv: "NOPE" } },
+    needs: { type: "tempo", url: "https://tempo.test", auth: { type: "bearer", tokenEnv: "MIRAVIZ_NOPE" } },
   },
 };
 
@@ -162,7 +162,7 @@ async function exec(
     { out: (s) => (out += s), err: (s) => (err += s) },
     {
       cwd,
-      env: opts.env ?? { PROM_TOKEN: SECRET },
+      env: opts.env ?? { MIRAVIZ_PROM_TOKEN: SECRET },
       runtime: { connectors },
       clock: { nowMs: () => NOW },
     },
@@ -267,7 +267,7 @@ describe("fetch: success", () => {
       }),
     );
     const r = await exec(["fetch", "s.miraviz.json", "--json"], {
-      env: { NOPE: "x" },
+      env: { MIRAVIZ_NOPE: "x" },
       h: (req) => (req.source.name === "pprof" ? ok(profile, "pprof") : ok(trace, "otlp-traces")),
     });
     expect(r.code).toBe(0);
@@ -688,7 +688,7 @@ describe("fetch: backend errors (exit 4), entries fail independently", () => {
     expect(r.code).toBe(4);
     expect(r.json.entries[0].error).toMatchObject({
       code: "F_AUTH",
-      message: expect.stringContaining("PROM_TOKEN"),
+      message: expect.stringContaining("MIRAVIZ_PROM_TOKEN"),
     });
   });
 
@@ -783,7 +783,7 @@ describe("fetch: write targets and secrets", () => {
     const good = await exec(["fetch", "s.miraviz.json", "--json"]);
     expect(good.out + good.err).not.toContain(SECRET);
     expect(readFileSync(join(cwd, snapFile), "utf8")).not.toContain(SECRET);
-    expect(readFileSync(join(cwd, snapFile), "utf8")).not.toContain("PROM_TOKEN");
+    expect(readFileSync(join(cwd, snapFile), "utf8")).not.toContain("MIRAVIZ_PROM_TOKEN");
     expect(readFileSync(join(cwd, snapFile), "utf8")).not.toContain("prom.test");
   });
 });

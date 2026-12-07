@@ -3,7 +3,7 @@
 import Ajv2020 from "ajv/dist/2020.js";
 import type { AnySchemaObject, ErrorObject, ValidateFunction } from "ajv/dist/2020.js";
 import sourcesSchema from "../../../../schema/sources-v1.json";
-import type { Diagnostic, SourcesConfig } from "../contracts/index.js";
+import type { Diagnostic, FetchLimits, SourcesConfig } from "../contracts/index.js";
 import { sanitizeText } from "../helpers/text.js";
 import { comparePointers } from "../spec/compare.js";
 import { parseJsonStrict } from "../spec/json-parse.js";
@@ -27,10 +27,54 @@ export const DENIED_HEADERS: ReadonlySet<string> = new Set([
   "connection",
   "te",
   "upgrade",
+  // C3 A2-Q04: hop-by-hop and content-negotiation headers the HTTP client owns.
+  "keep-alive",
+  "expect",
+  "proxy-connection",
+  "trailer",
+  "accept",
+  "accept-encoding",
 ]);
 
 /** A static header name (contracts §4); the same pattern as `schema/sources-v1.json` Headers.propertyNames. */
 export const HEADER_NAME = /^[A-Za-z0-9-]{1,64}$/;
+
+/** A header value (static or resolved from `headersEnv`): printable ASCII and tab (schema Headers values). */
+export const HEADER_VALUE = /^[\x20-\x7E\t]*$/;
+
+/** Upper bounds of every `limits` field (schema Limits `maximum`; D-144). */
+export const LIMIT_MAXIMA: Readonly<Record<keyof FetchLimits, number>> = Object.freeze({
+  maxSeries: 10000,
+  maxPointsPerSeries: 200000,
+  maxLogLines: 1000000,
+  maxSpansPerTrace: 100000,
+  maxTracesPerSearch: 1000,
+  timeoutMs: 600000,
+  maxResponseBytes: 1073741824,
+  maxConcurrency: 64,
+});
+
+/** Hosts a plain `http:` source may send credentials to (U1, D-140): loopback only. */
+const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(["127.0.0.1", "[::1]", "localhost"]);
+
+/** True when the source sends a credential: an `auth` other than none, or any `headersEnv` entry. */
+export function sendsSecrets(def: { auth?: unknown; headersEnv?: unknown }): boolean {
+  const auth = def.auth;
+  const env = def.headersEnv;
+  return (
+    (typeof auth === "object" && auth !== null && (auth as { type?: unknown }).type !== "none") ||
+    (typeof env === "object" && env !== null && Object.keys(env).length > 0)
+  );
+}
+
+/** U1 (D-140): credentials never travel over plain `http:` unless the host is loopback (127.0.0.1, ::1, localhost). */
+export function plainHttpRefused(url: URL): boolean {
+  return url.protocol === "http:" && !LOOPBACK_HOSTS.has(url.hostname.toLowerCase());
+}
+
+/** The message for a source that would send credentials over plain http to a non-loopback host. */
+export const PLAIN_HTTP_AUTH_MESSAGE =
+  "auth and headersEnv need an https: url (plain http: is allowed only for 127.0.0.1, ::1 and localhost)";
 
 let validator: ValidateFunction | undefined;
 function validate(): ValidateFunction {
@@ -70,9 +114,9 @@ function diagnostic(
 function patternText(pointer: string): string {
   if (/\/url$/.test(pointer))
     return "must be an http: or https: URL without userinfo, query or fragment";
-  if (/\/(userEnv|passwordEnv|tokenEnv|keyEnv)$/.test(pointer))
+  if (/\/(userEnv|passwordEnv|tokenEnv|keyEnv)$/.test(pointer) || /\/headersEnv\//.test(pointer))
     return "must be an env-var name (A-Z, 0-9, _; not starting with a digit; max 128 chars)";
-  if (/\/headers\//.test(pointer)) return "must be plain text without control characters";
+  if (/\/headers\//.test(pointer)) return "must be printable ASCII (no control characters)";
   return "must be a kebab-case source name (lowercase letters and digits, single hyphens)";
 }
 
@@ -94,7 +138,7 @@ function toIssues(errors: ErrorObject[], data: unknown): Issue[] {
       });
     } else if (e.keyword === "propertyNames") {
       const name = String((e.params as { propertyName?: unknown }).propertyName);
-      const inHeaders = /\/headers$/.test(p);
+      const inHeaders = /\/headers(Env)?$/.test(p);
       own.push({
         kind: "schema",
         pointer: `${p}/${escapeToken(name)}`,
@@ -113,31 +157,66 @@ function toIssues(errors: ErrorObject[], data: unknown): Issue[] {
   return [...own, ...mapErrors(rest, data)];
 }
 
-function deniedHeaderIssues(value: unknown): Issue[] {
+/** Header-name rules the schema cannot express, for `headers` and `headersEnv` alike (U3): case-insensitive duplicates,
+ *  the denylist, and a name in both maps. Plus the U1 plain-http rule for sources that send credentials. */
+function crossFieldIssues(value: unknown): Issue[] {
   const out: Issue[] = [];
   const sources = (value as { sources?: unknown } | null)?.sources;
   if (sources === null || typeof sources !== "object" || Array.isArray(sources)) return out;
-  for (const [name, def] of Object.entries(sources)) {
-    const headers = (def as { headers?: unknown } | null)?.headers;
-    if (headers === null || typeof headers !== "object" || Array.isArray(headers)) continue;
-    const seenLower = new Set<string>();
-    for (const h of Object.keys(headers)) {
-      const lower = h.toLowerCase();
-      if (seenLower.has(lower)) {
-        out.push({
-          kind: "schema",
-          pointer: `/sources/${escapeToken(name)}/headers/${escapeToken(h)}`,
-          message: `header ${JSON.stringify(h)} duplicates an earlier header (names are case-insensitive)`,
-          suggestion: "keep one spelling of each header name",
-        });
+  for (const [name, raw] of Object.entries(sources)) {
+    if (raw === null || typeof raw !== "object" || Array.isArray(raw)) continue;
+    const def = raw as Record<string, unknown>;
+    const src = `/sources/${escapeToken(name)}`;
+    const inMap = new Map<string, Set<string>>();
+    for (const field of ["headers", "headersEnv"] as const) {
+      const headers = def[field];
+      const seenLower = new Set<string>();
+      inMap.set(field, seenLower);
+      if (headers === null || typeof headers !== "object" || Array.isArray(headers)) continue;
+      for (const h of Object.keys(headers)) {
+        const pointer = `${src}/${field}/${escapeToken(h)}`;
+        const lower = h.toLowerCase();
+        if (seenLower.has(lower)) {
+          out.push({
+            kind: "schema",
+            pointer,
+            message: `header ${JSON.stringify(h)} duplicates an earlier header (names are case-insensitive)`,
+            suggestion: "keep one spelling of each header name",
+          });
+        }
+        seenLower.add(lower);
+        if (DENIED_HEADERS.has(lower)) {
+          out.push({
+            kind: "schema",
+            pointer,
+            message: `header ${JSON.stringify(h)} is not allowed`,
+            suggestion: "credentials go through auth; the client owns transport headers",
+          });
+        }
+        if (field === "headersEnv" && inMap.get("headers")?.has(lower) === true) {
+          out.push({
+            kind: "schema",
+            pointer,
+            message: `header ${JSON.stringify(h)} is in both headers and headersEnv`,
+            suggestion: "keep a header in headers (plain value) or headersEnv (secret), not both",
+          });
+        }
       }
-      seenLower.add(lower);
-      if (DENIED_HEADERS.has(h.toLowerCase())) {
+    }
+    const url = def["url"];
+    if (typeof url === "string" && sendsSecrets(def)) {
+      let parsed: URL | undefined;
+      try {
+        parsed = new URL(url);
+      } catch {
+        parsed = undefined; // the schema reports a bad url
+      }
+      if (parsed !== undefined && plainHttpRefused(parsed)) {
         out.push({
           kind: "schema",
-          pointer: `/sources/${escapeToken(name)}/headers/${escapeToken(h)}`,
-          message: `header ${JSON.stringify(h)} is not allowed`,
-          suggestion: "credentials go through auth; the client owns transport headers",
+          pointer: `${src}/url`,
+          message: PLAIN_HTTP_AUTH_MESSAGE,
+          suggestion: "use https:, or drop auth and headersEnv for this source",
         });
       }
     }
@@ -188,7 +267,7 @@ export function parseSourcesConfig(
   }
   const v = validate();
   const issues = v(parsed.value) ? [] : toIssues([...(v.errors ?? [])], parsed.value);
-  issues.push(...deniedHeaderIssues(parsed.value));
+  issues.push(...crossFieldIssues(parsed.value));
   const seen = new Set<string>();
   const diagnostics: Diagnostic[] = [];
   for (const i of issues) {

@@ -261,7 +261,7 @@ describe("pyroscope fetch", () => {
 
   it("maps a redirect to F_UNREACHABLE", async () => {
     const x = h("pyroscope", [
-      select({ status: 302, headers: { location: "http://other.test/" } }),
+      select({ status: 302, headers: { location: "https://other.test/" } }),
     ]);
     expect((await fails(run(pyroscopeConnector, x, { query: QUERY }))).code).toBe("F_UNREACHABLE");
   });

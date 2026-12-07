@@ -28,8 +28,8 @@ const SOURCES = {
   sources: {
     prom: {
       type: "prometheus",
-      url: "http://prom.test",
-      auth: { type: "bearer", tokenEnv: "PROM_TOKEN" },
+      url: "https://prom.test",
+      auth: { type: "bearer", tokenEnv: "MIRAVIZ_PROM_TOKEN" },
       headers: { "X-Scope-OrgID": "tenant-a" },
     },
     "prom-two": { type: "prometheus", url: "http://prom2.test" },
@@ -116,7 +116,7 @@ function start(
     { out: (s) => (out += s), err: (s) => (err += s) },
     {
       cwd,
-      env: { PROM_TOKEN: SECRET },
+      env: { MIRAVIZ_PROM_TOKEN: SECRET },
       runtime: {
         connectors: { prometheus: promConnector } as Partial<Record<ConnectorType, Connector>>,
       },
@@ -182,7 +182,7 @@ describe("serve --live --json", () => {
     expect(page.text).not.toContain(SECRET);
     expect(page.text).not.toContain("prom.test");
     expect(page.text).not.toContain("tenant-a");
-    expect(page.text).not.toContain("PROM_TOKEN");
+    expect(page.text).not.toContain("MIRAVIZ_PROM_TOKEN");
 
     s.stop();
     expect(await s.code).toBe(0);

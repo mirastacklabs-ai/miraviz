@@ -1,6 +1,7 @@
 // contracts §5.2: createConnectorRuntime (deps.connectors for the pipeline).
 import {
   isFetchError,
+  isMiravizError,
   type FetchError,
   sanitizeText,
   type Connector,
@@ -143,6 +144,9 @@ export function createConnectorRuntime(opts: RuntimeOptions): ConnectorRuntime {
         }
       } catch (e) {
         if (isFetchError(e)) return failed(e.code, e.message);
+        // A config rule broken while resolving the source (U1/A2-Q05: E_SOURCES_CONFIG) is not a probe outcome: it is
+        // thrown, so `sources test` reports the config error and its exit code (contracts §5.2 amended, D-140).
+        if (isMiravizError(e)) throw e;
         return failed(
           "F_QUERY",
           sanitizeText(e instanceof Error ? e.message : "probe failed", 300),

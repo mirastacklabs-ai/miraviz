@@ -16,7 +16,10 @@ export type SourceDef =
 export interface SourceCommon {
   url: string;
   auth?: Auth;
+  /** Static, non-secret headers (e.g. X-Scope-OrgID). */
   headers?: Record<string, string>;
+  /** Secret headers: header name -> env-var name (U3). Same name rules and denylist as `headers`; a name may not be in both. */
+  headersEnv?: Record<string, string>;
   limits?: Partial<FetchLimits>;
 }
 export interface PrometheusSource extends SourceCommon {

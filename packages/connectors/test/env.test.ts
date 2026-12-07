@@ -82,7 +82,7 @@ describe("loadEnv", () => {
         "s",
         {
           type: "loki",
-          url: "http://backend.test:9000",
+          url: "https://backend.test:9000",
           auth: { type: "bearer", tokenEnv: "MIRAVIZ_T4" },
         },
         env,

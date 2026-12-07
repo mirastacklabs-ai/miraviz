@@ -33,7 +33,7 @@ describe("HttpClient: success path", () => {
           response: { status: 200, body: "" },
         },
       ],
-      { url: "http://backend.test:9000/prefix/" },
+      { url: "https://backend.test:9000/prefix/" },
     );
     await h.http.request(
       { method: "GET", path: ["a b", "_search"], params: { b: "x y", a: "1" } },
@@ -92,7 +92,7 @@ describe("§5.2.2 status mapping", () => {
   ];
   for (const [status, code] of cases) {
     it(`${status} -> ${code}`, async () => {
-      const h = harness([errAt(status, { headers: { location: "http://evil.test/x" } })]);
+      const h = harness([errAt(status, { headers: { location: "https://evil.test/x" } })]);
       const e = await failure(h.http.request(get(), sig()));
       expect(e.code).toBe(code);
       expect(e.status).toBe(status);
@@ -102,7 +102,7 @@ describe("§5.2.2 status mapping", () => {
 
   it("redirect names the host and is not followed", async () => {
     const h = harness(
-      [errAt(302, { headers: { location: "http://evil.test/steal" } })],
+      [errAt(302, { headers: { location: "https://evil.test/steal" } })],
       { auth: { type: "bearer", tokenEnv: "T" } },
       { T: "tok-secret-1" },
     );
@@ -244,7 +244,7 @@ describe("concurrency", () => {
     const c = countingFetch(interactions);
     const source = resolveSource(
       "s",
-      { type: "loki", url: "http://backend.test:9000", limits: { maxConcurrency: 2 } },
+      { type: "loki", url: "https://backend.test:9000", limits: { maxConcurrency: 2 } },
       {},
     );
     const http = createSharedHttp({ fetch: c.fetch }).client(source);
@@ -259,7 +259,7 @@ describe("concurrency", () => {
     const shared = createSharedHttp({ fetch: c.fetch });
     const def = {
       type: "loki",
-      url: "http://backend.test:9000",
+      url: "https://backend.test:9000",
       limits: { maxConcurrency: 1 },
     } as const;
     const a = shared.client(resolveSource("a", def, {}));
@@ -401,7 +401,7 @@ describe("secret scrubbing", () => {
   it("resolved source never reveals secrets via inspect, JSON or spread", () => {
     const s = resolveSource(
       "s",
-      { type: "loki", url: "http://backend.test:9000", auth: { type: "bearer", tokenEnv: "T" } },
+      { type: "loki", url: "https://backend.test:9000", auth: { type: "bearer", tokenEnv: "T" } },
       env,
     );
     const dump = [
@@ -439,15 +439,15 @@ describe("path, limits and slots", () => {
   it("an undefined limits overlay key keeps the default (maxConcurrency never NaN)", () => {
     const s = resolveSource(
       "s",
-      { type: "loki", url: "http://backend.test:9000", limits: { maxConcurrency: undefined } },
+      { type: "loki", url: "https://backend.test:9000", limits: { maxConcurrency: undefined } },
       {},
     );
     expect(s.limits.maxConcurrency).toBe(DEFAULT_LIMITS.maxConcurrency);
   });
 
-  it("timeoutMs above the timer maximum still arms a real timer (no immediate firing)", async () => {
+  it("the largest allowed timeoutMs arms a real timer (no immediate firing)", async () => {
     const h = harness([errAt(200, { body: "fine", delayMs: 30 })], {
-      limits: { timeoutMs: 2 ** 40 },
+      limits: { timeoutMs: 600000 },
     });
     const r = await h.http.request(get(), sig());
     expect(r.status).toBe(200);
