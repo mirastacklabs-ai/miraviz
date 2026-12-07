@@ -65,7 +65,8 @@ export function buildBarHorizontal(input: EChartsPanelInput): EChartsOptionJson 
       },
     ],
   };
-  if (target === "html") option["tooltip"] = tooltipBox(theme, "item", placeholder("value", unit));
+  if (target === "html")
+    option["tooltip"] = tooltipBox(theme, "axis", placeholder("tooltip", unit));
   return option;
 }
 
@@ -73,16 +74,21 @@ export function buildBarHorizontal(input: EChartsPanelInput): EChartsOptionJson 
  *  one bar series per data entry (named by its data id), value = the last non-null point of the series of that
  *  name (the first such series if an entry repeats a name); a missing series is null. */
 export function buildBarGrouped(input: EChartsPanelInput): EChartsOptionJson {
-  const { theme, target, panel } = input;
+  const { theme, target, panel, size } = input;
   const inputs = metricInputs(input);
   const unit = unitOf(input, inputs);
+  // Names are computed jointly over every entry (like line/area/bar-horizontal), so one series gets one name
+  // whatever the entry it is in; they are split back per entry by offset.
+  const all = inputs.flatMap((i) => i.data.series);
+  const allNames = seriesNames(all, panel.encoding?.color);
+  let offset = 0;
   const per = inputs.map((i) => {
-    const names = seriesNames(i.data.series, panel.encoding?.color);
     const values = new Map<string, number | null>();
     i.data.series.forEach((s, k) => {
-      const n = names[k] as string;
+      const n = allNames[offset + k] as string;
       if (!values.has(n)) values.set(n, lastValue(s.points));
     });
+    offset += i.data.series.length;
     return { dataId: i.dataId, values };
   });
   const categories: string[] = [];
@@ -106,7 +112,12 @@ export function buildBarGrouped(input: EChartsPanelInput): EChartsOptionJson {
       data: categories,
       axisLine: { lineStyle: { color: theme.color.axis } },
       axisTick: { lineStyle: { color: theme.color.axis } },
-      axisLabel: { ...textStyle(theme), hideOverlap: true },
+      axisLabel: {
+        ...textStyle(theme),
+        hideOverlap: true,
+        width: Math.max(24, Math.floor((size.width - 40) / Math.max(1, categories.length))),
+        overflow: "truncate",
+      },
     },
     yAxis: valueAxis(theme, unit, panel.encoding?.y?.scale),
     series: per.map((p, i) => ({

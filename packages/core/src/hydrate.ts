@@ -30,6 +30,7 @@ function tooltip(unit: string | undefined): (params: unknown) => string {
     const first = list[0];
     const axis = num(first?.axisValue);
     if (axis !== null) lines.push(escapeHtml(formatTime(axis, "s")));
+    else if (typeof first?.axisValue === "string") lines.push(escapeHtml(first.axisValue));
     for (const p of list) {
       const raw = Array.isArray(p.value) ? p.value[p.value.length - 1] : p.value;
       const n = num(raw);

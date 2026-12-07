@@ -1,6 +1,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { describe, expect, it } from "vitest";
+import { MiravizError, hydrateOption } from "@miraviz/core";
 import { buildOption, renderOptionSvg } from "../src/index.js";
+import { ALIGN_MAX_CELLS, alignTimes } from "../src/option/cartesian.js";
 import { expectGolden } from "../../../tests/support/golden.js";
 import { HOSTILE, STEP, T0, input, metric, metricAt } from "./fixtures.js";
 
@@ -31,9 +33,23 @@ describe("bar-horizontal", () => {
     expect(o.yAxis.data).toEqual(["y", "x"]);
     expect(o.xAxis.type).toBe("log");
     expect(o.xAxis.axisLabel.formatter).toBe("$mv:value:bytes");
-    expect(o.tooltip.formatter).toBe("$mv:value:bytes");
+    expect(o.tooltip).toMatchObject({ trigger: "axis", formatter: "$mv:tooltip:bytes" });
     const svg = buildOption(input("bar-horizontal", [a], { ...opts, target: "svg" })) as any;
     expect(svg.tooltip).toBeUndefined();
+  });
+  it("tied series give the same output in any input order (Q08)", () => {
+    const ser = ["a", "b", "c", "d"].map((svc) => ({ labels: { svc }, values: [5] }));
+    const base = JSON.stringify(buildOption(input("bar-horizontal", [metric(ser)], opts)));
+    const perms = [
+      [3, 2, 1, 0],
+      [1, 3, 0, 2],
+      [2, 0, 3, 1],
+    ];
+    for (const p of perms) {
+      const d = metric(p.map((i) => ser[i] as (typeof ser)[number]));
+      expect(JSON.stringify(buildOption(input("bar-horizontal", [d], opts)))).toBe(base);
+    }
+    expect((JSON.parse(base) as any).yAxis.data).toEqual(["a", "b", "c", "d"]);
   });
   it("empty data gives an empty chart", () => {
     const o = buildOption(input("bar-horizontal", [metric([])], opts)) as any;
@@ -63,6 +79,26 @@ describe("bar-grouped", () => {
     expect(o.series[1].data).toEqual([null, null, 7]);
     expect(o.legend.data).toEqual(["d0", "d1"]);
     expect(o.series[0].itemStyle.color).not.toBe(o.series[1].itemStyle.color);
+  });
+  it("names are joint across entries: a 1-series and a multi-series entry share one category (Q01)", () => {
+    const a = metric([
+      { labels: { svc: "api" }, values: [1] },
+      { labels: { svc: "db" }, values: [2] },
+    ]);
+    const b = metric([{ labels: { svc: "api" }, values: [5] }]);
+    const o = buildOption(input("bar-grouped", [a, b], opts)) as any;
+    expect(o.xAxis.data).toEqual(["api", "db"]);
+    expect(o.series[0].data).toEqual([1, 2]);
+    expect(o.series[1].data).toEqual([5, null]);
+  });
+  it("axis tooltip shows the escaped category in its header (Q04)", () => {
+    const a = metric([{ labels: { svc: "<b>x</b>" }, values: [3] }]);
+    const o = buildOption(input("bar-grouped", [a], opts)) as any;
+    const h = hydrateOption(o) as any;
+    const out = h.tooltip.formatter([
+      { marker: "", seriesName: "d0", axisValue: "<b>x</b>", value: 3 },
+    ]);
+    expect(out.startsWith("&lt;b&gt;x&lt;/b&gt;<br/>")).toBe(true);
   });
   it("a single entry has no legend; a repeated name keeps the first series", () => {
     const a = metric([
@@ -124,6 +160,26 @@ describe("area-stacked / bar-stacked", () => {
       [T0 + STEP, 5],
       [T0 + 2 * STEP, 6],
     ]);
+  });
+});
+
+describe("alignTimes bound (D-128)", () => {
+  it("fails with E_INTERNAL before allocating when series x timestamps exceed the cap", () => {
+    // 1 000 series x 1 000 distinct timestamps each = 1e9 cells; must throw without building anything.
+    const planned = Array.from({ length: 1000 }, (_, k) => ({
+      points: Array.from({ length: 1000 }, (_, j): [number, number | null] => [k * 1000 + j, 1]),
+    }));
+    expect(() => alignTimes(planned)).toThrow(MiravizError);
+    try {
+      alignTimes(planned);
+    } catch (e) {
+      expect((e as MiravizError).diagnostics[0]?.code).toBe("E_INTERNAL");
+    }
+  });
+  it("accepts the legitimate maximum", () => {
+    expect(ALIGN_MAX_CELLS).toBe(20 * 20 * 2000);
+    const planned = [{ points: [[1, 1]] as Array<[number, number | null]> }];
+    expect(alignTimes(planned)[0]?.points).toEqual([[1, 1]]);
   });
 });
 
@@ -262,6 +318,36 @@ describe("M7c goldens and determinism", () => {
         expect(tag, chart).not.toMatch(/onerror|alert\(/);
       }
       expectGolden(`render-echarts/svg/${chart}-hostile.svg`, svg);
+    }
+  });
+
+  it("hydration guard: names equal to placeholders stay literal strings (Q09)", () => {
+    const evil = ["$mv:time", "$mv:value:s"];
+    const d = metric(evil.map((h) => ({ labels: { x: h }, values: [1, 2] })));
+    const intents = {
+      "bar-horizontal": "ranking",
+      "bar-grouped": "comparison",
+      "area-stacked": "composition",
+      "bar-stacked": "composition",
+      gauge: "single-value",
+    } as const;
+    for (const [chart, intent] of Object.entries(intents) as Array<
+      [keyof typeof intents, (typeof intents)[keyof typeof intents]]
+    >) {
+      const h = hydrateOption(buildOption(input(chart, [d], { target: "html", intent }))) as any;
+      const names = [
+        ...(h.series as any[]).map((s) => s.name),
+        ...(h.series as any[]).flatMap((s) => (s.data ?? []).map((x: any) => x?.name)),
+        ...((h.yAxis?.data as unknown[]) ?? []),
+        ...((h.xAxis?.data as unknown[]) ?? []),
+        ...((h.legend?.data as unknown[]) ?? []),
+      ].filter((x) => typeof x !== "undefined");
+      for (const n of names) expect(typeof n, chart).not.toBe("function");
+      for (const e of evil)
+        expect(
+          names.some((n) => n === e),
+          chart,
+        ).toBe(true);
     }
   });
 

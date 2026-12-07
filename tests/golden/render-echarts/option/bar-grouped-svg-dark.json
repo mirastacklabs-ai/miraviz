@@ -18,8 +18,7 @@
    "api",
    "db",
    "cache",
-   "auth",
-   "{svc=\"api\"}"
+   "auth"
   ],
   "axisLine": {
    "lineStyle": {
@@ -35,7 +34,9 @@
    "color": "#9198a1",
    "fontFamily": "Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif",
    "fontSize": 11,
-   "hideOverlap": true
+   "hideOverlap": true,
+   "width": 140,
+   "overflow": "truncate"
   }
  },
  "yAxis": {
@@ -61,8 +62,7 @@
     4,
     8,
     4,
-    4,
-    null
+    4
    ],
    "itemStyle": {
     "color": "#60a5fa"
@@ -76,11 +76,10 @@
    "name": "d1",
    "type": "bar",
    "data": [
+    2,
     null,
     null,
-    null,
-    null,
-    2
+    null
    ],
    "itemStyle": {
     "color": "#fbbf24"

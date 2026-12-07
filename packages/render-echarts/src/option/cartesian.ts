@@ -1,4 +1,5 @@
 import {
+  MiravizError,
   namingLabel,
   normalizeLevel,
   seriesNames,
@@ -98,12 +99,23 @@ function planStack(input: EChartsPanelInput): Planned[] {
   }));
 }
 
+/** D-128: hard bound on the aligned grid (series x union of timestamps). The validator caps stacked charts at 20
+ *  series (E_TOO_MANY_SERIES), each of at most LTTB_MAX_POINTS (2000) points, so a legitimate grid is at most
+ *  20 x (20 x 2000) = 800 000 cells; anything larger is a pipeline bug. */
+export const ALIGN_MAX_CELLS = 800_000;
+
 /** D-127: stacked charts give every series the same sorted timestamps (null where it has no point), so ECharts stacks
- *  by time, not by index. */
-function alignTimes(planned: Planned[]): Planned[] {
-  const times = [...new Set(planned.flatMap((p) => p.points.map(([ts]) => ts)))].sort(
-    (a, b) => a - b,
-  );
+ *  by time, not by index. Fails (E_INTERNAL) before allocating when the grid would exceed `ALIGN_MAX_CELLS`. */
+export function alignTimes<T extends { points: MetricPoint[] }>(planned: T[]): T[] {
+  const set = new Set<number>();
+  for (const p of planned) for (const [ts] of p.points) set.add(ts);
+  if (planned.length * set.size > ALIGN_MAX_CELLS) {
+    throw new MiravizError(
+      "E_INTERNAL",
+      `stacked chart grid of ${planned.length} series x ${set.size} timestamps exceeds ${ALIGN_MAX_CELLS} cells`,
+    );
+  }
+  const times = [...set].sort((a, b) => a - b);
   return planned.map((p) => {
     const at = new Map(p.points);
     return { ...p, points: times.map((t): MetricPoint => [t, at.get(t) ?? null]) };

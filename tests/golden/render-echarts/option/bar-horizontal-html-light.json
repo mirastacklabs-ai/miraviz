@@ -71,7 +71,7 @@
   }
  ],
  "tooltip": {
-  "trigger": "item",
+  "trigger": "axis",
   "backgroundColor": "#1f2328",
   "borderColor": "#d1d9e0",
   "textStyle": {
@@ -79,6 +79,6 @@
    "fontFamily": "Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif",
    "fontSize": 11
   },
-  "formatter": "$mv:value:seconds"
+  "formatter": "$mv:tooltip:seconds"
  }
 }
