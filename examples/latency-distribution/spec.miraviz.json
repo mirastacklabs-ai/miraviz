@@ -1,0 +1,36 @@
+{
+  "version": "1",
+  "title": "Latency distribution",
+  "ask": "How is request latency spread, and how does it change over time?",
+  "layout": { "columns": 2 },
+  "data": {
+    "latency": { "file": "data/latency.json" },
+    "queue": { "file": "data/queue.json" }
+  },
+  "panels": [
+    {
+      "id": "heatmap",
+      "title": "Latency over time",
+      "intent": "distribution",
+      "data": "latency",
+      "chart": "heatmap",
+      "rationale": "Each column is a moment and each row a latency bucket; colour is how many requests fell in it."
+    },
+    {
+      "id": "histogram",
+      "title": "Latency histogram",
+      "intent": "distribution",
+      "data": "latency",
+      "chart": "histogram",
+      "rationale": "Requests per latency bucket, averaged over the whole range."
+    },
+    {
+      "id": "boxplot",
+      "title": "Queue depth spread by service",
+      "intent": "distribution",
+      "data": "queue",
+      "chart": "boxplot",
+      "rationale": "A box per service shows the median, quartiles and extremes of its queue depth."
+    }
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "version": "1",
+  "title": "Application logs",
+  "ask": "When did errors spike, and which service logged them?",
+  "data": { "app": { "file": "data/app.ndjson" } },
+  "panels": [
+    {
+      "id": "volume",
+      "title": "Log volume by level",
+      "intent": "log-volume",
+      "data": "app",
+      "transform": [{ "op": "group_by_level", "step": "1m" }],
+      "chart": "bar",
+      "rationale": "Count every line per minute, stacked by level, to find the error burst."
+    },
+    {
+      "id": "lines",
+      "title": "Log lines",
+      "intent": "log-table",
+      "data": "app",
+      "chart": "table",
+      "rationale": "The lines themselves, newest first, with a filter box."
+    }
+  ]
+}

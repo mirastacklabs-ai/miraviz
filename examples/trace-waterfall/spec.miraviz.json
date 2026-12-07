@@ -1,0 +1,16 @@
+{
+  "version": "1",
+  "title": "One slow checkout",
+  "ask": "Where did the time go in this checkout request, and what failed?",
+  "data": { "trace": { "file": "data/checkout-trace.json" } },
+  "panels": [
+    {
+      "id": "waterfall",
+      "title": "Checkout trace",
+      "intent": "trace-waterfall",
+      "data": "trace",
+      "chart": "waterfall",
+      "rationale": "Spans on one timeline, nested by caller, so the slow and failing calls stand out."
+    }
+  ]
+}
