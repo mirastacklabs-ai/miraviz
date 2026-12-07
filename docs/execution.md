@@ -148,6 +148,9 @@ approval), D-112..D-114 (TR5, pending merge). No open user question except C5 pu
 
 Things a task must pick up from earlier work. Repeat the relevant lines in each brief.
 
+- **C3 (from PR5 review):** core `streamJsonArray` reads each array element with no size limit; one huge `.cpuprofile` node
+  (e.g. a giant `children` list) can still hit V8 string/array limits in the core parser. Bound it (per-element byte cap → E_PARSE).
+
 - **P2:** reuse A4's did-you-mean and pointer-sort helpers in `packages/core/src/spec/` (move them to shared code if
   needed); don't write a second copy.
 - **P2, MT5:** `parseSpec` (A4) already covers the 256 KiB spec cap (`E_FILE_TOO_LARGE`) and the filter-regex checks
