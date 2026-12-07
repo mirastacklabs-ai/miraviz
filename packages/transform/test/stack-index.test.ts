@@ -37,3 +37,34 @@ describe("StackIndex", () => {
     expect(o.samples[1]).toMatchObject({ value: 2, baseline: 2 });
   });
 });
+
+/** Every stack hashes to one bucket: the worst case of constructed collisions (Q02). */
+class Colliding extends StackIndex {
+  protected override key(): number {
+    return 0;
+  }
+}
+
+describe("StackIndex under hash collisions (Q02)", () => {
+  it("stays exact: dense first-seen indexes, repeats found, bounded compares per lookup", () => {
+    const ix = new Colliding();
+    const distinct = Array.from({ length: 40 }, (_, i) => ["root", `f${i}`, "leaf"]);
+    expect(distinct.map((s) => ix.indexOf(s))).toEqual(distinct.map((_, i) => i));
+    expect(ix.size).toBe(40);
+    const before = ix.probes;
+    const reps = 10_000;
+    for (let r = 0; r < reps; r++) {
+      const i = r % 40;
+      expect(ix.indexOf([...(distinct[i] as string[])])).toBe(i);
+    }
+    expect(ix.size).toBe(40);
+    expect(ix.stacks[39]).toBe(distinct[39]); // overflow stacks also keep the first array seen
+    expect(ix.probes - before).toBeLessThanOrEqual(8 * reps); // uncapped: up to 40 per lookup
+    // Prefixes, extensions and the empty stack stay distinct in the overflow too.
+    expect(ix.indexOf(["root", "f39"])).toBe(40);
+    expect(ix.indexOf(["root", "f39", "leaf", "x"])).toBe(41);
+    expect(ix.indexOf([])).toBe(42);
+    expect(ix.indexOf([])).toBe(42);
+    expect(ix.indexOf(["root", "f39"])).toBe(40);
+  });
+});

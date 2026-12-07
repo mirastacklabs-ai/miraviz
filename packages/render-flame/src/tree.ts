@@ -46,6 +46,7 @@ export function buildFlameTree(d: ProfileData | ProfileDiffData): FlameTree {
     cur.node.total += s.value;
     if (diff) cur.node.baselineTotal = (cur.node.baselineTotal ?? 0) + base;
     let placed = true;
+    let depth = s.stack.length; // the depth reached: shorter when the node cap stops the walk
     for (let i = 0; i < s.stack.length; i++) {
       const frame = s.stack[i] as string;
       let next = cur.kids?.get(frame);
@@ -53,6 +54,7 @@ export function buildFlameTree(d: ProfileData | ProfileDiffData): FlameTree {
         if (built >= FLAME_MAX_TREE_NODES) {
           omitted += s.stack.length - i; // this frame and the rest of the stack are not built
           placed = false;
+          depth = i;
           break;
         }
         built++;
@@ -68,7 +70,7 @@ export function buildFlameTree(d: ProfileData | ProfileDiffData): FlameTree {
       cur.node.self += s.value;
       if (diff) cur.node.baselineSelf = (cur.node.baselineSelf ?? 0) + base;
     }
-    if (s.stack.length > maxDepth) maxDepth = s.stack.length;
+    if (depth > maxDepth) maxDepth = depth;
   }
   const todo: FlameNode[] = [root.node];
   for (let n = todo.pop(); n !== undefined; n = todo.pop()) {

@@ -34,6 +34,27 @@ describe("flame tree node cap", () => {
     expect(w.nodes.length).toBeLessThanOrEqual(10_001);
   });
 
+  it("maxDepth counts only the depth actually built past the node cap (Q06)", () => {
+    const tail = new Array<string>(99_999).fill("f");
+    // 5 x 100k distinct nodes fill the cap exactly; then a 300k-deep sample on a new root builds nothing, and one
+    // that follows r0's built path builds nothing past its 100k existing frames.
+    const samples = [
+      ...Array.from({ length: 5 }, (_, i) => ({ stack: [`r${i}`, ...tail], value: 1 })),
+      { stack: ["new", ...new Array<string>(300_000).fill("g")], value: 1 },
+      { stack: ["r0", ...tail, "x", "y"], value: 1 },
+    ];
+    const d: ProfileData = {
+      kind: "profile",
+      unit: "count",
+      samples,
+      truncation: { truncated: false, hits: [] },
+    };
+    const t = buildFlameTree(d);
+    expect(count(t.root)).toBe(FLAME_MAX_TREE_NODES + 1);
+    expect(t.omitted).toBe(300_001 + 2);
+    expect(t.maxDepth).toBe(100_000);
+  });
+
   it("a tree under the cap has no omitted field (unchanged output)", () => {
     const d: ProfileData = {
       kind: "profile",

@@ -136,4 +136,56 @@ describe("speedscope adapter", () => {
     );
     expect(speedscopeAdapter.detect(h('{"nodes":[]}'))).toBe(false);
   });
+
+  it("frame names over 1024 code points are cut and flagged only when a kept stack holds one (Q03)", async () => {
+    const long = "z".repeat(1_000_000);
+    const cut = `${"z".repeat(1024)}…`;
+    const HIT = { truncated: true, hits: [{ limit: "maxFrameNameLength", max: 1024 }] };
+    const fr = [{ name: "main" }, { name: long }];
+    const sampled = (weights: number[]) =>
+      parse(
+        doc([{ type: "sampled", unit: "none", samples: [[0, 1], [0]], weights }], { frames: fr }),
+      );
+    const r = await sampled([2, 1]);
+    expect(r.dataset).toMatchObject({
+      samples: [
+        { stack: ["main", cut], value: 2 },
+        { stack: ["main"], value: 1 },
+      ],
+      truncation: HIT,
+    });
+    expect((await sampled([0, 1])).dataset.truncation.truncated).toBe(false);
+    const evented = (closeAt: number) =>
+      parse(
+        doc(
+          [
+            {
+              type: "evented",
+              unit: "none",
+              startValue: 0,
+              endValue: 10,
+              events: [
+                { type: "O", frame: 0, at: 0 },
+                { type: "O", frame: 1, at: 2 },
+                { type: "C", frame: 1, at: closeAt },
+                { type: "C", frame: 0, at: 10 },
+              ],
+            },
+          ],
+          { frames: fr },
+        ),
+      );
+    const e = await evented(5);
+    expect(e.dataset).toMatchObject({
+      samples: [
+        { stack: ["main"], value: 7 },
+        { stack: ["main", cut], value: 3 },
+      ],
+      truncation: HIT,
+    });
+    // The long frame is open for no time: no kept stack holds it, no flag.
+    const q = await evented(2);
+    expect(q.dataset).toMatchObject({ samples: [{ stack: ["main"], value: 10 }] });
+    expect(q.dataset.truncation.truncated).toBe(false);
+  });
 });

@@ -624,7 +624,7 @@ export type Transform =
 | `group_by_level` | log → metric | Same as `count_over_time` with `by: ["level"]` |
 | `bucketize` | metric → metric(histogram) | Bounds from the global min/max of non-null values (log scale needs min > 0, else linear). Per timestamp, counts values ≤ each upper bound (cumulative, Prometheus convention). One series per bucket `{ le: "<bound>" }` plus `{ le: "+Inf" }`. Bounds are printed with 12 significant digits (§11); values are compared with the larger of the raw bound and the printed one, so a value equal to the printed bound is counted and no linear result shrinks (D-89). NaN and ±Infinity values are skipped like nulls; a log scale with min ≤ 0 falls back to linear; bounds whose text is equal are deduplicated keeping the last (min = max → one bound plus `+Inf`). `type` `histogram`, `unit` `count` |
 | `self_time` / `total_time` | profile → metric | One series per frame name `{ frame: "<name>" }` with one point `[0, value]`: self = sum of sample values where the frame is the leaf; total = sum of sample values whose stack contains the frame (counted once per stack). `type` `gauge`; unit `nanoseconds` / `bytes` / `count` from `cpu-ns` / `bytes` / `count` |
-| `diff` | profile → profile-diff | Merges identical stacks of this entry (`value`) and of `baseline` (`baseline`); a missing side is 0; output order: stacks present in this entry first, then baseline-only; `stack` arrays are copied (D-44). `totals` = sums. Renderers colour by `value/totals.value − baseline/totals.baseline` (normalized share; a share whose total is 0 counts as 0). A baseline that is not `profile` kind, or has a different `unit` → `E_TRANSFORM_KIND`. A baseline that is not loaded → its own entry's load diagnostic (e.g. `E_NO_SNAPSHOT`) and the panel is skipped |
+| `diff` | profile → profile-diff | Merges identical stacks of this entry (`value`) and of `baseline` (`baseline`); a missing side is 0; output order: stacks present in this entry first, then baseline-only; stacks are matched by frame identity and the first-seen `stack` array is shared, never mutated (D-44, amended by D-115). `totals` = sums. Renderers colour by `value/totals.value − baseline/totals.baseline` (normalized share; a share whose total is 0 counts as 0). A baseline that is not `profile` kind, or has a different `unit` → `E_TRANSFORM_KIND`. A baseline that is not loaded → its own entry's load diagnostic (e.g. `E_NO_SNAPSHOT`) and the panel is skipped |
 
 Level normalization (case-insensitive) is used by `filter`, `count_over_time`, `group_by_level`, summaries and
 tables. OTLP `severityNumber` is mapped by the adapter first: 1–4 trace, 5–8 debug, 9–12 info, 13–16 warn, 17–20 error,
@@ -1040,17 +1040,19 @@ PR5 additions (D-115, D-116, D-117):
 - **Hostile-input bounds (D-115):** every kept (distinct) sample is charged its kept stack length + 8 against the
   2 000 000-frame budget, before its stack is built; once a new sample does not fit, later samples only merge into kept
   ones. pprof samples with the same walked location sequence merge (values summed, first-seen order), as `.cpuprofile`
-  samples of one node do. pprof tables (strings, functions, locations, sample types) and `.cpuprofile` nodes and
+  samples of one node do; a merge-hash bucket holds at most 8 samples, and a sample matching none of a full bucket stays a
+  separate (unmerged) sample, so the merge costs at most 8 compares per sample. pprof tables (strings, functions, locations, sample types) and `.cpuprofile` nodes and
   distinct child ids are capped at 4 194 304 entries each, `.cpuprofile` samples/timeDeltas at 33 554 432; more is
-  `E_PARSE`. A packed varint over 64 bits is `E_PARSE`. A frame name longer than 1024 code points keeps its first 1024
+  `E_PARSE`. A packed varint over 64 bits is `E_PARSE`. A frame name longer than 1024 code points (any profile format) keeps its first 1024
   plus `…` and adds `maxFrameNameLength` (max 1024) to `truncation.hits` when a kept stack holds one (`LimitName`
   gains it; older builds reject such snapshots). `buildFlameTree` builds at most 500 000 nodes
   (`FLAME_MAX_TREE_NODES`); frames past it are not built, their values stay in the ancestors' totals, and they are
   counted per sample in the new optional `FlameTree.omitted`, which the drawn `+N frames not drawn` note includes.
-  `shapeOf` and `diff` match stacks by interned frame identity, not string keys; `diff` shares the first-seen stack
-  array (D-44 amended).
+  `FlameTree.maxDepth` is the depth actually built. `shapeOf` and `diff` match stacks by interned frame identity, not
+  string keys (hash buckets of at most 8 stacks, an exact trie past that); `diff` shares the first-seen stack array
+  (D-44 amended).
 - **Guards:** a non-object `query` is `F_QUERY`; `HttpRequest.extraTimeoutMs` is clamped to ≤ 60 000 ms; the pprof adapter
-  destroys its input stream in a `finally`.
+  destroys its gunzip pipeline in a `finally` and closes the input iterator when it stops early or throws.
 - Integration tests: `tests/integration/profiles/` (profile `profiles` of `scripts/it.sh`).
 
 Trace connector notes (TR4):
@@ -1191,7 +1193,8 @@ Definitions:
 - `spanOrders` = `log10(maxAbs / minAbsNonZero)` over non-null values, rounded to 1 decimal; 0 if no non-zero value.
 - `gapsPct` = 100 × Σmissing / Σexpected. Per series, expected = `floor((globalEnd − globalStart)/step) + 1` and
   missing = max(0, expected − non-null points) (D-42). Rounded to 1 decimal; 0 when there is no step.
-- `selfPct`: 1 decimal; 0 when `total` ≤ 0. Profile (D-79): `sampleCount` counts every sample (empty stacks too), `total` is
+- `selfPct`: 1 decimal; 0 when `total` ≤ 0. Profile (D-79): `sampleCount` counts every sample of the dataset (empty stacks too); for pprof and `.cpuprofile`
+  these are the adapter's kept samples, after identical stacks merged (D-115), not the input samples; `total` is
   the sum of values, `topSelf` merges frames after sanitizing and again after each frame cut, sorted self desc then name;
   non-finite sums → `E_INTERNAL`. `highCardinality` threshold: cardinality > 50.
 - Build-time string caps (cut with "…"): `source.file` ≤ 200, `source.source` ≤ 48, `metric.name` ≤ 200, label and

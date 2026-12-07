@@ -1,7 +1,7 @@
 import { MiravizError } from "@miraviz/core";
 import type { Adapter, ProfileSample } from "@miraviz/core";
 import { countBytes } from "../util/bytes.js";
-import { NO_TRUNCATION, addSafe, headText } from "./profile-common.js";
+import { addSafe, cutFrameName, headText, profileTruncation } from "./profile-common.js";
 
 const MAX_LINE_BYTES = 1024 * 1024;
 const LINE = /^(\S.*) (\d+)$/;
@@ -34,6 +34,7 @@ export const collapsedAdapter: Adapter = {
     let first = true;
     let sawStack = false;
     let total = 0;
+    let nameCut = false;
 
     const handle = (raw: string): void => {
       lineNo++;
@@ -54,6 +55,15 @@ export const collapsedAdapter: Adapter = {
       if (!Number.isSafeInteger(value)) throw bad(`line ${lineNo} has a count that is too large`);
       if (value <= 0) return;
       total = addSafe(total, value, "collapsed");
+      // Frame names over MAX_FRAME_NAME code points are cut and flagged (D-115), before the merge key is built.
+      for (let i = 0; i < stack.length; i++) {
+        const f = stack[i] as string;
+        const c = cutFrameName(f);
+        if (c !== f) {
+          stack[i] = c;
+          nameCut = true;
+        }
+      }
       const key = stack.join(";");
       const hit = byStack.get(key);
       if (hit) hit.value += value;
@@ -92,7 +102,7 @@ export const collapsedAdapter: Adapter = {
         kind: "profile",
         samples: [...byStack.values()],
         unit: "count",
-        truncation: NO_TRUNCATION,
+        truncation: profileTruncation(false, nameCut),
       },
     };
   },

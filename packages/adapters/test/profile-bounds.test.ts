@@ -20,7 +20,12 @@ const code = (p: Promise<unknown>) =>
     (e: { diagnostics: Array<{ code: string }> }) => e.diagnostics[0]?.code,
   );
 const parse = (b: Uint8Array) => pprofAdapter.parse(chunks(b, 1 << 20), OPTS);
-const stats = (): PprofStats => ({ stringsDecoded: 0, linesMaterialized: 0, idsDecoded: 0 });
+const stats = (): PprofStats => ({
+  stringsDecoded: 0,
+  linesMaterialized: 0,
+  idsDecoded: 0,
+  probes: 0,
+});
 const HIT = [{ limit: "maxStackDepth", max: 100_000 }];
 const NAME_HIT = { limit: "maxFrameNameLength", max: 1024 };
 const KEPT_PER_100K = Math.floor(MAX_TOTAL_FRAMES / (100_000 + SAMPLE_FRAME_COST)); // 19

@@ -7,6 +7,7 @@ import {
   MAX_PROFILE_ENTRIES,
   MAX_STACK_DEPTH,
   MAX_TOTAL_FRAMES,
+  MERGE_PROBE_CAP,
   SAMPLE_FRAME_COST,
   addSafe,
   cutFrameName,
@@ -242,6 +243,8 @@ export interface PprofStats {
   linesMaterialized: number;
   /** location ids decoded from sample messages */
   idsDecoded: number;
+  /** stored walks compared by the identical-sample merge (at most MERGE_PROBE_CAP per sample) */
+  probes: number;
 }
 
 /** Decodes a raw (not gzipped) pprof Profile. Memory is linear in the input with small constants: the tables are
@@ -456,9 +459,10 @@ export function decodePprof(
   const idHi = new Uint32Array(MAX_STACK_DEPTH + 1);
   const walk = new Uint32Array(MAX_STACK_DEPTH + 1);
   // Samples with the same walked location sequence have the same kept stack: they merge (values summed, first-seen
-  // order). Keyed by a hash of the walk, confirmed against the stored walk of each kept sample.
+  // order). Keyed by a hash of the walk, confirmed against the stored walk of each sample in the bucket. A bucket holds
+  // at most MERGE_PROBE_CAP samples; a sample matching none of a full bucket stays a distinct sample (D-115).
   const byHash = new Map<number, number[]>();
-  const walks: Uint32Array[] = [];
+  const walks: Array<Uint32Array | undefined> = []; // per kept sample; undefined when not in a bucket
   const need = MAX_STACK_DEPTH + 1;
   // Pass 2: the samples, in file order, scanned in place.
   top.reset(0, buf.length);
@@ -522,6 +526,7 @@ export function decodePprof(
     let hit = -1;
     if (bucket !== undefined) {
       for (const k of bucket) {
+        if (stats) stats.probes++;
         const kw = walks[k] as Uint32Array;
         if (kw.length !== w) continue;
         let same = true;
@@ -564,9 +569,13 @@ export function decodePprof(
     total = addSafe(total, value, "pprof");
     const at = samples.length;
     samples.push({ stack, value });
+    if (bucket === undefined) byHash.set(key, [at]);
+    else if (bucket.length < MERGE_PROBE_CAP) bucket.push(at);
+    else {
+      walks.push(undefined); // a full bucket: kept unmerged, not probed by later samples
+      continue;
+    }
     walks.push(walk.slice(0, w));
-    if (bucket !== undefined) bucket.push(at);
-    else byHash.set(key, [at]);
   }
   return { samples, unit, truncation: profileTruncation(depthCut, nameCut) };
 }
@@ -639,7 +648,9 @@ async function inflateParts(
   try {
     return await readInflated(gz, maxBytes);
   } finally {
+    // D-117: on success, a throw or an early stop, neither stream outlives the call.
     src.destroy();
+    gz.destroy();
   }
 }
 

@@ -59,6 +59,12 @@ export const MAX_TOTAL_FRAMES = 2_000_000;
 /** Fixed budget charge per kept sample, for the per-sample overhead (object, array) beyond its frames (D-115). */
 export const SAMPLE_FRAME_COST = 8;
 
+/** Stored samples compared per merge-hash bucket (D-115). A bucket keeps at most this many samples; a sample that
+ *  matches none of a full bucket is kept as a new distinct sample (charged like any other) and not added to it, so
+ *  constructed hash collisions cost O(MERGE_PROBE_CAP) per sample, never a scan of every colliding sample. Identical
+ *  stacks may then stay unmerged, which changes no flame graph or total. Deterministic (no seed). */
+export const MERGE_PROBE_CAP = 8;
+
 /** Longest frame name kept, in code points. A longer name keeps its first MAX_FRAME_NAME code points plus "…" and
  *  flags `maxFrameNameLength` (D-115). */
 export const MAX_FRAME_NAME = 1024;
