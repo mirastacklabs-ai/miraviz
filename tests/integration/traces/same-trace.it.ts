@@ -15,6 +15,7 @@ import {
   readSnapshot,
   sourcesFile,
   tempDir,
+  waitSeeded,
   traceSpec,
   type Wf,
 } from "./support.js";
@@ -61,8 +62,9 @@ function render(backend: string): Run {
   };
 }
 
-beforeAll(() => {
+beforeAll(async () => {
   if (!enabled) return;
+  await waitSeeded();
   for (const name of ["jaeger", "jaeger-current", "vt"]) runs.set(name, render(name));
 });
 afterAll(() => {

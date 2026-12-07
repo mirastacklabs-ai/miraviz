@@ -23,6 +23,7 @@ import {
   seedName,
   tableRows,
   tempDir,
+  waitSeeded,
   traceSpec,
   type Live,
   type Res,
@@ -37,6 +38,7 @@ const responses: string[] = [];
 
 beforeAll(async () => {
   if (!enabled) return;
+  await waitSeeded();
   cwd = tempDir("live");
   put(cwd, ".gitignore", ".miraviz/\n");
   put(cwd, "miraviz.sources.json", sourcesFile());

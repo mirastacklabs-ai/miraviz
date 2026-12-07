@@ -55,7 +55,7 @@ Notes:
 - Tempo only searched the last 15-30 min and hid spans older than 2 min by default. `config/tempo.yaml` sets
   `query_frontend.search.query_ingesters_until` / `query_backend_after` to 24h and `ingestion_time_range_slack` to 24h, so
   TraceQL search works for the whole life of the stack (verified with spans 20, 40 and 90 min old).
-- Trace backends (VictoriaTraces, Tempo) index asynchronously: right after `seed traces`, by-id and search can miss traces for a few seconds. Wait before `test traces`. The seeder is not re-runnable (`it.sh seed` refuses a second run per `up`); to reseed, `down`, `up traces`, `seed traces`.
+- Trace backends (VictoriaTraces, Tempo, Jaeger) index asynchronously. The traces suites call `waitSeeded()` (`traces/support.ts`) first: per backend, up to 90 s until the 1000-span trace is complete by id and the search returns all 50 seeded traces, else an error with the last observed counts. The seeder is once per `up` (`it.sh seed` refuses a rerun); to reseed, `down`, `up traces`, `seed traces`.
 - Pyroscope ingests asynchronously: right after `seed` a render may show only some profiles. Poll until it is complete (the
   smoke test retries).
 

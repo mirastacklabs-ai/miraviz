@@ -4,7 +4,13 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect } from "vitest";
-import { BIG_TRACE_INDEX, buildTraces, type SeedTrace } from "../seed/common.mjs";
+import {
+  BIG_TRACE_INDEX,
+  BIG_TRACE_SPANS,
+  N_TRACES,
+  buildTraces,
+  type SeedTrace,
+} from "../seed/common.mjs";
 import { anchorS, endpoints as sharedEndpoints, iso } from "../support.js";
 
 export {
@@ -270,6 +276,117 @@ export function expectSpansMatchSeed(
         durNs: (BigInt(e.dur) * 1000n).toString(),
         error: e.error,
       });
+    }
+  }
+}
+
+// ---- readiness
+const READY_MS = 90_000;
+const REQ_MS = 5_000;
+const TRACE_ID_RE = /"trace_?[iI]d"\s*:\s*"([0-9a-fA-F]{32})"/g;
+const distinctIds = (text: string): number =>
+  new Set([...text.matchAll(TRACE_ID_RE)].map((m) => m[1])).size;
+const spansOf = (text: string, id: string): number => text.split(id).length - 1;
+
+async function get(url: string): Promise<{ status: number; text: string }> {
+  const r = await fetch(url, { signal: AbortSignal.timeout(REQ_MS) });
+  return { status: r.status, text: await r.text() };
+}
+
+/** What a backend holds right now: spans of the 1000-span trace by id, and traces found by the search. */
+async function observe(b: Backend): Promise<{ byId: number; traces: number }> {
+  const base = b.url(endpoints());
+  const id = BIG.traceId;
+  const iso_ = (sec: number): string => new Date(sec * 1000).toISOString();
+  if (b.name === "jaeger" || b.name === "jaeger-current") {
+    const q = new URLSearchParams({
+      "query.service_name": SERVICE,
+      "query.num_traces": "100",
+      "query.start_time_min": iso_(FROM_S),
+      "query.start_time_max": iso_(TO_S),
+    });
+    const [one, many] = await Promise.all([
+      get(`${base}/api/v3/traces/${id}`),
+      get(`${base}/api/v3/traces?${q}`),
+    ]);
+    return {
+      byId: one.status === 200 ? spansOf(one.text, id) : 0,
+      traces: many.status === 200 ? distinctIds(many.text) : 0,
+    };
+  }
+  if (b.name === "vt") {
+    const q = new URLSearchParams({
+      service: SERVICE,
+      limit: "100",
+      start: String(FROM_S * 1_000_000),
+      end: String(TO_S * 1_000_000),
+    });
+    const [one, many] = await Promise.all([
+      get(`${base}/api/traces/${id}`),
+      get(`${base}/api/traces?${q}`),
+    ]);
+    return {
+      byId: one.status === 200 ? spansOf(one.text, id) : 0,
+      traces:
+        many.status === 200
+          ? ((JSON.parse(many.text) as { data?: unknown[] }).data ?? []).length
+          : 0,
+    };
+  }
+  if (b.name === "tempo") {
+    const q = new URLSearchParams({
+      q: `{ resource.service.name = "${SERVICE}" }`,
+      limit: "100",
+      start: String(FROM_S),
+      end: String(TO_S),
+    });
+    const [one, many] = await Promise.all([
+      get(`${base}/api/traces/${id}`),
+      get(`${base}/api/search?${q}`),
+    ]);
+    const sp = one.status === 200 ? one.text.split('"spanId"').length - 1 : 0;
+    return {
+      byId: sp,
+      traces:
+        many.status === 200
+          ? ((JSON.parse(many.text) as { traces?: unknown[] }).traces ?? []).length
+          : 0,
+    };
+  }
+  const q = new URLSearchParams({
+    serviceName: SERVICE,
+    limit: "100",
+    endTs: String(TO_S * 1000),
+    lookback: String((TO_S - FROM_S) * 1000),
+  });
+  const [one, many] = await Promise.all([
+    get(`${base}/api/v2/trace/${id}`),
+    get(`${base}/api/v2/traces?${q}`),
+  ]);
+  return {
+    byId: one.status === 200 ? (JSON.parse(one.text) as unknown[]).length : 0,
+    traces: many.status === 200 ? (JSON.parse(many.text) as unknown[]).length : 0,
+  };
+}
+
+/** Right after `seed`, VictoriaTraces and Tempo (and Jaeger's store) still index: by-id or search can miss data for a few
+ *  seconds. Each backend gets its own 90 s until the 1000-span trace is complete by id AND the search returns all
+ *  seeded traces; on timeout the error names the last observed counts. */
+export async function waitSeeded(bs: Backend[] = BACKENDS): Promise<void> {
+  for (const b of bs) {
+    const deadline = Date.now() + READY_MS;
+    let last = "no answer";
+    for (;;) {
+      try {
+        const o = await observe(b);
+        last = `${o.byId} of ${BIG_TRACE_SPANS} spans by id, ${o.traces} of ${N_TRACES} traces in search`;
+        if (o.byId >= BIG_TRACE_SPANS && o.traces >= N_TRACES) break;
+      } catch (e) {
+        last = `error: ${(e as Error).message}`;
+      }
+      if (Date.now() >= deadline)
+        throw new Error(`${b.name}: not ready after ${READY_MS / 1000} s, last observed ${last}`);
+      await new Promise((r) => setTimeout(r, 1000));
     }
   }
 }

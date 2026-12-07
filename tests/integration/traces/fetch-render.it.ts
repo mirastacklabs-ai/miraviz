@@ -23,6 +23,7 @@ import {
   sourcesFile,
   tableRows,
   tempDir,
+  waitSeeded,
   traceSpec,
   type Table,
   type Wf,
@@ -32,8 +33,9 @@ import { BIG_TRACE_SPANS, N_TRACES, type SeedSpan } from "../seed/common.mjs";
 const NOTE = "needs scripts/it.sh test traces";
 let cwd: string;
 
-beforeAll(() => {
+beforeAll(async () => {
   if (!enabled) return;
+  await waitSeeded();
   cwd = tempDir("traces");
   put(cwd, ".gitignore", ".miraviz/\n");
   put(cwd, "miraviz.sources.json", sourcesFile());
