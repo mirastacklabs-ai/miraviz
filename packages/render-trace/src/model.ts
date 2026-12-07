@@ -13,7 +13,7 @@ export function endOf(s: Span): bigint {
   return s.endNs < s.startNs ? s.startNs : s.endNs;
 }
 
-/** Text cap for span names, attribute keys and span/trace ids (D-67), in UTF-16 units. */
+/** Text cap for span names, service names, attribute keys and span/trace ids (D-67, D-152), in UTF-16 units. */
 export const MAX_TEXT = 256;
 
 /** Cuts to at most `max` UTF-16 units without splitting a surrogate pair. */
@@ -66,8 +66,26 @@ export function groupTraces(d: TraceData): TraceInfo[] {
     const traceId = cut(s.traceId, MAX_TEXT);
     const spanId = cut(s.spanId, MAX_TEXT);
     const parentId = s.parentId === undefined ? undefined : cut(s.parentId, MAX_TEXT);
-    if (traceId === s.traceId && spanId === s.spanId && parentId === s.parentId) return s;
-    return { ...s, traceId, spanId, ...(parentId !== undefined ? { parentId } : {}) };
+    // C2-Q06: service and name are cut too, so root names/services and legend labels are bounded everywhere.
+    const service = cut(s.service, MAX_TEXT);
+    const name = cut(s.name, MAX_TEXT);
+    if (
+      traceId === s.traceId &&
+      spanId === s.spanId &&
+      parentId === s.parentId &&
+      service === s.service &&
+      name === s.name
+    ) {
+      return s;
+    }
+    return {
+      ...s,
+      traceId,
+      spanId,
+      service,
+      name,
+      ...(parentId !== undefined ? { parentId } : {}),
+    };
   });
   capped.sort(totalOrder);
   const by = new Map<string, TraceInfo>();

@@ -7,12 +7,14 @@
 <path d="M71.2 36.5L537 36.5" fill="none" pointer-events="visible" stroke="#e6eaef" class="p0-cls-0"></path>
 <path d="M71.2 293.5L537 293.5" fill="none" pointer-events="visible" stroke="#8c959f" stroke-linecap="round" class="p0-cls-0"></path>
 <path d="M232.5 293L232.5 298" fill="none" pointer-events="visible" stroke="#8c959f" class="p0-cls-0"></path>
+<path d="M376.5 293L376.5 298" fill="none" pointer-events="visible" stroke="#8c959f" class="p0-cls-0"></path>
 <text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" transform="translate(63.16 293)" fill="#59636e">0</text>
 <text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" transform="translate(63.16 228.75)" fill="#59636e">2</text>
 <text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" transform="translate(63.16 164.5)" fill="#59636e">4</text>
 <text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" transform="translate(63.16 100.25)" fill="#59636e">6</text>
 <text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;" transform="translate(63.16 36)" fill="#59636e">8</text>
 <text dominant-baseline="central" text-anchor="middle" style="font: normal normal 11px Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" xml:space="preserve" y="5.5" transform="translate(231.8748 301)" fill="#59636e">2026-01-01 00:00:00</text>
+<text dominant-baseline="central" text-anchor="middle" style="font: normal normal 11px Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" xml:space="preserve" y="5.5" transform="translate(376.2852 301)" fill="#59636e">2026-01-01 00:01:00</text>
 <path d="M182.1 293l99.6 0l0 -32.1l-99.6 0Z" fill="#2563eb" ecmeta_series_index="0" ecmeta_data_index="0" ecmeta_ssr_type="chart" class="p0-cls-1"></path>
 <path d="M326.5 293l99.6 0l0 -64.2l-99.6 0Z" fill="#2563eb" ecmeta_series_index="0" ecmeta_data_index="1" ecmeta_ssr_type="chart" class="p0-cls-1"></path>
 <path d="M182.1 260.9l99.6 0l0 -32.1l-99.6 0Z" fill="#d97706" ecmeta_series_index="1" ecmeta_data_index="0" ecmeta_ssr_type="chart" class="p0-cls-2"></path>

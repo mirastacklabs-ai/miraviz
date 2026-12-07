@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { MiravizError, hydrateOption } from "@miraviz/core";
 import { buildOption, renderOptionSvg } from "../src/index.js";
+import { BUCKET_CELLS_MAX } from "../src/option/buckets.js";
 import { expectGolden } from "../../../tests/support/golden.js";
 import { HOSTILE, STEP, T0, input, metric, metricAt } from "./fixtures.js";
 
@@ -562,5 +563,28 @@ describe("hostile labels", () => {
     );
     bad(dual);
     expectGolden("render-echarts/svg/dual-axis-hostile.svg", dual);
+  });
+});
+
+// C2-Q04 (D-149): the bins x distinct-timestamps grid is budgeted before it is allocated.
+describe("bucket grid budget", () => {
+  it("a histogram/heatmap whose grid would exceed BUCKET_CELLS_MAX is E_OUTPUT_TOO_LARGE", () => {
+    const times = Math.floor(BUCKET_CELLS_MAX / 20) + 1;
+    const big = metricAt(
+      Array.from({ length: 21 }, (_, b) => ({
+        labels: { le: b === 20 ? "+Inf" : String(b + 1) },
+        points: Array.from({ length: times }, (_, i) => [T0 + i * 1000, i] as [number, number]),
+      })),
+    );
+    for (const chart of ["histogram", "heatmap"] as const) {
+      let err: unknown;
+      try {
+        buildOption(input(chart, [big], HINT));
+      } catch (e) {
+        err = e;
+      }
+      expect(err, chart).toBeInstanceOf(MiravizError);
+      expect((err as MiravizError).diagnostics[0]?.code, chart).toBe("E_OUTPUT_TOO_LARGE");
+    }
   });
 });

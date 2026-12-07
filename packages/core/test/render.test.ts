@@ -770,6 +770,11 @@ describe("render: guards", () => {
       '<svg><rect onclick="x()"/></svg>',
       '<svg><image href="https://evil/x.png"/></svg>',
       '<svg><rect style="fill:url(https://evil/x)"/></svg>',
+      // C-Q02: animation can set an href or a script URL without an href attribute
+      '<svg><a><set attributeName="href" to="javascript:alert(1)"/></a></svg>',
+      '<svg><rect><animate attributeName="xlink:href" to="x"/></rect></svg>',
+      '<svg><set attributeName="href" to="https://evil/"/></svg>',
+      '<svg><rect fill="javascript:x"/></svg>',
     ]) {
       const { deps } = makeDeps({
         echarts: { buildOption: () => ({ series: [] }), renderSvg: () => bad } as never,
@@ -777,6 +782,27 @@ describe("render: guards", () => {
       await expect(
         createPipeline(deps).render(writeSpec(1), { formats: ["svg"] }),
       ).rejects.toMatchObject({ diagnostics: [{ code: "E_INTERNAL" }] });
+    }
+    // ECharts' own class rules in <style> are fine; a <style> that loads or escapes is not
+    for (const css of ["@import 'x'", "a{fill:url(https://evil/x)}", "a{fill:u\\72l(x)}"]) {
+      const { deps } = makeDeps({
+        echarts: {
+          buildOption: () => ({ series: [] }),
+          renderSvg: () => `<svg><style>${css}</style></svg>`,
+        } as never,
+      });
+      await expect(
+        createPipeline(deps).render(writeSpec(1), { formats: ["svg"] }),
+      ).rejects.toMatchObject({ diagnostics: [{ code: "E_INTERNAL" }] });
+    }
+    {
+      const { deps } = makeDeps({
+        echarts: {
+          buildOption: () => ({ series: [] }),
+          renderSvg: () => "<svg><style>.p0-cls-0{cursor:pointer;}</style></svg>",
+        } as never,
+      });
+      await createPipeline(deps).render(writeSpec(1), { formats: ["svg"] });
     }
     // escaped text that merely looks like attributes is fine
     const { deps } = makeDeps({
@@ -787,6 +813,78 @@ describe("render: guards", () => {
       } as never,
     });
     await createPipeline(deps).render(writeSpec(1), { formats: ["svg"] });
+  });
+
+  it("SVG panel heights come from the stage's sized <svg> body (C2-Q02, C2-Q03)", async () => {
+    const sized = (height: number) => ({ tag: "svg", attrs: { width: 10, height }, children: [] });
+    for (const [chart, kind, stages, want] of [
+      [
+        "flamegraph",
+        "profile",
+        {
+          flame: { build: () => ({ maxDepth: 2 }), widgetData: () => ({}), svg: () => sized(77) },
+        },
+        77,
+      ],
+      [
+        "waterfall",
+        "trace",
+        {
+          trace: {
+            waterfall: () => ({ traceCount: 3, spans: [{}, {}], services: [], durationUs: 1 }),
+            waterfallSvg: () => sized(333),
+          },
+        },
+        333,
+      ],
+    ] as const) {
+      const { deps } = makeDeps(stages as any);
+      (deps.adapters as any).parseFile = async () => ({
+        dataset: { kind, samples: [], spans: [], unit: "count", truncation: NONE },
+        provenance: { type: "file", file: "m.json", format: "pprof" },
+      });
+      const spec = writeSpec(1, {
+        panels: [
+          {
+            id: "f",
+            title: "F",
+            intent: chart === "waterfall" ? "trace-waterfall" : "flame",
+            data: "m",
+            chart,
+            rationale: "r",
+          },
+        ],
+      });
+      await createPipeline(deps).render(spec, { formats: ["svg"] });
+      expect(read("demo.svg"), chart).toContain(`<svg height="${want}"`);
+    }
+  });
+
+  it("an over-cap SVG is E_OUTPUT_TOO_LARGE before it reaches the rasterizer (C2-Q05)", async () => {
+    const { deps, calls } = makeDeps({
+      echarts: {
+        buildOption: () => ({ series: [] }),
+        renderSvg: () => `<svg>${"<g/>".repeat(7 * 1024 * 1024)}</svg>`,
+      } as never,
+    });
+    await expect(
+      createPipeline(deps).render(writeSpec(1), { formats: ["png"] }),
+    ).rejects.toMatchObject({ diagnostics: [{ code: "E_OUTPUT_TOO_LARGE" }] });
+    expect(calls.rasterize).toBe(0);
+  });
+
+  it("the pre-rasterize SVG guard counts UTF-8 bytes, not UTF-16 units (C3c Q07)", async () => {
+    // 13 Mi two-byte chars: 13 Mi UTF-16 units (under 25 MiB) but 26 MiB of UTF-8
+    const { deps, calls } = makeDeps({
+      echarts: {
+        buildOption: () => ({ series: [] }),
+        renderSvg: () => `<svg><text>${"é".repeat(13 * 1024 * 1024)}</text></svg>`,
+      } as never,
+    });
+    await expect(
+      createPipeline(deps).render(writeSpec(1), { formats: ["png"] }),
+    ).rejects.toMatchObject({ diagnostics: [{ code: "E_OUTPUT_TOO_LARGE" }] });
+    expect(calls.rasterize).toBe(0);
   });
 
   it("a deep flame graph is capped to FLAME_MAX_ROWS rows of height", async () => {

@@ -517,3 +517,18 @@ describe("table widget DOM (Q09-Q11)", () => {
       for (const [k, v] of Object.entries(c.attrs)) if (v.includes("<")) expect(k).toBe("title");
   });
 });
+
+describe("renderTableSvg duration cells (C2-Q07)", () => {
+  it("never prints exponent notation", () => {
+    const t = {
+      columns: [{ key: "d", label: "Duration", type: "duration" as const }],
+      rows: [[1e21], [1.5e-7], [12.5]],
+      totalRows: 3,
+      truncated: false,
+    };
+    const s = serializeSvg(renderTableSvg(t, getTheme("light"), 600));
+    const texts = [...s.matchAll(/<text[^>]*>([^<]*)<\/text>/g)].map((m) => m[1] as string);
+    expect(texts.length).toBeGreaterThan(3);
+    for (const x of texts) expect(x, x).not.toMatch(/\de[+-]?\d/);
+  });
+});
