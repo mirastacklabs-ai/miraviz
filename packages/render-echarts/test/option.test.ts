@@ -282,14 +282,8 @@ describe("buildOption rules", () => {
     expect(typeof (h as any).xAxis.axisLabel.formatter).toBe("function");
   });
 
-  it("unimplemented charts throw E_INTERNAL", () => {
-    for (const c of [
-      "area-stacked",
-      "bar-stacked",
-      "bar-grouped",
-      "bar-horizontal",
-      "gauge",
-    ] as const) {
+  it("a non-ECharts chart throws E_INTERNAL", () => {
+    for (const c of ["table", "waterfall", "flamegraph"] as const) {
       try {
         buildOption(input(c, [A]));
         throw new Error("no throw");

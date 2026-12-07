@@ -1,0 +1,190 @@
+{
+ "animation": false,
+ "useUTC": true,
+ "backgroundColor": "#0d1117",
+ "textStyle": {
+  "color": "#e6edf3",
+  "fontFamily": "Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif"
+ },
+ "grid": {
+  "left": 57,
+  "right": 63,
+  "top": 36,
+  "bottom": 8,
+  "containLabel": true
+ },
+ "xAxis": {
+  "type": "time",
+  "axisLine": {
+   "lineStyle": {
+    "color": "#6e7681"
+   }
+  },
+  "axisTick": {
+   "lineStyle": {
+    "color": "#6e7681"
+   }
+  },
+  "axisLabel": {
+   "color": "#9198a1",
+   "fontFamily": "Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif",
+   "fontSize": 11,
+   "formatter": "$mv:time:s",
+   "hideOverlap": true
+  },
+  "splitNumber": 2.727273,
+  "splitLine": {
+   "show": false
+  }
+ },
+ "yAxis": {
+  "type": "value",
+  "axisLabel": {
+   "color": "#9198a1",
+   "fontFamily": "Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif",
+   "fontSize": 11,
+   "formatter": "$mv:value:bytes"
+  },
+  "splitLine": {
+   "lineStyle": {
+    "color": "#21262d"
+   }
+  }
+ },
+ "series": [
+  {
+   "id": "s0",
+   "name": "a",
+   "data": [
+    [
+     1767225600000,
+     1
+    ],
+    [
+     1767225660000,
+     2
+    ],
+    [
+     1767225720000,
+     3
+    ],
+    [
+     1767225780000,
+     4
+    ]
+   ],
+   "type": "bar",
+   "stack": "total",
+   "itemStyle": {
+    "color": "#60a5fa"
+   },
+   "emphasis": {
+    "focus": "series"
+   }
+  },
+  {
+   "id": "s1",
+   "name": "b",
+   "data": [
+    [
+     1767225600000,
+     4
+    ],
+    [
+     1767225660000,
+     3
+    ],
+    [
+     1767225720000,
+     null
+    ],
+    [
+     1767225780000,
+     1
+    ]
+   ],
+   "type": "bar",
+   "stack": "total",
+   "itemStyle": {
+    "color": "#fbbf24"
+   },
+   "emphasis": {
+    "focus": "series"
+   }
+  },
+  {
+   "id": "s2",
+   "name": "c",
+   "data": [
+    [
+     1767225600000,
+     2
+    ],
+    [
+     1767225660000,
+     2
+    ],
+    [
+     1767225720000,
+     2
+    ],
+    [
+     1767225780000,
+     2
+    ]
+   ],
+   "type": "bar",
+   "stack": "total",
+   "itemStyle": {
+    "color": "#34d399"
+   },
+   "emphasis": {
+    "focus": "series"
+   }
+  }
+ ],
+ "legend": {
+  "type": "scroll",
+  "top": 4,
+  "left": 8,
+  "data": [
+   "a",
+   "b",
+   "c"
+  ],
+  "textStyle": {
+   "color": "#9198a1",
+   "fontFamily": "Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif",
+   "fontSize": 11
+  }
+ },
+ "tooltip": {
+  "trigger": "axis",
+  "backgroundColor": "#e6edf3",
+  "borderColor": "#30363d",
+  "textStyle": {
+   "color": "#0d1117",
+   "fontFamily": "Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif",
+   "fontSize": 11
+  },
+  "formatter": "$mv:tooltip:bytes"
+ },
+ "dataZoom": [
+  {
+   "type": "inside",
+   "xAxisIndex": 0,
+   "filterMode": "none"
+  }
+ ],
+ "toolbox": {
+  "right": 8,
+  "top": 0,
+  "itemSize": 12,
+  "feature": {
+   "dataZoom": {
+    "yAxisIndex": "none",
+    "filterMode": "none"
+   }
+  }
+ }
+}

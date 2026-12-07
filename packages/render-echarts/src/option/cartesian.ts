@@ -1,4 +1,5 @@
 import {
+  MiravizError,
   namingLabel,
   normalizeLevel,
   seriesNames,
@@ -98,6 +99,29 @@ function planStack(input: EChartsPanelInput): Planned[] {
   }));
 }
 
+/** D-128: hard bound on the aligned grid (series x union of timestamps). The validator caps stacked charts at 20
+ *  series (E_TOO_MANY_SERIES), each of at most LTTB_MAX_POINTS (2000) points, so a legitimate grid is at most
+ *  20 x (20 x 2000) = 800 000 cells; anything larger is a pipeline bug. */
+export const ALIGN_MAX_CELLS = 800_000;
+
+/** D-127: stacked charts give every series the same sorted timestamps (null where it has no point), so ECharts stacks
+ *  by time, not by index. Fails (E_INTERNAL) before allocating when the grid would exceed `ALIGN_MAX_CELLS`. */
+export function alignTimes<T extends { points: MetricPoint[] }>(planned: T[]): T[] {
+  const set = new Set<number>();
+  for (const p of planned) for (const [ts] of p.points) set.add(ts);
+  if (planned.length * set.size > ALIGN_MAX_CELLS) {
+    throw new MiravizError(
+      "E_INTERNAL",
+      `stacked chart grid of ${planned.length} series x ${set.size} timestamps exceeds ${ALIGN_MAX_CELLS} cells`,
+    );
+  }
+  const times = [...set].sort((a, b) => a - b);
+  return planned.map((p) => {
+    const at = new Map(p.points);
+    return { ...p, points: times.map((t): MetricPoint => [t, at.get(t) ?? null]) };
+  });
+}
+
 /** Time extent (ms) of the planned series; 0 when there are fewer than two distinct timestamps. */
 function spanMs(planned: Planned[]): number {
   let lo = Infinity;
@@ -137,11 +161,14 @@ function lineData(points: MetricPoint[]): JsonValue[] {
   });
 }
 
-/** line, area and bar (log-volume). */
+/** line, area, area-stacked, bar (log-volume) and bar-stacked. */
 export function buildCartesian(input: EChartsPanelInput): EChartsOptionJson {
   const { theme, target, panel } = input;
   const chart = panel.chart;
-  const planned = chart === "bar" ? planStack(input) : planLines(input);
+  const stacked = chart === "area-stacked" || chart === "bar-stacked";
+  const bars = chart === "bar" || chart === "bar-stacked";
+  const planned =
+    chart === "bar" ? planStack(input) : stacked ? alignTimes(planLines(input)) : planLines(input);
   const unit = unitOf(input, metricInputs(input));
   const html = target === "html";
   const showLegend = planned.length > 1;
@@ -163,9 +190,9 @@ export function buildCartesian(input: EChartsPanelInput): EChartsOptionJson {
     const base: Obj = {
       id: `s${i}`,
       name: p.name,
-      data: chart === "bar" ? p.points.map(([ts, v]) => [ts, v]) : lineData(p.points),
+      data: bars ? p.points.map(([ts, v]) => [ts, v]) : lineData(p.points),
     };
-    if (chart === "bar") {
+    if (bars) {
       return {
         ...base,
         type: "bar",
@@ -183,6 +210,10 @@ export function buildCartesian(input: EChartsPanelInput): EChartsOptionJson {
       itemStyle: { color: p.color },
     };
     if (chart === "area") line["areaStyle"] = { color: p.color, opacity: 0.2 };
+    if (chart === "area-stacked") {
+      line["stack"] = "total";
+      line["areaStyle"] = { color: p.color, opacity: 0.6 };
+    }
     return line;
   });
 
