@@ -150,7 +150,9 @@ Default fetch limits (overridable per source): 500 series, 11 000 points/series,
 
 ### 5.4 Sources config (`miraviz.sources.json`)
 
-Committable; holds **no secrets**, only env-var names. Values come from the environment or a gitignored `.env.local`.
+Committable; holds **no secrets**, only env-var names. Values come from a gitignored `.env.local` (any name defined
+there) or from environment variables whose names start with `MIRAVIZ_`; no other environment variable is ever read, so a
+cloned config cannot send e.g. `GITHUB_TOKEN` anywhere (D-140). A name outside that allowlist is a config error.
 
 ```json
 {
@@ -166,7 +168,10 @@ Committable; holds **no secrets**, only env-var names. Values come from the envi
 }
 ```
 
-Auth types v1: `none`, `basic`, `bearer`, `apikey` (ES), static `headers`. See §14 for mTLS / cloud IAM.
+Auth types v1: `none`, `basic`, `bearer`, `apikey` (ES), static `headers` (non-secret values) and `headersEnv`
+(header name → env-var name, for secret headers; D-141). Credentials (`auth` or `headersEnv`) are never sent over plain
+`http:` unless the host is loopback (`127.0.0.1`, `::1`, `localhost`); such a config is refused (D-140). See §14 for
+mTLS / cloud IAM.
 
 ## 6. `miraviz profile` output (what Claude sees)
 
@@ -415,7 +420,8 @@ Task breakdown, parallel schedule, ETAs and live status: [execution.md](executio
 - Live server: binds 127.0.0.1 only, random port, per-session token required on every API call, Host header checked
   (DNS rebinding), only executes queries defined in the spec against configured sources (not an open proxy),
   timeouts, response size caps, per-source concurrency limit.
-- Credentials: only env-var references in `miraviz.sources.json`; values from env / gitignored `.env.local`;
+- Credentials: only env-var references in `miraviz.sources.json`; values from gitignored `.env.local` or `MIRAVIZ_*` env vars
+  only (D-140), never over plain http except to loopback;
   never logged, never sent to the page, never written to specs or snapshots.
 - Snapshots may contain sensitive data: written under `.miraviz/`, and `fetch` warns if that directory is not gitignored.
 - Path handling: CLI reads/writes only under the working directory unless `--out` is given.

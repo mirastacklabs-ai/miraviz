@@ -37,9 +37,10 @@ command. The server is loopback-only and the token lives for one process; use `-
 
 ## Secrets
 
-- `miraviz.sources.json` holds environment-variable **names** only. Values come from the environment or a gitignored `.env.local`.
+- `miraviz.sources.json` holds environment-variable **names** only. Values come only from names defined in a gitignored `.env.local`, or from environment variables whose names start with `MIRAVIZ_`; no other environment variable is read, so a cloned config cannot send e.g. `GITHUB_TOKEN` to its URL. `.env.local` is read only if it resolves inside the working directory and is a regular file.
+- Credentials (`auth`, `headersEnv`) are never sent over plain `http:`, except to `127.0.0.1`, `::1` or `localhost`.
 - By design, values do not appear in specs, snapshots, logs, pages, output or error messages (a missing variable is reported by name). The integration tests assert this for the metrics connectors.
-- Static `headers` are for non-secret values; credential headers are refused.
+- Static `headers` are for non-secret values; secret headers go in `headersEnv` (header name to env-var name). Credential and transport headers (`Authorization`, `Cookie`, `Host`, `Accept-Encoding`, ...) are refused in both.
 - Snapshots are written under `.miraviz/` and may contain sensitive data. `fetch` warns (`W_SNAPSHOTS_NOT_IGNORED`) when `.miraviz/` is not in `.gitignore`.
 
 ## Files and sizes

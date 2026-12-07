@@ -39,8 +39,9 @@ snapshots and render them elsewhere.
 | `url` | `http:` or `https:` base URL, at most 2048 characters, no user info, query or fragment. A path prefix is allowed. |
 | `flavor` | Only on `prometheus` and `elasticsearch`. |
 | `auth` | One of the auth types below. Default `none`. |
-| `headers` | Static, non-secret headers such as `X-Scope-OrgID` (at most 20). `Authorization`, `Cookie`, `Host` and other transport or credential headers are refused. |
-| `limits` | Per-source overrides of the fetch limits: `maxSeries` (500), `maxPointsPerSeries` (11000), `maxLogLines` (100000), `maxSpansPerTrace` (10000), `maxTracesPerSearch` (100), `timeoutMs` (30000), `maxResponseBytes` (104857600, 100 MiB per HTTP response), `maxConcurrency` (4 in-flight requests). |
+| `headers` | Static, non-secret headers such as `X-Scope-OrgID` (at most 20, printable ASCII values). `Authorization`, `Cookie`, `Host`, `Accept`, `Accept-Encoding` and other transport or credential headers are refused. |
+| `headersEnv` | Secret headers: header name to env-var name, e.g. `{ "X-Grafana-Token": "MIRAVIZ_GRAFANA_TOKEN" }` (at most 20). Same name rules as `headers`; a header may not be in both. |
+| `limits` | Per-source overrides of the fetch limits, default (maximum): `maxSeries` 500 (10000), `maxPointsPerSeries` 11000 (200000), `maxLogLines` 100000 (1000000), `maxSpansPerTrace` 10000 (100000), `maxTracesPerSearch` 100 (1000), `timeoutMs` 30000 (600000; time queued for a free slot counts), `maxResponseBytes` 104857600 (1 GiB; 100 MiB per HTTP response by default, the sum of all pages for Loki and Elasticsearch), `maxConcurrency` 4 in-flight requests (64). Loki and Elasticsearch stop paging after 4 x `timeoutMs` in total and flag the result as truncated. |
 
 Source names are kebab-case ids. `maxResponseBytes` bounds what a connector accepts from a backend; the live server separately caps each response it sends to the page at 32 MiB (see the [security model](security.md)). Hitting a limit truncates the data and flags it (`W_TRUNCATED`); it is never silent.
 
@@ -53,17 +54,27 @@ Source names are kebab-case ids. `maxResponseBytes` bounds what a connector acce
 | `bearer` | `tokenEnv` | `Authorization: Bearer <token>` |
 | `apikey` | `keyEnv` (Elasticsearch only) | `Authorization: ApiKey <key>` |
 
+Any `auth` other than `none`, and any `headersEnv`, needs an `https:` URL; plain `http:` is allowed only for `127.0.0.1`,
+`::1` and `localhost`.
+
 mTLS and cloud IAM are not supported in v1.
 
 ## Secrets
 
-Each `...Env` field holds the **name** of an environment variable (`^[A-Z_][A-Z0-9_]*$`). The values come from the process
-environment or from a `.env.local` file in the working directory (`KEY=VALUE` lines, `#` comments, optional quotes, no
-expansion). The environment wins when both define a name. Keep `.env.local` out of git.
+Each `...Env` field (and each `headersEnv` value) holds the **name** of an environment variable (`^[A-Z_][A-Z0-9_]*$`).
+Values come only from:
 
-Only the sources a command actually uses are resolved, so a missing variable for an unused source never fails. A missing or
-empty variable for a used source is `F_AUTH` (`env var <NAME> is not set`; the name only). Values never appear in specs,
-snapshots, logs, pages or output.
+- any name defined in `.env.local` in the working directory (`KEY=VALUE` lines, `#` comments, optional quotes, no
+  expansion; read only if it resolves inside the working directory and is a regular file), or
+- process environment variables whose names start with `MIRAVIZ_` (these win over `.env.local`).
+
+No other environment variable is ever read, so a `miraviz.sources.json` from a cloned repository cannot send, say,
+`GITHUB_TOKEN` to its URL. Keep `.env.local` out of git.
+
+Only the sources a command actually uses are resolved, so a missing variable for an unused source never fails. For a used
+source, a name that is neither in `.env.local` nor `MIRAVIZ_`-prefixed is `E_SOURCES_CONFIG` (`env var <NAME> is not
+allowed`, with the rule); a missing `MIRAVIZ_` variable or an empty value is `F_AUTH` (`env var <NAME> is not set`; the
+name only). Values never appear in specs, snapshots, logs, pages or output.
 
 ## Connectors
 
@@ -93,5 +104,6 @@ miraviz sources list
 miraviz sources test <name>
 ```
 
-`list` prints name, type, flavor, URL, auth type and header names (never values). `test` sends one probe request and
-exits 0 on success or 4 on an `F_*` failure.
+`list` prints name, type, flavor, URL, auth type and the names of `headers` and `headersEnv` (never values or env-var
+names). `test` sends one probe request and exits 0 on success or 4 on an `F_*` failure (2 on a config error such as a
+disallowed env var).

@@ -37,7 +37,9 @@ git check-ignore .env.local
 PROM_PROD_TOKEN=paste-your-token-here
 ```
 
-Save this as `.env.local` in the same directory. Real environment variables win over the file.
+Save this as `.env.local` in the same directory. Only names defined in `.env.local`, or environment variables whose names
+start with `MIRAVIZ_` (for example `MIRAVIZ_PROM_PROD_TOKEN` in CI), are ever used as secrets; any other variable named in
+`miraviz.sources.json` is refused with `E_SOURCES_CONFIG`. A `MIRAVIZ_` environment variable wins over the file.
 
 ## 3. Test the source
 

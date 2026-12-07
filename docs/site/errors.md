@@ -38,7 +38,7 @@ highest-priority error (3, then 2, then 4, then 1). Warnings never change the ex
 | `E_FILE_TOO_LARGE` | 2 | The file is over the size limit (500 MiB for data). Export a shorter range. |
 | `E_FORMAT_UNKNOWN` | 2 | The format of a data file cannot be detected. The suggestion lists supported formats. |
 | `E_PARSE` | 2 | The file is not valid for its detected format. Re-export it. |
-| `E_SOURCES_CONFIG` | 2 | `miraviz.sources.json` is missing (when needed), malformed or invalid. |
+| `E_SOURCES_CONFIG` | 2 | `miraviz.sources.json` is missing (when needed), malformed or invalid; a secret env var outside the allowlist (`.env.local` names and `MIRAVIZ_*`), or credentials over plain `http:` to a non-loopback host. |
 | `E_OUTPUT_TOO_LARGE` | 2 | An output would exceed its cap (25 MiB per file). Reduce series, range or log lines. |
 | `E_INTERNAL` | 3 | A bug in miraviz. Please report it with the spec. |
 

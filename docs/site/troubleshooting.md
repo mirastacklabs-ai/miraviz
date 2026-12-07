@@ -17,9 +17,21 @@ You are running from a clone that has not been built. Run `scripts/dev.sh build`
 
 `fetch`, `serve --live` and `sources` read `miraviz.sources.json` from the current directory only (no upward search). `cd` to the directory that holds it.
 
+## `E_SOURCES_CONFIG`: env var NAME is not allowed
+
+Secrets come only from names defined in `.env.local` in the working directory, or from environment variables whose names
+start with `MIRAVIZ_`. Put `NAME=value` in `.env.local`, or rename the variable to `MIRAVIZ_NAME` in both the environment
+and `miraviz.sources.json`. This stops a cloned `miraviz.sources.json` from sending an unrelated variable (such as
+`GITHUB_TOKEN`) to its backend.
+
+## `E_SOURCES_CONFIG`: auth and headersEnv need an https: url
+
+Credentials are never sent over plain `http:` except to `127.0.0.1`, `::1` or `localhost`. Use an `https:` URL.
+
 ## `F_AUTH`: env var NAME is not set
 
-The source names an environment variable that is missing or empty. Put `NAME=value` in `.env.local` in the working directory, or export it. The real environment wins over the file.
+The source names an environment variable that is missing or empty: a `MIRAVIZ_` variable that is not exported, or a name
+in `.env.local` with an empty value. A `MIRAVIZ_` environment variable wins over the file.
 Other `F_AUTH` messages mean the backend rejected the credentials: check the token and the `auth` type.
 
 ## `F_UNREACHABLE`
