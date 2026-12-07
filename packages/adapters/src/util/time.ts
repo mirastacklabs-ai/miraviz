@@ -1,4 +1,10 @@
-import { MiravizError } from "@miraviz/core";
+import { MAX_MS, MiravizError } from "@miraviz/core";
+
+/** C3 Q07: a metric time must be a safe integer within Date's range (the logs path's `inRange`), else E_PARSE. */
+function checked(ms: number, what: string): number {
+  if (Number.isSafeInteger(ms) && Math.abs(ms) <= MAX_MS) return ms;
+  throw new MiravizError("E_PARSE", `${what} is out of range`);
+}
 
 const NUMERIC = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
 const ISO =
@@ -56,32 +62,36 @@ export function isoToMs(s: string): number | null {
 export function toEpochMs(v: unknown, what = "timestamp"): number {
   if (typeof v === "number") {
     if (!Number.isFinite(v)) throw new MiravizError("E_PARSE", `${what} is not finite`);
-    return epochToMs(v);
+    return checked(epochToMs(v), what);
   }
   if (typeof v === "string") {
     const t = v.trim();
     if (NUMERIC.test(t)) {
       // Integer ns beyond 2^53: keep precision.
       if (/^\d{17,}$/.test(t) && BigInt(t) >= 100000000000000000n) {
-        return Number(BigInt(t) / 1000000n);
+        return checked(Number(BigInt(t) / 1000000n), what);
       }
-      return epochToMs(Number(t));
+      return checked(epochToMs(Number(t)), what);
     }
     const ms = isoToMs(t);
-    if (ms !== null) return ms;
+    if (ms !== null) return checked(ms, what);
   }
   throw new MiravizError("E_PARSE", `${what} is not a valid time`);
 }
 
-/** Unix nanoseconds (decimal string or number, OTLP) → ms, floor. Throws E_PARSE. */
+/** Unix nanoseconds (decimal string or number, OTLP) → ms, floor. Throws E_PARSE, also when out of range. */
 export function nanosToMs(v: unknown, what: string): number {
+  let ms: number | undefined;
   try {
-    if (typeof v === "string" && /^\d+$/.test(v)) return Number(BigInt(v) / 1000000n);
-    if (typeof v === "number" && Number.isFinite(v) && v >= 0) {
-      return Number(BigInt(Math.trunc(v)) / 1000000n);
+    if (typeof v === "string" && /^\d+$/.test(v)) ms = Number(BigInt(v) / 1000000n);
+    else if (typeof v === "number" && Number.isFinite(v) && v >= 0) {
+      ms = Number(BigInt(Math.trunc(v)) / 1000000n);
     }
   } catch {
     // fall through
   }
-  throw new MiravizError("E_PARSE", `${what} is not a valid nanosecond timestamp`);
+  if (ms === undefined) {
+    throw new MiravizError("E_PARSE", `${what} is not a valid nanosecond timestamp`);
+  }
+  return checked(ms, what);
 }

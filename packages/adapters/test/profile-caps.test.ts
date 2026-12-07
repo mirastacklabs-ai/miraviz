@@ -61,11 +61,17 @@ describe("cpuprofile caps (mocked to 3)", () => {
       await cpu({ nodes: [1, 2, 3, 4].map((i) => node(i)), samples: [], timeDeltas: [] }),
     ).toBe("E_PARSE");
   });
-  it("distinct child ids (duplicates do not count)", async () => {
-    const ok = { nodes: [node(1, { children: [2, 3, 2, 3, 4] })], samples: [], timeDeltas: [] };
+  it("child listings (duplicates count too, D-132)", async () => {
+    const ok = { nodes: [node(1, { children: [2, 3, 2] })], samples: [], timeDeltas: [] };
     expect(await cpu(ok)).toBe("ok");
-    const over = { nodes: [node(1, { children: [2, 3, 4, 5] })], samples: [], timeDeltas: [] };
-    expect(await cpu(over)).toBe("E_PARSE");
+    const dup = { nodes: [node(1, { children: [2, 3, 2, 3] })], samples: [], timeDeltas: [] };
+    expect(await cpu(dup)).toBe("E_PARSE");
+    const split = {
+      nodes: [node(1, { children: [2, 3] }), node(2, { children: [3, 4] })],
+      samples: [],
+      timeDeltas: [],
+    };
+    expect(await cpu(split)).toBe("E_PARSE");
   });
   it("samples and timeDeltas", async () => {
     const nodes = [node(1)];
