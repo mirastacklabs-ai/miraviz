@@ -64,6 +64,8 @@ function mapFsError(e: unknown, path: string, cwd: string): unknown {
 }
 
 const NOFOLLOW = (constants as { O_NOFOLLOW?: number }).O_NOFOLLOW ?? 0;
+// C3 D-Q04: a FIFO (or other special file) must not block open(); it is rejected by the isFile() check below.
+const NONBLOCK = (constants as { O_NONBLOCK?: number }).O_NONBLOCK ?? 0;
 
 /** Path rules (E_PATH, E_FILE_NOT_FOUND), size check by stat (E_FILE_TOO_LARGE), detect, parse. */
 export const parseFile: ParseFileFn = async (rawPath, opts) => {
@@ -91,7 +93,7 @@ export const parseFile: ParseFileFn = async (rawPath, opts) => {
   // One open: stat, head and the full stream all use the same descriptor (no check/use race).
   let fh: FileHandle;
   try {
-    fh = await open(real, constants.O_RDONLY | NOFOLLOW);
+    fh = await open(real, constants.O_RDONLY | NONBLOCK | NOFOLLOW);
   } catch (e) {
     throw mapFsError(e, path, opts.cwd);
   }

@@ -1,0 +1,235 @@
+// C3 review part B (C3a): hostile-input bounds at real sizes. Assertions are structural; the generous test timeouts
+// only guard against the quadratic or unbounded paths these fixtures used to hit.
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { FILE_LIMITS, MAX_FILE_BYTES } from "@miraviz/core";
+import { parseFile } from "../src/index.js";
+import {
+  MAX_CPUPROFILE_ELEMENT_BYTES,
+  cpuprofileAdapter,
+  cpuprofileSamples,
+} from "../src/formats/cpuprofile.js";
+import type { CpuprofileStats } from "../src/formats/cpuprofile.js";
+import { collapsedAdapter } from "../src/formats/collapsed.js";
+import { speedscopeAdapter } from "../src/formats/speedscope.js";
+import { MAX_TOTAL_FRAMES, SAMPLE_FRAME_COST } from "../src/formats/profile-common.js";
+import { nanosToMs, toEpochMs } from "../src/util/time.js";
+import { OPTS, chunks } from "./helpers.js";
+
+const enc = new TextEncoder();
+const fail = (p: Promise<unknown>) =>
+  p.then(
+    () => ({ code: "ok", message: "" }),
+    (e: { diagnostics: Array<{ code: string; message: string }> }) => ({
+      code: e.diagnostics[0]?.code,
+      message: e.diagnostics[0]?.message ?? "",
+    }),
+  );
+const failSync = (f: () => unknown): string | undefined => {
+  try {
+    f();
+    return "ok";
+  } catch (e) {
+    return (e as { diagnostics?: Array<{ code: string }> }).diagnostics?.[0]?.code;
+  }
+};
+type S = { stack: string[]; value: number };
+const HIT = { limit: "maxStackDepth", max: 100_000 };
+const SCHEMA = "https://www.speedscope.app/file-format-schema.json";
+
+describe("Q01 cpuprofile element cap", () => {
+  it("a nodes element over 64 MiB is E_PARSE before JSON.parse sees it", async () => {
+    expect(MAX_CPUPROFILE_ELEMENT_BYTES).toBe(64 * 1024 * 1024);
+    const piece = enc.encode("1,".repeat(512 * 1024)); // 1 MiB of child ids
+    async function* src(): AsyncIterable<Uint8Array> {
+      yield enc.encode('{"nodes":[{"id":1,"callFrame":{},"children":[');
+      for (let i = 0; i < 65; i++) yield piece;
+      yield enc.encode('1]}],"samples":[],"timeDeltas":[]}');
+    }
+    const e = await fail(cpuprofileAdapter.parse(src(), OPTS));
+    expect(e.code).toBe("E_PARSE");
+    expect(e.message).toMatch(/value larger than 67108864 bytes/);
+  }, 60_000);
+});
+
+describe("Q02 speedscope evented profiles", () => {
+  it("150k nested opens of one frame: linear work, root-most 100k frames, frame budget spent", async () => {
+    const n = 150_000;
+    const events = Array.from({ length: n }, (_, i) => ({ type: "O", frame: 0, at: i }));
+    const text = JSON.stringify({
+      $schema: SCHEMA,
+      shared: { frames: [{ name: "f" }] },
+      profiles: [{ type: "evented", unit: "none", startValue: 0, endValue: n, events }],
+    });
+    const r = await speedscopeAdapter.parse(chunks(text, 1 << 16), OPTS);
+    const ss = (r.dataset as { samples: S[] }).samples;
+    // Each interval belongs to a new, one-deeper stack costing depth + 8: k stacks fit while their sum fits.
+    let k = 0;
+    for (let spent = 0; spent + k + 1 + SAMPLE_FRAME_COST <= MAX_TOTAL_FRAMES; k++) {
+      spent += k + 1 + SAMPLE_FRAME_COST;
+    }
+    expect(ss).toHaveLength(k);
+    expect(ss[k - 1]?.stack).toHaveLength(k);
+    expect(r.dataset.truncation.hits).toEqual([HIT]);
+  }, 30_000);
+  it("intervals past the depth cap go to the root-most 100k-frame stack, flagged", async () => {
+    const n = 100_003;
+    const events = Array.from({ length: n }, (_, i) => ({
+      type: "O",
+      frame: i === 0 ? 0 : 1,
+      at: 0,
+    }));
+    const text = JSON.stringify({
+      $schema: SCHEMA,
+      shared: { frames: [{ name: "root" }, { name: "f" }] },
+      profiles: [{ type: "evented", unit: "none", endValue: 7, events }],
+    });
+    const r = await speedscopeAdapter.parse(chunks(text, 1 << 16), OPTS);
+    const ss = (r.dataset as { samples: S[] }).samples;
+    expect(ss).toHaveLength(1);
+    expect(ss[0]?.stack).toHaveLength(100_000);
+    expect(ss[0]?.stack[0]).toBe("root");
+    expect(ss[0]?.value).toBe(7);
+    expect(r.dataset.truncation.hits).toEqual([HIT]);
+  }, 30_000);
+});
+
+describe("Q04 collapsed and speedscope sampled bounds", () => {
+  it("collapsed: root-most 100k frames; distinct deep lines are charged until the budget is spent", async () => {
+    const deep = (tag: string) => `${tag};${"a;".repeat(149_999)}a 1`;
+    const lines = Array.from({ length: 25 }, (_, i) => deep(`t${i}`));
+    lines.push(deep("t0")); // merges into the first kept stack
+    const r = await collapsedAdapter.parse(chunks(lines.join("\n"), 1 << 16), OPTS);
+    const ss = (r.dataset as { samples: S[] }).samples;
+    const kept = Math.floor(MAX_TOTAL_FRAMES / (100_000 + SAMPLE_FRAME_COST));
+    expect(ss).toHaveLength(kept);
+    expect(ss[0]?.stack).toHaveLength(100_000);
+    expect(ss[0]?.stack[0]).toBe("t0");
+    expect(ss[0]?.value).toBe(2);
+    expect(r.dataset.truncation.hits).toEqual([HIT]);
+  }, 30_000);
+  it("speedscope sampled: identical stacks merge; deep stacks keep the root-most 100k frames", async () => {
+    const deep = [1, ...new Array<number>(120_000).fill(0)];
+    const text = JSON.stringify({
+      $schema: SCHEMA,
+      shared: { frames: [{ name: "a" }, { name: "root" }, { name: "a" }] },
+      profiles: [
+        {
+          type: "sampled",
+          unit: "none",
+          samples: [deep, [1, 0], [1, 2], deep],
+          weights: [1, 2, 3, 4],
+        },
+      ],
+    });
+    const r = await speedscopeAdapter.parse(chunks(text, 1 << 16), OPTS);
+    const ss = (r.dataset as { samples: S[] }).samples;
+    expect(ss.map((s) => s.value)).toEqual([5, 5]); // frames 0 and 2 share the name "a"
+    expect(ss[0]?.stack).toHaveLength(100_000);
+    expect(ss[1]?.stack).toEqual(["root", "a"]);
+    expect(r.dataset.truncation.hits).toEqual([HIT]);
+  }, 30_000);
+});
+
+describe("Q05 cpuprofile ids are renumbered without hashing", () => {
+  it("100k scattered ids: comparisons stay O(n log n) and the parent chains resolve", () => {
+    const n = 100_000;
+    const ids: number[] = [];
+    const names: string[] = [];
+    const parents: number[] = [];
+    // Scattered (non-dense) ids in a scrambled order; node k's parent is node k - 1.
+    const idOf = (k: number) => ((k * 7919) % n) * 2 ** 20 + 3;
+    for (let j = 0; j < n; j++) {
+      const k = (j * 7) % n; // 7 is coprime with n: a permutation
+      ids.push(idOf(k));
+      names.push(`f${k}`);
+      parents.push(k === 0 ? NaN : idOf(k - 1));
+    }
+    const leaf = idOf(n - 1);
+    const st: CpuprofileStats = { stacksBuilt: 0, framesBuilt: 0, compares: 0 };
+    const r = cpuprofileSamples(
+      {
+        ids,
+        names,
+        parents,
+        childIds: [],
+        childOwners: [],
+        samples: [leaf, idOf(5)],
+        deltas: [1, 1],
+      },
+      st,
+    );
+    expect(r.samples[0]?.stack).toHaveLength(n);
+    expect(r.samples[0]?.stack[0]).toBe("f0");
+    expect(r.samples[1]?.stack).toEqual(["f0", "f1", "f2", "f3", "f4", "f5"]);
+    const log2n = Math.ceil(Math.log2(n));
+    expect(st.compares).toBeLessThan(4 * n * log2n);
+  }, 30_000);
+  it("duplicate ids: the last entry names the node; children lists still work with sparse ids", async () => {
+    const text = JSON.stringify({
+      nodes: [
+        { id: 900, callFrame: { functionName: "old" }, children: [70] },
+        { id: 70, callFrame: { functionName: "leaf" } },
+        { id: 900, callFrame: { functionName: "root" } },
+      ],
+      samples: [70],
+      timeDeltas: [1],
+    });
+    const r = await cpuprofileAdapter.parse(chunks(text, 3), OPTS);
+    expect((r.dataset as { samples: S[] }).samples[0]?.stack).toEqual(["root", "leaf"]);
+  });
+});
+
+describe("Q07 metric timestamps are range-checked", () => {
+  it.each([
+    () => toEpochMs("1e300"),
+    () => toEpochMs(1e300),
+    () => toEpochMs("1" + "0".repeat(400)),
+    () => toEpochMs("-1e300"),
+    () => nanosToMs("9".repeat(400), "time"),
+    () => nanosToMs(1e300, "time"),
+  ])("E_PARSE for %s", (f) => {
+    expect(failSync(f)).toBe("E_PARSE");
+  });
+  it("keeps in-range values", () => {
+    expect(toEpochMs("1700000000123456789")).toBe(1700000000123);
+    expect(nanosToMs("1700000000123456789", "t")).toBe(1700000000123);
+    expect(toEpochMs(1700000000)).toBe(1700000000000);
+  });
+});
+
+describe("Q09 speedscope type message", () => {
+  const doc = (type: unknown) =>
+    JSON.stringify({ $schema: SCHEMA, shared: { frames: [{ name: "a" }] }, profiles: [{ type }] });
+  it("reports typeof for a non-string type and clips a long string", async () => {
+    const big = await fail(
+      speedscopeAdapter.parse(chunks(doc({ x: "y".repeat(100_000) }), 1 << 16), OPTS),
+    );
+    expect(big.code).toBe("E_PARSE");
+    expect(big.message).toMatch(/unsupported profile type object/);
+    const long = await fail(
+      speedscopeAdapter.parse(chunks(doc("t".repeat(100_000)), 1 << 16), OPTS),
+    );
+    expect(long.message.length).toBeLessThan(300);
+    const none = await fail(speedscopeAdapter.parse(chunks(doc(null), 64), OPTS));
+    expect(none.message).toMatch(/unsupported profile type null/);
+  });
+});
+
+describe("D-Q04 special files", () => {
+  let cwd: string;
+  beforeEach(() => {
+    cwd = mkdtempSync(join(tmpdir(), "miraviz-c3a-fifo-"));
+  });
+  afterEach(() => rmSync(cwd, { recursive: true, force: true }));
+  it("a FIFO given as a data file is rejected at once, not read (no writer needed)", async () => {
+    execFileSync("mkfifo", [join(cwd, "pipe.csv")]);
+    const e = await fail(
+      parseFile("pipe.csv", { cwd, limits: FILE_LIMITS, maxBytes: MAX_FILE_BYTES }),
+    );
+    expect(e.code).toBe("E_FILE_NOT_FOUND");
+  }, 10_000);
+});

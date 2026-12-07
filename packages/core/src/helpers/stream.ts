@@ -8,6 +8,13 @@ export type { JsonStreamEvent } from "../contracts/helpers.js";
 /** Other members (outside the streamed arrays) must each be at most this many UTF-8 bytes. */
 const MEMBER_LIMIT = 1024 * 1024;
 const MAX_DEPTH = 512;
+/** Hard ceiling on one streamed array element, in UTF-8 bytes (D-129). An element is joined and handed to JSON.parse
+ *  whole; past ~2^27 array entries V8 aborts the process ("invalid size error"), which no try/catch can catch, so
+ *  every element is cut off well below that. A caller may pass a tighter `maxElementBytes`, never a looser one. */
+export const MAX_ELEMENT_BYTES = 128 * 1024 * 1024;
+
+/** An untrusted text cut to at most `n` UTF-16 units for a message (D-129, Q09). */
+const clip = (s: string, n = 100): string => (s.length > n ? `${s.slice(0, n)}…` : s);
 
 function parseError(detail: string): MiravizError {
   return new MiravizError("E_PARSE", `invalid JSON: ${detail}`);
@@ -154,10 +161,8 @@ class Source {
         }
       }
       const piece = buf.slice(this.pos, end >= 0 ? end : buf.length);
-      if (limit !== Infinity) {
-        bytes += Buffer.byteLength(piece);
-        if (bytes > limit) throw tooBig();
-      }
+      bytes += Buffer.byteLength(piece);
+      if (bytes > limit) throw tooBig();
       pieces.push(piece);
       if (end >= 0) {
         this.pos = end;
@@ -185,13 +190,15 @@ class Source {
  *  chains from the root, e.g. ['data','result']; the empty path is a root array) as
  *  `{ path: [...arrayPath, index], value }`, without holding the whole document. Every other member is collected
  *  and emitted as `{ path, value }` (≤ 1 MiB each). Throws MiravizError: E_FILE_TOO_LARGE once cumulative bytes
- *  exceed `maxBytes`, E_PARSE on malformed JSON or invalid UTF-8. */
+ *  exceed `maxBytes`, E_PARSE on malformed JSON or invalid UTF-8, and E_PARSE "value larger than N bytes" for an
+ *  array element over `maxElementBytes` (default and ceiling MAX_ELEMENT_BYTES, D-129), before it is parsed. */
 export async function* streamJsonArray(
   input: AsyncIterable<Uint8Array>,
   arrayPaths: Array<Array<string>>,
-  opts: { maxBytes: number },
+  opts: { maxBytes: number; maxElementBytes?: number },
 ): AsyncIterable<JsonStreamEvent> {
   const src = new Source(input, opts.maxBytes);
+  const elementLimit = Math.min(opts.maxElementBytes ?? MAX_ELEMENT_BYTES, MAX_ELEMENT_BYTES);
   const key = (p: readonly string[]): string => JSON.stringify(p);
   const arrays = new Set(arrayPaths.map(key));
   const prefixes = new Set<string>();
@@ -208,7 +215,7 @@ export async function* streamJsonArray(
         return;
       }
       for (let index = 0; ; index++) {
-        const value = await src.readValue(Infinity);
+        const value = await src.readValue(elementLimit);
         yield { path: [...path, index], value };
         const n = await src.peek();
         src.pos++;
@@ -226,7 +233,7 @@ export async function* streamJsonArray(
       for (;;) {
         if ((await src.peek()) !== '"') throw parseError("expected a string key");
         const name = (await src.readValue(MEMBER_LIMIT)) as string;
-        if ((await src.peek()) !== ":") throw parseError(`expected ":" after key "${name}"`);
+        if ((await src.peek()) !== ":") throw parseError(`expected ":" after key "${clip(name)}"`);
         src.pos++;
         yield* walk([...path, name]);
         const n = await src.peek();

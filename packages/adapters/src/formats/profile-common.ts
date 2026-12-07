@@ -150,3 +150,89 @@ export function headText(head: Uint8Array): string {
   const t = new TextDecoder("utf-8").decode(head);
   return t.charCodeAt(0) === 0xfeff ? t.slice(1) : t;
 }
+
+/** A growable Int32Array (doubling). */
+export class IntList {
+  private buf: Int32Array;
+  length = 0;
+  constructor(capacity = 1024) {
+    this.buf = new Int32Array(Math.max(capacity, 16));
+  }
+  push(v: number): void {
+    if (this.length === this.buf.length) {
+      const next = new Int32Array(this.buf.length * 2);
+      next.set(this.buf);
+      this.buf = next;
+    }
+    this.buf[this.length++] = v;
+  }
+  at(i: number): number {
+    return this.buf[i] as number;
+  }
+  set(i: number, v: number): void {
+    this.buf[i] = v;
+  }
+  pop(): number {
+    return this.buf[--this.length] as number;
+  }
+}
+
+/** 32-bit FNV-1a step over one integer (deterministic, no seed). */
+export const fnvStep = (h: number, v: number): number => Math.imul(h ^ v, 0x01000193);
+export const FNV_SEED = 0x811c9dc5;
+
+/** A deterministic hash index from a 32-bit hash to caller ids, holding at most MERGE_PROBE_CAP ids per bucket
+ *  (D-115, D-130). An id that would overflow a full bucket is not stored: it stays valid for the caller but is never
+ *  found again, so constructed collisions cost at most MERGE_PROBE_CAP equality checks per lookup and the worst case
+ *  is a duplicate entry (an unmerged identical stack), never a long chain. No JS Map, so no V8 hash chain either. */
+export class ProbeTable {
+  private head: Int32Array;
+  private count: Uint8Array;
+  private mask: number;
+  private readonly ids = new IntList();
+  private readonly hashes = new IntList();
+  private readonly links = new IntList();
+  constructor(bits = 10) {
+    this.head = new Int32Array(1 << bits).fill(-1);
+    this.count = new Uint8Array(1 << bits);
+    this.mask = (1 << bits) - 1;
+  }
+  private bucket(h: number): number {
+    let x = h ^ (h >>> 16);
+    x = Math.imul(x, 0x85ebca6b);
+    x ^= x >>> 13;
+    return x & this.mask;
+  }
+  /** The first stored id for hash `h` that `eq` accepts, else -1. */
+  find(h: number, eq: (id: number) => boolean): number {
+    for (let s = this.head[this.bucket(h)] as number; s >= 0; s = this.links.at(s)) {
+      if (this.hashes.at(s) === (h | 0) && eq(this.ids.at(s))) return this.ids.at(s);
+    }
+    return -1;
+  }
+  /** Stores `id` under hash `h`, unless its bucket is full (then it is not stored). */
+  add(h: number, id: number): void {
+    const b = this.bucket(h);
+    if ((this.count[b] as number) >= MERGE_PROBE_CAP) return;
+    const s = this.ids.length;
+    this.ids.push(id);
+    this.hashes.push(h | 0);
+    this.links.push(this.head[b] as number);
+    this.head[b] = s;
+    this.count[b] = (this.count[b] as number) + 1;
+    if (this.ids.length > this.head.length) this.grow();
+  }
+  /** Doubles the buckets and relinks every stored slot (a bucket only splits, so none overflows). */
+  private grow(): void {
+    const size = this.head.length * 2;
+    this.head = new Int32Array(size).fill(-1);
+    this.count = new Uint8Array(size);
+    this.mask = size - 1;
+    for (let s = 0; s < this.ids.length; s++) {
+      const b = this.bucket(this.hashes.at(s));
+      this.links.set(s, this.head[b] as number);
+      this.head[b] = s;
+      this.count[b] = (this.count[b] as number) + 1;
+    }
+  }
+}
