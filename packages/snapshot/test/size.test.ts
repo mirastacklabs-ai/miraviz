@@ -85,6 +85,37 @@ describe("canonicalJsonBytes", () => {
   });
 });
 
+describe("canonicalJsonBytes re-review fixes", () => {
+  it("Q05a: a self-returning toJSON ends in a RangeError, as canonicalJson does (no endless loop)", () => {
+    const loop = {
+      a: {
+        toJSON() {
+          return this;
+        },
+      },
+    };
+    expect(() => canonicalJson(loop)).toThrow(RangeError);
+    expect(() => canonicalJsonBytes(loop, Infinity)).toThrow(RangeError);
+  });
+  it("Q05a: a toJSON chain is followed one step at a time", () => {
+    const v = { a: { toJSON: () => ({ toJSON: () => [1, { toJSON: () => undefined }] }) } };
+    expect(canonicalJsonBytes(v, Infinity)).toBe(Buffer.byteLength(canonicalJson(v)));
+  });
+  it("Q05b: omitted members still cost work, so the walk stops past the limit", () => {
+    const rec: Record<string, undefined> = {};
+    for (let i = 0; i < 1000; i++) rec[`k${i}`] = undefined;
+    expect(canonicalJson(rec)).toBe("{}");
+    expect(canonicalJsonBytes(rec, Infinity)).toBe(2);
+    expect(canonicalJsonBytes(rec, 100)).toBeGreaterThan(100);
+  });
+  it("Q06: sparse arrays count their holes as null", () => {
+    // eslint-disable-next-line no-sparse-arrays
+    const v = { a: [, 1, , "x"] };
+    expect(canonicalJson(v)).toBe('{"a":[null,1,null,"x"]}');
+    expect(canonicalJsonBytes(v, Infinity)).toBe(Buffer.byteLength(canonicalJson(v)));
+  });
+});
+
 describe("writeSnapshot size pre-check (Q03)", () => {
   it("a budget-sized profile that would serialize to GBs is E_FILE_TOO_LARGE before any string is built", async () => {
     // D-115 allows ~2M kept frames: 20 samples sharing one 100k-frame stack of a 1024-code-point (4 KB) name is

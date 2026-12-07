@@ -52,7 +52,8 @@ function canon(v: unknown): string | undefined {
   }
   const obj = v as { toJSON?: () => unknown };
   if (typeof obj.toJSON === "function") return canon(obj.toJSON());
-  if (Array.isArray(v)) return `[${v.map((x) => canon(x) ?? "null").join(",")}]`;
+  // Spreading turns holes into undefined (→ null); map alone would keep them and emit `[,1]` (C3a re-review Q06).
+  if (Array.isArray(v)) return `[${[...v].map((x) => canon(x) ?? "null").join(",")}]`;
   const rec = v as Record<string, unknown>;
   const parts: string[] = [];
   for (const k of Object.keys(rec).sort()) {

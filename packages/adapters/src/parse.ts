@@ -45,10 +45,11 @@ function outside(path: string, cwd: string): MiravizError {
   });
 }
 
-function notFound(path: string, unreadable = false): MiravizError {
+function notFound(path: string, unreadable: boolean | string = false): MiravizError {
+  const why = unreadable === true ? "unreadable" : unreadable === false ? "" : unreadable;
   return new MiravizError(
     "E_FILE_NOT_FOUND",
-    unreadable ? `file "${path}" not found (unreadable)` : `file "${path}" not found`,
+    why !== "" ? `file "${path}" not found (${why})` : `file "${path}" not found`,
     { file: path },
   );
 }
@@ -99,7 +100,7 @@ export const parseFile: ParseFileFn = async (rawPath, opts) => {
   }
   try {
     const st = await fh.stat();
-    if (!st.isFile()) throw notFound(path);
+    if (!st.isFile()) throw notFound(path, st.isDirectory() ? false : "not a regular file");
     if (st.size > opts.maxBytes) {
       throw new MiravizError(
         "E_FILE_TOO_LARGE",

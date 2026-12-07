@@ -12,6 +12,12 @@ const MAX_DEPTH = 512;
  *  whole; past ~2^27 array entries V8 aborts the process ("invalid size error"), which no try/catch can catch, so
  *  every element is cut off well below that. A caller may pass a tighter `maxElementBytes`, never a looser one. */
 export const MAX_ELEMENT_BYTES = 128 * 1024 * 1024;
+/** Value units one JSON value read whole may hold (D-129, C3a re-review Q02): each `{` counts 4, each `[` and `,` 1
+ *  (outside strings), checked while scanning, before JSON.parse. The byte cap alone lets 128 MiB of `{},` become ~45M
+ *  objects (GBs of heap, an uncatchable heap-limit abort); 2^24 units keep the parsed value to a few hundred MB
+ *  (≤ 3.4M objects, ≤ 16.7M numbers or short strings) while real elements fit (an OTLP resource of a 100 MiB
+ *  response holds a few million values; a speedscope profile up to ~16M frame references). */
+export const MAX_ELEMENT_VALUES = 1 << 24;
 
 /** An untrusted text cut to at most `n` UTF-16 units for a message (D-129, Q09). */
 const clip = (s: string, n = 100): string => (s.length > n ? `${s.slice(0, n)}…` : s);
@@ -108,6 +114,9 @@ class Source {
     let esc = false;
     let started = false;
     const tooBig = (): MiravizError => parseError(`value larger than ${limit} bytes`);
+    let units = 0;
+    const tooMany = (): MiravizError =>
+      parseError(`value holds more than ${MAX_ELEMENT_VALUES} value units (objects count 4)`);
     for (;;) {
       const buf = this.buf;
       let p = this.pos;
@@ -122,6 +131,10 @@ class Source {
           } else if (ch === 34) inStr = true;
           else if (ch === 123 || ch === 91) {
             if (++depth > MAX_DEPTH) throw parseError("nesting too deep");
+            units += ch === 123 ? 4 : 1;
+            if (units > MAX_ELEMENT_VALUES) throw tooMany();
+          } else if (ch === 44) {
+            if (++units > MAX_ELEMENT_VALUES) throw tooMany();
           } else if (ch === 125 || ch === 93) {
             if (--depth === 0) {
               end = p + 1;
@@ -198,7 +211,11 @@ export async function* streamJsonArray(
   opts: { maxBytes: number; maxElementBytes?: number },
 ): AsyncIterable<JsonStreamEvent> {
   const src = new Source(input, opts.maxBytes);
-  const elementLimit = Math.min(opts.maxElementBytes ?? MAX_ELEMENT_BYTES, MAX_ELEMENT_BYTES);
+  const m = opts.maxElementBytes;
+  const elementLimit =
+    m !== undefined && Number.isFinite(m) && m > 0
+      ? Math.min(m, MAX_ELEMENT_BYTES)
+      : MAX_ELEMENT_BYTES;
   const key = (p: readonly string[]): string => JSON.stringify(p);
   const arrays = new Set(arrayPaths.map(key));
   const prefixes = new Set<string>();

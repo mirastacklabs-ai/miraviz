@@ -36,21 +36,20 @@ class Over {
  *  would. Shared sub-values are counted at every occurrence, as serialization repeats them. */
 export function canonicalJsonBytes(v: unknown, limit: number): number {
   let total = 0;
+  let work = 0; // keys and array slots visited, omitted ones included (C3a re-review Q05b)
   const add = (n: number): void => {
     total += n;
     if (total > limit) throw new Over(total);
   };
-  /** `x` after its toJSON chain (as canon recurses on toJSON results). */
-  const resolved = (x: unknown): unknown => {
-    while (
-      x !== null &&
-      typeof x === "object" &&
-      typeof (x as { toJSON?: unknown }).toJSON === "function"
-    ) {
-      x = (x as { toJSON: () => unknown }).toJSON();
-    }
-    return x;
+  const step = (): void => {
+    if (++work > limit) throw new Over(Math.max(total, limit + 1));
   };
+  /** `x` after its toJSON results, one call per step as canon recurses on them (a self-returning toJSON overflows
+   *  the stack, a RangeError, as in canonicalJson; C3a re-review Q05a). */
+  const resolved = (x: unknown): unknown =>
+    x !== null && typeof x === "object" && typeof (x as { toJSON?: unknown }).toJSON === "function"
+      ? resolved((x as { toJSON: () => unknown }).toJSON())
+      : x;
   const omitted = (x: unknown): boolean =>
     x === undefined || typeof x === "function" || typeof x === "symbol";
   /** Adds the bytes of `x` (already resolved, not omitted). */
@@ -70,6 +69,7 @@ export function canonicalJsonBytes(v: unknown, limit: number): number {
     if (Array.isArray(x)) {
       add(2 + Math.max(0, x.length - 1));
       for (const item of x) {
+        step();
         const r = resolved(item);
         if (omitted(r)) add(4);
         else walk(r);
@@ -80,6 +80,7 @@ export function canonicalJsonBytes(v: unknown, limit: number): number {
     add(2);
     let members = 0;
     for (const k of Object.keys(rec)) {
+      step();
       const r = resolved(rec[k]);
       if (omitted(r)) continue;
       if (members++ > 0) add(1);

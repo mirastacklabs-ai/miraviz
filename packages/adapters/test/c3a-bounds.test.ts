@@ -15,7 +15,14 @@ import {
 import type { CpuprofileStats } from "../src/formats/cpuprofile.js";
 import { collapsedAdapter } from "../src/formats/collapsed.js";
 import { speedscopeAdapter } from "../src/formats/speedscope.js";
-import { MAX_TOTAL_FRAMES, SAMPLE_FRAME_COST } from "../src/formats/profile-common.js";
+import {
+  FNV_SEED,
+  MAX_TOTAL_FRAMES,
+  ProbeTable,
+  SAMPLE_FRAME_COST,
+  fnvStep,
+  probeSlot,
+} from "../src/formats/profile-common.js";
 import { nanosToMs, toEpochMs } from "../src/util/time.js";
 import { OPTS, chunks } from "./helpers.js";
 
@@ -43,11 +50,11 @@ const SCHEMA = "https://www.speedscope.app/file-format-schema.json";
 describe("Q01 cpuprofile element cap", () => {
   it("a nodes element over 64 MiB is E_PARSE before JSON.parse sees it", async () => {
     expect(MAX_CPUPROFILE_ELEMENT_BYTES).toBe(64 * 1024 * 1024);
-    const piece = enc.encode("1,".repeat(512 * 1024)); // 1 MiB of child ids
+    const piece = enc.encode("x".repeat(1024 * 1024)); // 1 MiB of function name
     async function* src(): AsyncIterable<Uint8Array> {
-      yield enc.encode('{"nodes":[{"id":1,"callFrame":{},"children":[');
+      yield enc.encode('{"nodes":[{"id":1,"callFrame":{"functionName":"');
       for (let i = 0; i < 65; i++) yield piece;
-      yield enc.encode('1]}],"samples":[],"timeDeltas":[]}');
+      yield enc.encode('"}}],"samples":[],"timeDeltas":[]}');
     }
     const e = await fail(cpuprofileAdapter.parse(src(), OPTS));
     expect(e.code).toBe("E_PARSE");
@@ -231,5 +238,112 @@ describe("D-Q04 special files", () => {
       parseFile("pipe.csv", { cwd, limits: FILE_LIMITS, maxBytes: MAX_FILE_BYTES }),
     );
     expect(e.code).toBe("E_FILE_NOT_FOUND");
+  }, 10_000);
+});
+
+describe("re-review Q01 ProbeTable lookups are exact", () => {
+  /** Hashes h for keys 0.. that land in the same bucket of a 1024-bucket table as key 0. */
+  const sameSlot = (hashOf: (k: number) => number, want: number): number[] => {
+    const slot = probeSlot(hashOf(0), 1023);
+    const out: number[] = [];
+    for (let k = 0; out.length < want; k++) if (probeSlot(hashOf(k), 1023) === slot) out.push(k);
+    return out;
+  };
+  it("ids sharing a bucket but not a hash are all found; the table grows past a full bucket", () => {
+    const hs = sameSlot((k) => k, 200);
+    const t = new ProbeTable();
+    hs.forEach((h, i) => expect(t.add(h, i)).toBe(true));
+    expect(t.buckets).toBeGreaterThan(1024);
+    hs.forEach((h, i) => expect(t.find(h, (id) => id === i)).toBe(i));
+  });
+  it("refuses only the 9th id with the same full hash", () => {
+    const t = new ProbeTable();
+    for (let i = 0; i < 8; i++) expect(t.add(77, i)).toBe(true);
+    expect(t.add(77, 8)).toBe(false);
+    expect(t.find(77, (id) => id === 8)).toBe(-1);
+    expect(t.find(77, (id) => id === 7)).toBe(7);
+  });
+
+  const many = (n: number) => Array.from({ length: n }, (_, i) => ({ name: `f${i}` }));
+  const doc = (nFrames: number, profile: object) =>
+    JSON.stringify({ $schema: SCHEMA, shared: { frames: many(nFrames) }, profiles: [profile] });
+  it("speedscope sampled: 70 one-frame stacks in one bucket all merge on repeat", async () => {
+    const fs = sameSlot((f) => fnvStep(fnvStep(FNV_SEED, f), 1), 70);
+    const nFrames = (fs[fs.length - 1] as number) + 1;
+    const samples = [...fs.map((f) => [f]), ...fs.map((f) => [f])];
+    const r = await speedscopeAdapter.parse(
+      chunks(doc(nFrames, { type: "sampled", unit: "none", samples }), 1 << 16),
+      OPTS,
+    );
+    const ss = (r.dataset as { samples: S[] }).samples;
+    expect(ss).toHaveLength(70);
+    expect(ss.every((s) => s.value === 2)).toBe(true);
+    expect(r.dataset.truncation.truncated).toBe(false);
+  }, 30_000);
+  it("speedscope evented: 70 root children in one bucket, and revisits, stay one node each", async () => {
+    const fs = sameSlot((f) => fnvStep(fnvStep(FNV_SEED, -1), f), 70);
+    const nFrames = (fs[fs.length - 1] as number) + 1;
+    const events: object[] = [];
+    let at = 0;
+    for (const f of [...fs, ...fs]) {
+      events.push({ type: "O", frame: f, at: at++ }, { type: "C", frame: f, at: at++ });
+    }
+    const r = await speedscopeAdapter.parse(
+      chunks(doc(nFrames, { type: "evented", unit: "none", events }), 1 << 16),
+      OPTS,
+    );
+    const ss = (r.dataset as { samples: S[] }).samples;
+    expect(ss).toHaveLength(70);
+    expect(ss.every((s) => s.value === 2)).toBe(true);
+    const aa = [0, 1, 2, 3].map((i) => ({ type: i % 2 ? "C" : "O", frame: 0, at: i }));
+    const one = await speedscopeAdapter.parse(
+      chunks(doc(1, { type: "evented", unit: "none", events: aa }), 64),
+      OPTS,
+    );
+    expect((one.dataset as { samples: S[] }).samples).toEqual([{ stack: ["f0"], value: 2 }]);
+  }, 30_000);
+});
+
+describe("re-review Q10 cpuprofile edge cases", () => {
+  const prof = (nodes: object[], samples: unknown[]) =>
+    cpuprofileAdapter.parse(
+      chunks(JSON.stringify({ nodes, samples, timeDeltas: samples.map(() => 1) }), 7),
+      OPTS,
+    );
+  const n = (id: number, extra: object = {}) => ({
+    id,
+    callFrame: { functionName: `f${id}` },
+    ...extra,
+  });
+  it("a self-parent with sparse ids is E_PARSE", async () => {
+    expect((await fail(prof([n(50, { parent: 50 })], [50]))).code).toBe("E_PARSE");
+    expect((await fail(prof([n(1, { parent: 1 })], [1]))).code).toBe("E_PARSE");
+  });
+  it("an unknown parent is an error only when walked", async () => {
+    const nodes = [n(10), n(20, { parent: 999 })];
+    expect((await fail(prof(nodes, [10]))).code).toBe("ok");
+    const walked = await fail(prof(nodes, [20]));
+    expect(walked.code).toBe("E_PARSE");
+    expect(walked.message).toMatch(/unknown node id 999/);
+  });
+  it("non-integer sample ids are unknown nodes (dense and sparse ids)", async () => {
+    expect((await fail(prof([n(1), n(2)], [1.5]))).code).toBe("E_PARSE");
+    expect((await fail(prof([n(10), n(20)], [10.5]))).code).toBe("E_PARSE");
+  });
+});
+
+describe("re-review Q07 FIFO message", () => {
+  let cwd: string;
+  beforeEach(() => {
+    cwd = mkdtempSync(join(tmpdir(), "miraviz-c3a-fifo2-"));
+  });
+  afterEach(() => rmSync(cwd, { recursive: true, force: true }));
+  it("says the path is not a regular file", async () => {
+    execFileSync("mkfifo", [join(cwd, "p.csv")]);
+    const e = await fail(
+      parseFile("p.csv", { cwd, limits: FILE_LIMITS, maxBytes: MAX_FILE_BYTES }),
+    );
+    expect(e.code).toBe("E_FILE_NOT_FOUND");
+    expect(e.message).toBe('file "p.csv" not found (not a regular file)');
   }, 10_000);
 });
