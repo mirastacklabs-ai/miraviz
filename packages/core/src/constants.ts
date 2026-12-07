@@ -39,5 +39,5 @@ export const LIVE_LOG_TABLE_MAX_BYTES = 16777216 as const;
 
 export const CSP_SNAPSHOT =
   "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'";
-export const CSP_LIVE =
-  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'";
+/** The snapshot CSP plus `connect-src 'self'` and nothing else (plan §10.4, A2-Q07). */
+export const CSP_LIVE = `${CSP_SNAPSHOT}; connect-src 'self'` as const;

@@ -8,7 +8,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -52,7 +52,11 @@ const SOURCES = {
     "prom-two": { type: "prometheus", url: "http://prom2.test" },
     logs: { type: "loki", url: "http://loki.test" },
     pprof: { type: "pprof-http", url: "http://app.test" },
-    needs: { type: "tempo", url: "https://tempo.test", auth: { type: "bearer", tokenEnv: "MIRAVIZ_NOPE" } },
+    needs: {
+      type: "tempo",
+      url: "https://tempo.test",
+      auth: { type: "bearer", tokenEnv: "MIRAVIZ_NOPE" },
+    },
   },
 };
 
@@ -815,4 +819,48 @@ describe("fetch -> render: LogQL metric query (D-50, D-86)", () => {
     expect(r.code).toBe(0);
     expect(existsSync(join(cwd, "out"))).toBe(true);
   });
+});
+
+describe("fetch: C3b A2-Q03 .miraviz ignore check", () => {
+  const hasGit = spawnSync("git", ["--version"]).status === 0;
+  it.each([[".miraviz/**"], ["**/.miraviz"], ["**/.miraviz/"], [".miraviz/   "], ["/.miraviz/**"]])(
+    "lexical: no warning for %j",
+    async (line) => {
+      setup();
+      put(".gitignore", line + "\n");
+      expect((await exec(["fetch", "s.miraviz.json", "--json"])).json.diagnostics).toEqual([]);
+    },
+  );
+  it.each([[".miraviz/\n!.miraviz/"], [".miraviz/\n!/.miraviz/snapshots"], ["  .miraviz/"]])(
+    "lexical: warns for %j",
+    async (content) => {
+      setup();
+      put(".gitignore", content + "\n");
+      expect(diagCodes((await exec(["fetch", "s.miraviz.json", "--json"])).json)).toEqual([
+        "W_SNAPSHOTS_NOT_IGNORED",
+      ]);
+    },
+  );
+  it("lexical: a negation before the ignore line does not undo it", async () => {
+    setup();
+    put(".gitignore", "!.miraviz/keep\n.miraviz/\n");
+    expect((await exec(["fetch", "s.miraviz.json", "--json"])).json.diagnostics).toEqual([]);
+  });
+  it.runIf(hasGit)(
+    "in a git work tree, git decides (.miraviz/* and info/exclude count)",
+    async () => {
+      setup();
+      expect(spawnSync("git", ["init", "-q"], { cwd }).status).toBe(0);
+      put(".gitignore", ".miraviz/*\n");
+      expect((await exec(["fetch", "s.miraviz.json", "--json"])).json.diagnostics).toEqual([]);
+      rmSync(join(cwd, ".gitignore"));
+      writeFileSync(join(cwd, ".git", "info", "exclude"), ".miraviz\n");
+      expect((await exec(["fetch", "s.miraviz.json", "--json"])).json.diagnostics).toEqual([]);
+      writeFileSync(join(cwd, ".git", "info", "exclude"), "");
+      put(".gitignore", ".miraviz/*\n!.miraviz/snapshots/\n");
+      expect(diagCodes((await exec(["fetch", "s.miraviz.json", "--json"])).json)).toEqual([
+        "W_SNAPSHOTS_NOT_IGNORED",
+      ]);
+    },
+  );
 });

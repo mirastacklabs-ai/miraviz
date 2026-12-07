@@ -1,4 +1,5 @@
 // Owning task: P8 (fetch command: connectors to snapshots). Contracts §5.10 "fetch", §7, §9.
+import { execFile } from "node:child_process";
 import { constants } from "node:fs";
 import { open } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -33,7 +34,20 @@ import { runRules } from "../validator/run.js";
 import { checkWriteTarget, readUnderCwd, relPosix } from "./paths.js";
 
 const SPEC_MAX_BYTES = 262144;
-const GITIGNORE_LINES = new Set([".miraviz", ".miraviz/", "/.miraviz", "/.miraviz/"]);
+/** Lexical fallback (A2-Q03): `.gitignore` lines that ignore `<cwd>/.miraviz` (after trailing whitespace is removed). */
+const GITIGNORE_LINES = new Set([
+  ".miraviz",
+  ".miraviz/",
+  "/.miraviz",
+  "/.miraviz/",
+  ".miraviz/**",
+  "/.miraviz/**",
+  "**/.miraviz",
+  "**/.miraviz/",
+]);
+/** A path under the snapshot directory that `git check-ignore` is asked about (it need not exist). */
+const GIT_PROBE_PATH = ".miraviz/snapshots/probe";
+const GIT_TIMEOUT_MS = 2000;
 
 const FETCH_SUGGESTION: Record<string, string> = {
   F_AUTH: "check auth in miraviz.sources.json and the env var in .env.local",
@@ -58,9 +72,49 @@ function countOf(d: Dataset): number {
 
 const GITIGNORE_MAX_BYTES = 1_048_576;
 
-/** True when `.gitignore` is a regular file with a line naming `.miraviz`. Bounded read; a FIFO, device,
- *  directory or unreadable file counts as "not ignored" (the warning is still emitted). */
+/** A2-Q03 (D-146): asks git whether a snapshot path is ignored. Fixed arguments, no shell, a short timeout, and the
+ *  repository's fsmonitor hook disabled; local only (no network). true/false from exit 0/1; null when git is missing,
+ *  cwd is not a work tree, or git fails or times out: the lexical check decides then. */
+function gitIgnored(cwd: string): Promise<boolean | null> {
+  return new Promise((done) => {
+    try {
+      execFile(
+        "git",
+        ["-c", "core.fsmonitor=false", "check-ignore", "-q", "--", GIT_PROBE_PATH],
+        { cwd, timeout: GIT_TIMEOUT_MS, windowsHide: true, maxBuffer: 65536 },
+        (err) => {
+          if (err === null) done(true);
+          else done((err as { code?: unknown }).code === 1 ? false : null);
+        },
+      );
+    } catch {
+      done(null);
+    }
+  });
+}
+
+/** Lexical fallback: the last line that mentions `.miraviz` decides; an ignore line from GITIGNORE_LINES sets it, a
+ *  later `!` line mentioning `.miraviz` clears it. Only trailing whitespace is removed (leading spaces are part of a
+ *  gitignore pattern). Conservative: anything else (e.g. `.miraviz/*`) counts as not ignored, so the warning shows. */
+export function lexicallyIgnored(text: string): boolean {
+  let ignored = false;
+  for (const raw of text.split("\n")) {
+    const line = raw.replace(/\s+$/, "");
+    if (line.startsWith("!")) {
+      if (line.includes(".miraviz")) ignored = false;
+    } else if (GITIGNORE_LINES.has(line)) {
+      ignored = true;
+    }
+  }
+  return ignored;
+}
+
+/** True when `.miraviz/` is ignored: by `git check-ignore` in a work tree, else when `.gitignore` is a regular file
+ *  that ignores it lexically. Bounded read; a FIFO, device, directory or unreadable file counts as "not ignored" (the
+ *  warning is still emitted). */
 async function gitignored(cwd: string): Promise<boolean> {
+  const git = await gitIgnored(cwd);
+  if (git !== null) return git;
   try {
     const fh = await open(
       join(cwd, ".gitignore"),
@@ -76,8 +130,7 @@ async function gitignored(cwd: string): Promise<boolean> {
         if (bytesRead === 0) break;
         n += bytesRead;
       }
-      const text = new TextDecoder("utf-8").decode(buf.subarray(0, n));
-      return text.split(/\r?\n/).some((l) => GITIGNORE_LINES.has(l.trim()));
+      return lexicallyIgnored(new TextDecoder("utf-8").decode(buf.subarray(0, n)));
     } finally {
       await fh.close().catch(() => undefined);
     }
