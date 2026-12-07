@@ -233,6 +233,13 @@ describe("miraviz init failures", () => {
     expect(r.code).toBe(2);
     expect(JSON.parse(r.out).diagnostics[0].code).toBe("E_PATH");
   });
+  it("an outside path is E_PATH whether or not it exists (no existence oracle)", async () => {
+    for (const p of ["../../etc/passwd", "../../etc/no-such-file-xyz", "/etc/passwd"]) {
+      const r = await exec(["init", p, "--json"]);
+      expect(r.code).toBe(2);
+      expect(JSON.parse(r.out).diagnostics[0].code).toBe("E_PATH");
+    }
+  });
   it("a --from file outside cwd is E_PATH", async () => {
     const r = await exec(["init", "s.miraviz.json", "--from", "../x.json", "--json"]);
     expect(r.code).toBe(2);

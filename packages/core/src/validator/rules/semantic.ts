@@ -9,7 +9,7 @@ import type {
   RuleContext,
   Transform,
 } from "../../contracts/index.js";
-import { connectorTypeOf, panelDataIds } from "../context.js";
+import { panelDataIds, volumeConnectorOf } from "../context.js";
 import { makeDiagnostic, ptr, suggestFrom } from "../diag.js";
 import { chartsForKind, INTENT_CHARTS, INTENT_KIND } from "../tables.js";
 
@@ -160,7 +160,7 @@ export const signalChart: Rule = {
           const e = Object.hasOwn(ctx.entries, id) ? ctx.entries[id] : undefined;
           if (e?.status !== "loaded") return false;
           if (e.kind === "log") return false;
-          const type = connectorTypeOf(ctx, id);
+          const type = volumeConnectorOf(ctx, id);
           return !(type === "loki" || type === "victorialogs");
         });
         if (bad) {

@@ -7,19 +7,21 @@ import {
   type ValidateResult,
 } from "@miraviz/core";
 import { createDeps } from "./pipeline-deps.js";
-import { MAX_DIAGNOSTICS, diagLine, failFrom, usage, type Deps, type Io } from "./sources-cmd.js";
+import {
+  MAX_DIAGNOSTICS,
+  cleanDiagnostic,
+  diagLine,
+  failFrom,
+  usage,
+  type Deps,
+  type Io,
+} from "./sources-cmd.js";
 
 export const VALIDATE_USAGE = "validate <spec> [--json]";
 
 const clean = (r: ValidateResult): ValidateResult => ({
   ...r,
-  diagnostics: r.diagnostics.slice(0, MAX_DIAGNOSTICS).map((d) => ({
-    ...d,
-    pointer: sanitizeText(d.pointer, 300),
-    message: sanitizeText(d.message, 300),
-    ...(d.suggestion !== undefined ? { suggestion: sanitizeText(d.suggestion, 300) } : {}),
-    ...(d.file !== undefined ? { file: sanitizeText(d.file, 128) } : {}),
-  })),
+  diagnostics: r.diagnostics.slice(0, MAX_DIAGNOSTICS).map(cleanDiagnostic),
 });
 
 /** `args` are the arguments after `validate`, without `--json`. */

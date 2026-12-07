@@ -129,7 +129,7 @@ reads, or spec changes).
 
 Output: `{ ok, valid, errorCount, warningCount, diagnostics: [{ code, severity, pointer, message, suggestion?, file? }], truncated }`.
 Exit codes: 0 ok (warnings allowed), 1 spec errors, 2 input errors (file, format, path), 3 internal; 4 (backend
-error) comes from `fetch` only, never from `validate`, `render` or `profile`.
+error) comes from `fetch` (and `sources test`), never from `validate`, `render` or `profile`.
 
 1. Fix errors first, in the order given (sorted by pointer). `pointer` is an RFC 6901 path into the spec
    (`/panels/0/chart`); `suggestion` is usually the exact fix.

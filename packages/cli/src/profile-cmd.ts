@@ -86,6 +86,18 @@ export function humanLines(s: ShapeSummary): string[] {
     if (t.servicesOmitted !== undefined) lines.push(`trace.servicesOmitted: ${t.servicesOmitted}`);
     t.services.forEach((v, i) => lines.push(`trace.services[${i}]: ${v.name} spans=${v.spans}`));
   }
+  if (s.kind === "profile") {
+    const p = s.profile;
+    lines.push(
+      `profile.sampleCount: ${p.sampleCount}`,
+      `profile.unit: ${p.unit}`,
+      `profile.total: ${p.total}`,
+      `profile.maxDepth: ${p.maxDepth}`,
+    );
+    p.topSelf.forEach((f, i) =>
+      lines.push(`profile.topSelf[${i}]: ${f.frame} self=${f.self} selfPct=${f.selfPct}`),
+    );
+  }
   return lines;
 }
 
