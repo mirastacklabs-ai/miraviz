@@ -51,9 +51,64 @@ export function unitInfo(unit: string): { unit: ProfileUnit; scale: number } {
  *  with `STACK_DEPTH_TRUNCATION` (plan §5.3, D-115). */
 export const MAX_STACK_DEPTH = 100_000;
 
-/** Total frames held across all samples of one profile (after inlined-line expansion). Samples past the budget are
- *  dropped and flagged with `maxStackDepth` (D-115). */
-export const MAX_TOTAL_FRAMES = 10_000_000;
+/** Frame budget of one profile: every kept (distinct) sample costs its kept stack length plus SAMPLE_FRAME_COST
+ *  (after inlined-line expansion). A new sample past the budget is dropped and flagged with `maxStackDepth`; later
+ *  samples only merge into kept ones (D-115). */
+export const MAX_TOTAL_FRAMES = 2_000_000;
+
+/** Fixed budget charge per kept sample, for the per-sample overhead (object, array) beyond its frames (D-115). */
+export const SAMPLE_FRAME_COST = 8;
+
+/** Longest frame name kept, in code points. A longer name keeps its first MAX_FRAME_NAME code points plus "…" and
+ *  flags `maxFrameNameLength` (D-115). */
+export const MAX_FRAME_NAME = 1024;
+
+/** `name` cut to MAX_FRAME_NAME code points plus "…", or `name` itself when it fits. */
+export function cutFrameName(name: string): string {
+  if (name.length <= MAX_FRAME_NAME) return name;
+  let cp = 0;
+  for (let i = 0; i < name.length; i++) {
+    const c = name.charCodeAt(i);
+    if (c >= 0xd800 && c <= 0xdbff && i + 1 < name.length) {
+      const d = name.charCodeAt(i + 1);
+      if (d >= 0xdc00 && d <= 0xdfff) {
+        if (cp === MAX_FRAME_NAME) return `${name.slice(0, i)}…`;
+        cp++;
+        i++;
+        continue;
+      }
+    }
+    if (cp === MAX_FRAME_NAME) return `${name.slice(0, i)}…`;
+    cp++;
+  }
+  return name;
+}
+
+/** The truncation of a profile: `maxFrameNameLength` and/or `maxStackDepth` hits, in limit-name order. */
+export function profileTruncation(depthCut: boolean, nameCut: boolean): Truncation {
+  if (!depthCut && !nameCut) return NO_TRUNCATION;
+  const hits: Truncation["hits"] = [];
+  if (nameCut) hits.push({ limit: "maxFrameNameLength", max: MAX_FRAME_NAME });
+  if (depthCut) hits.push({ limit: "maxStackDepth", max: MAX_STACK_DEPTH });
+  return { truncated: true, hits };
+}
+
+/** A growable Float64Array (doubling), for long numeric arrays without per-element JS-array overhead. */
+export class NumList {
+  private buf = new Float64Array(1024);
+  length = 0;
+  push(v: number): void {
+    if (this.length === this.buf.length) {
+      const next = new Float64Array(this.buf.length * 2);
+      next.set(this.buf);
+      this.buf = next;
+    }
+    this.buf[this.length++] = v;
+  }
+  at(i: number): number {
+    return this.buf[i] as number;
+  }
+}
 
 /** Entries per table of one profile (pprof strings, functions, locations, sample types; `.cpuprofile` nodes). More is
  *  E_PARSE. Bounds the index memory to a few tens of MB per table whatever the input (D-115). */

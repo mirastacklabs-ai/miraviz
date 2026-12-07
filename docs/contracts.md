@@ -207,9 +207,10 @@ export type PanelDataset = Dataset | ProfileDiffData;
 // ---------- limits and truncation ----------
 export type LimitName =
   | 'maxSeries' | 'maxPointsPerSeries' | 'maxLogLines' | 'maxSpansPerTrace' | 'maxTracesPerSearch'
-  | 'maxStackDepth';            // fixed profile cap, 100000 frames (D-115); not a FetchLimits field
+  | 'maxStackDepth'             // fixed profile cap, 100000 frames (D-115); not a FetchLimits field
+  | 'maxFrameNameLength';       // fixed profile cap, 1024 code points per frame name (D-115); not a FetchLimits field
 /** The limits that are configurable fields of FetchLimits. */
-export type FetchLimitName = Exclude<LimitName, 'maxStackDepth'>;
+export type FetchLimitName = Exclude<LimitName, 'maxStackDepth' | 'maxFrameNameLength'>;
 export interface Truncation {
   truncated: boolean;                                   // true iff hits.length > 0
   hits: Array<{ limit: LimitName; max: number }>;       // unique by limit, sorted by limit name
@@ -1033,13 +1034,21 @@ PR5 additions (D-115, D-116, D-117):
   zero-length 200 body stays `F_QUERY`.
 - **Deep stacks:** the pprof and `.cpuprofile` adapters keep the root-most 100 000 frames, cut the leaf side and add
   `maxStackDepth` (max 100000) to `truncation.hits`; no `F_QUERY`, no separate sample cap. pprof location ids are read
-  keep-last (the dropped leaf-side ids are not validated). A budget of 10 000 000 frames across all samples drops later
-  samples and flags `maxStackDepth`. Older builds reject snapshots carrying `maxStackDepth`. `LimitName` gains
+  keep-last (the dropped leaf-side ids are not validated). A budget of 2 000 000 frames across all samples drops later
+  new samples and flags `maxStackDepth`. Older builds reject snapshots carrying `maxStackDepth`. `LimitName` gains
   `maxStackDepth`; `FetchLimitName` is the subset configurable in `FetchLimits` (used by trace helpers).
-- **Hostile-input bounds (D-115):** every kept sample is charged its kept stack length against the 10 000 000-frame
-  budget, before its stack is built. pprof tables (strings, functions, locations, sample types) and `.cpuprofile` nodes
-  and distinct child ids are capped at 4 194 304 entries each, `.cpuprofile` samples/timeDeltas at 33 554 432; more is
-  `E_PARSE`. A packed varint over 64 bits is `E_PARSE`.
+- **Hostile-input bounds (D-115):** every kept (distinct) sample is charged its kept stack length + 8 against the
+  2 000 000-frame budget, before its stack is built; once a new sample does not fit, later samples only merge into kept
+  ones. pprof samples with the same walked location sequence merge (values summed, first-seen order), as `.cpuprofile`
+  samples of one node do. pprof tables (strings, functions, locations, sample types) and `.cpuprofile` nodes and
+  distinct child ids are capped at 4 194 304 entries each, `.cpuprofile` samples/timeDeltas at 33 554 432; more is
+  `E_PARSE`. A packed varint over 64 bits is `E_PARSE`. A frame name longer than 1024 code points keeps its first 1024
+  plus `…` and adds `maxFrameNameLength` (max 1024) to `truncation.hits` when a kept stack holds one (`LimitName`
+  gains it; older builds reject such snapshots). `buildFlameTree` builds at most 500 000 nodes
+  (`FLAME_MAX_TREE_NODES`); frames past it are not built, their values stay in the ancestors' totals, and they are
+  counted per sample in the new optional `FlameTree.omitted`, which the drawn `+N frames not drawn` note includes.
+  `shapeOf` and `diff` match stacks by interned frame identity, not string keys; `diff` shares the first-seen stack
+  array (D-44 amended).
 - **Guards:** a non-object `query` is `F_QUERY`; `HttpRequest.extraTimeoutMs` is clamped to ≤ 60 000 ms; the pprof adapter
   destroys its input stream in a `finally`.
 - Integration tests: `tests/integration/profiles/` (profile `profiles` of `scripts/it.sh`).
@@ -1382,6 +1391,7 @@ export interface FlameTree {
   root: FlameNode; unit: ProfileUnit; diff: boolean;
   totals: { value: number; baseline?: number };
   maxDepth: number;
+  omitted?: number;                // frames not built past FLAME_MAX_TREE_NODES, counted per sample (D-115); absent when 0
 }
 export declare function buildFlameTree(d: ProfileData | ProfileDiffData): FlameTree;
 export declare function flameWidgetData(t: FlameTree): FlameWidgetData;                          // §6

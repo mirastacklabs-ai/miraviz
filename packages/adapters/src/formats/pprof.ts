@@ -1,14 +1,16 @@
 import { Readable } from "node:stream";
 import { gunzipSync, constants, createGunzip } from "node:zlib";
 import { MiravizError, protoReader } from "@miraviz/core";
-import type { Adapter, ProfileSample } from "@miraviz/core";
+import type { Adapter, ProfileSample, Truncation } from "@miraviz/core";
 import {
+  MAX_FRAME_NAME,
   MAX_PROFILE_ENTRIES,
   MAX_STACK_DEPTH,
   MAX_TOTAL_FRAMES,
-  NO_TRUNCATION,
-  STACK_DEPTH_TRUNCATION,
+  SAMPLE_FRAME_COST,
   addSafe,
+  cutFrameName,
+  profileTruncation,
   scaled,
   unitInfo,
 } from "./profile-common.js";
@@ -238,6 +240,8 @@ export interface PprofStats {
   stringsDecoded: number;
   /** location lines turned into frames (each location at most once) */
   linesMaterialized: number;
+  /** location ids decoded from sample messages */
+  idsDecoded: number;
 }
 
 /** Decodes a raw (not gzipped) pprof Profile. Memory is linear in the input with small constants: the tables are
@@ -247,7 +251,7 @@ export interface PprofStats {
 export function decodePprof(
   buf: Uint8Array,
   stats?: PprofStats,
-): { samples: ProfileSample[]; unit: "cpu-ns" | "bytes" | "count"; truncated: boolean } {
+): { samples: ProfileSample[]; unit: "cpu-ns" | "bytes" | "count"; truncation: Truncation } {
   if (buf.byteLength > 0xffffffff) throw bad("profile is too large");
   const top = new Scan(buf);
   const s = new Scan(buf);
@@ -355,13 +359,24 @@ export function decodePprof(
   if (nST === 0) throw bad("no sample types");
 
   const dec = new TextDecoder();
-  const strCache = new Map<number, string>();
-  const str = (i: number): string => {
+  // Frame names: decoded once per string index, and only their head: a name is cut to MAX_FRAME_NAME code points
+  // (at most 4 bytes each), so at most 4 * MAX_FRAME_NAME + 4 bytes are ever decoded per name.
+  const NAME_BYTES = 4 * MAX_FRAME_NAME + 4;
+  const nameCache = new Map<number, string>();
+  const cutNames = new Set<string>();
+  const nameOf = (i: number): string => {
     if (!(i >= 0 && i < nStr)) return "";
-    let v = strCache.get(i);
+    let v = nameCache.get(i);
     if (v === undefined) {
-      v = dec.decode(buf.subarray(strStart[i] as number, strEnd[i] as number));
-      strCache.set(i, v);
+      const st = strStart[i] as number;
+      const en = Math.min(strEnd[i] as number, st + NAME_BYTES);
+      const full = dec.decode(buf.subarray(st, en));
+      v = cutFrameName(full);
+      if (v !== full || en < (strEnd[i] as number)) {
+        if (v === full) v = `${full}…`; // unreachable in practice: NAME_BYTES always holds > MAX_FRAME_NAME points
+        cutNames.add(v);
+      }
+      nameCache.set(i, v);
       if (stats) stats.stringsDecoded++;
     }
     return v;
@@ -372,7 +387,14 @@ export function decodePprof(
     const hit = stType.indexOf(defaultType);
     if (hit >= 0) idx = hit;
   }
-  const { unit, scale } = unitInfo(str(stUnit[idx] as number));
+  // The unit names unitInfo knows are short: a longer unit string is unknown (count) and is not decoded.
+  const ui = stUnit[idx] as number;
+  const unitName =
+    ui >= 0 && ui < nStr && (strEnd[ui] as number) - (strStart[ui] as number) <= 64
+      ? dec.decode(buf.subarray(strStart[ui] as number, strEnd[ui] as number))
+      : "";
+  if (stats && unitName !== "") stats.stringsDecoded++;
+  const { unit, scale } = unitInfo(unitName);
 
   const fnIndex = new IdIndex(fnLo, fnHi);
   const locIndex = new IdIndex(locLo, locHi);
@@ -413,24 +435,31 @@ export function decodePprof(
     }
     if (stats) stats.linesMaterialized += got;
     let addr: string | undefined;
-    const out: string[] = [];
-    for (let j = got - 1; j >= 0; j--) {
+    const out = new Array<string>(Math.max(got, 1));
+    for (let j = got - 1, o = 0; j >= 0; j--, o++) {
       const fi = fnIndex.find(lineLo[j] as number, lineHi[j] as number);
-      const name = fi < 0 ? "" : str(fnName[fi] as number);
-      out.push(name !== "" ? name : (addr ??= hex(aLo, aHi)));
+      const name = fi < 0 ? "" : nameOf(fnName[fi] as number);
+      out[o] = name !== "" ? name : (addr ??= hex(aLo, aHi));
     }
-    if (out.length === 0) out.push(hex(aLo, aHi));
+    if (got === 0) out[0] = hex(aLo, aHi);
     frames.set(li, out);
     return out;
   };
 
   const samples: ProfileSample[] = [];
-  let cut = false;
+  let depthCut = false;
+  let nameCut = false;
+  let spent = false; // the frame budget refused a new sample: later samples only merge into kept ones
   let total = 0;
   let frameBudget = MAX_TOTAL_FRAMES;
   const idLo = new Uint32Array(MAX_STACK_DEPTH + 1);
   const idHi = new Uint32Array(MAX_STACK_DEPTH + 1);
   const walk = new Uint32Array(MAX_STACK_DEPTH + 1);
+  // Samples with the same walked location sequence have the same kept stack: they merge (values summed, first-seen
+  // order). Keyed by a hash of the walk, confirmed against the stored walk of each kept sample.
+  const byHash = new Map<number, number[]>();
+  const walks: Uint32Array[] = [];
+  const need = MAX_STACK_DEPTH + 1;
   // Pass 2: the samples, in file order, scanned in place.
   top.reset(0, buf.length);
   while (top.next()) {
@@ -467,16 +496,17 @@ export function decodePprof(
     // The pprof spec allows a short value list: missing values are 0. Values are int64 (two's complement).
     if (vHi >= 0x80000000 || (vLo === 0 && vHi === 0) || nIds === 0) continue;
     if (vHi >= 0x200000) throw bad("sample value is too large");
-    const raw = vHi * 4294967296 + vLo;
+    const value = scaled(vHi * 4294967296 + vLo, scale, unit, "pprof");
 
-    // Location ids are leaf-first. Walking from the root, a sample keeps at most min(MAX_STACK_DEPTH, budget)
-    // frames; one more tells whether it is cut. Each location yields ≥ 1 frame, so only the root-most `need` ids
-    // are decoded; the leaf-side rest is skipped unvalidated (D-115).
-    const need = Math.min(MAX_STACK_DEPTH, frameBudget) + 1;
+    // Location ids are leaf-first. Walking from the root, a sample keeps at most MAX_STACK_DEPTH frames; one more
+    // tells whether it is cut. Each location yields ≥ 1 frame, so only the root-most MAX_STACK_DEPTH + 1 ids are
+    // decoded; the leaf-side rest is skipped unvalidated (D-115).
     const K = Math.min(nIds, need);
     readIdWindow(buf, ss, se, nIds - K, idLo, idHi);
+    if (stats) stats.idsDecoded += K;
     let sum = 0;
     let w = 0;
+    let h = 0x811c9dc5;
     for (let i = K - 1; i >= 0 && sum < need; i--) {
       const li = locIndex.find(idLo[i] as number, idHi[i] as number);
       if (li < 0)
@@ -484,27 +514,61 @@ export function decodePprof(
           `sample references unknown location ${dec64(idLo[i] as number, idHi[i] as number)}`,
         );
       walk[w++] = li;
+      h = Math.imul(h ^ li, 0x01000193);
       sum += Math.max(1, locLines[li] as number);
     }
+    const key = (h >>> 0) * 1048576 + (w & 0xfffff);
+    const bucket = byHash.get(key);
+    let hit = -1;
+    if (bucket !== undefined) {
+      for (const k of bucket) {
+        const kw = walks[k] as Uint32Array;
+        if (kw.length !== w) continue;
+        let same = true;
+        for (let j = 0; j < w && same; j++) same = kw[j] === walk[j];
+        if (same) {
+          hit = k;
+          break;
+        }
+      }
+    }
+    if (hit >= 0) {
+      total = addSafe(total, value, "pprof");
+      (samples[hit] as ProfileSample).value += value;
+      continue;
+    }
+    if (spent) continue;
     const len = Math.min(sum, MAX_STACK_DEPTH);
-    if (len > frameBudget) {
+    if (len + SAMPLE_FRAME_COST > frameBudget) {
       // Total-frames budget across samples (Q02): inlined-line expansion can multiply frames far past the input.
-      cut = true;
-      break;
+      depthCut = true;
+      spent = true;
+      continue;
     }
-    frameBudget -= len;
-    const stack: string[] = [];
-    for (let j = 0; j < w && stack.length < len; j++) {
-      const fr = framesOf(walk[j] as number);
-      const take = Math.min(fr.length, len - stack.length);
-      for (let q = 0; q < take; q++) stack.push(fr[q] as string);
+    frameBudget -= len + SAMPLE_FRAME_COST;
+    let stack: string[];
+    const first = framesOf(walk[0] as number);
+    if (w === 1 && first.length === len)
+      stack = first; // one fully-taken location: share its cached frames
+    else {
+      stack = new Array<string>(len);
+      let o = 0;
+      for (let j = 0; j < w && o < len; j++) {
+        const fr = j === 0 ? first : framesOf(walk[j] as number);
+        const take = Math.min(fr.length, len - o);
+        for (let q = 0; q < take; q++) stack[o++] = fr[q] as string;
+      }
     }
-    if (sum > MAX_STACK_DEPTH) cut = true; // the root-most MAX_STACK_DEPTH frames are kept
-    const value = scaled(raw, scale, unit, "pprof");
+    if (sum > MAX_STACK_DEPTH) depthCut = true; // the root-most MAX_STACK_DEPTH frames are kept
+    if (!nameCut && cutNames.size > 0) for (const f of stack) if (cutNames.has(f)) nameCut = true;
     total = addSafe(total, value, "pprof");
+    const at = samples.length;
     samples.push({ stack, value });
+    walks.push(walk.slice(0, w));
+    if (bucket !== undefined) bucket.push(at);
+    else byHash.set(key, [at]);
   }
-  return { samples, unit, truncated: cut };
+  return { samples, unit, truncation: profileTruncation(depthCut, nameCut) };
 }
 
 /** Tolerant check on a gunzipped prefix: it must start with well-formed Profile fields. */
@@ -643,14 +707,14 @@ export const pprofAdapter: Adapter = {
       }
       parts.length = 0;
     }
-    const { samples, unit, truncated } = decodePprof(buf);
+    const { samples, unit, truncation } = decodePprof(buf);
     return {
       format: "pprof",
       dataset: {
         kind: "profile",
         samples,
         unit,
-        truncation: truncated ? STACK_DEPTH_TRUNCATION : NO_TRUNCATION,
+        truncation,
       },
     };
   },

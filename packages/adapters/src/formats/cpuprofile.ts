@@ -1,14 +1,16 @@
 import { MiravizError, streamJsonArray } from "@miraviz/core";
-import type { Adapter, JsonValue, ProfileSample } from "@miraviz/core";
+import type { Adapter, JsonValue, ProfileSample, Truncation } from "@miraviz/core";
 import {
   MAX_CPUPROFILE_SAMPLES,
   MAX_PROFILE_ENTRIES,
   MAX_STACK_DEPTH,
   MAX_TOTAL_FRAMES,
-  NO_TRUNCATION,
-  STACK_DEPTH_TRUNCATION,
+  NumList,
+  SAMPLE_FRAME_COST,
   addSafe,
+  cutFrameName,
   headText,
+  profileTruncation,
   scaled,
 } from "./profile-common.js";
 
@@ -37,9 +39,10 @@ export const cpuprofileAdapter: Adapter = {
     const names = new Map<number, string>();
     const parent = new Map<number, number>();
     const childParent = new Map<number, number>();
+    const cutNames = new Set<string>();
     let haveNodes = false;
-    const samples: number[] = [];
-    const deltas: number[] = [];
+    const samples = new NumList();
+    const deltas = new NumList();
 
     for await (const ev of streamJsonArray(input, [["nodes"], ["samples"], ["timeDeltas"]], {
       maxBytes: opts.maxBytes,
@@ -56,7 +59,9 @@ export const cpuprofileAdapter: Adapter = {
         }
         const cf = n.callFrame;
         const fn = isObj(cf) && typeof cf.functionName === "string" ? cf.functionName : "";
-        names.set(n.id, fn === "" ? "(anonymous)" : fn);
+        const name = fn === "" ? "(anonymous)" : cutFrameName(fn);
+        if (name !== fn && fn !== "") cutNames.add(name);
+        names.set(n.id, name);
         if (names.size > MAX_PROFILE_ENTRIES) throw bad(`more than ${MAX_PROFILE_ENTRIES} nodes`);
         if (typeof n.parent === "number") parent.set(n.id, n.parent);
         if (Array.isArray(n.children)) {
@@ -89,14 +94,14 @@ export const cpuprofileAdapter: Adapter = {
     }
     if (!haveNodes) throw bad("no nodes");
     if (samples.length !== deltas.length) throw bad("samples and timeDeltas differ in length");
-    const out = cpuprofileSamples({ names, parent, childParent, samples, deltas });
+    const out = cpuprofileSamples({ names, parent, childParent, samples, deltas, cutNames });
     return {
       format: "cpuprofile",
       dataset: {
         kind: "profile",
         samples: out.samples,
         unit: "cpu-ns",
-        truncation: out.truncated ? STACK_DEPTH_TRUNCATION : NO_TRUNCATION,
+        truncation: out.truncation,
       },
     };
   },
@@ -111,8 +116,10 @@ export interface CpuprofileParts {
   /** parent derived from `children` lists (first listing); an explicit `parent` takes precedence */
   childParent: Map<number, number>;
   /** sample node ids and their time deltas (µs), same length */
-  samples: number[];
-  deltas: number[];
+  samples: { length: number; at(i: number): number | undefined };
+  deltas: { length: number; at(i: number): number | undefined };
+  /** frame names that were cut to MAX_FRAME_NAME code points */
+  cutNames?: Set<string>;
 }
 
 /** Work counters for tests (structural bounds, not timing). */
@@ -129,8 +136,10 @@ export interface CpuprofileStats {
 export function cpuprofileSamples(
   p: CpuprofileParts,
   stats?: CpuprofileStats,
-): { samples: ProfileSample[]; truncated: boolean } {
+): { samples: ProfileSample[]; truncation: Truncation } {
   const { names, parent, childParent, samples, deltas } = p;
+  const cutNames = p.cutNames ?? new Set<string>();
+  let nameCut = false;
   const up = (c: number): number | undefined => {
     const e = parent.get(c);
     return e !== undefined ? e : childParent.get(c);
@@ -171,6 +180,7 @@ export function cpuprofileSamples(
     }
     out.reverse();
     stacks.set(anc, out);
+    if (!nameCut && cutNames.size > 0) for (const f of out) if (cutNames.has(f)) nameCut = true;
     if (stats) {
       stats.stacksBuilt++;
       stats.framesBuilt += out.length;
@@ -185,8 +195,8 @@ export function cpuprofileSamples(
   let spent = false;
   let frameBudget = MAX_TOTAL_FRAMES;
   for (let i = 0; i < samples.length; i++) {
-    const id = samples[i] as number;
-    const ns = scaled(deltas[i] as number, 1000, "cpu-ns", "cpuprofile");
+    const id = samples.at(i) as number;
+    const ns = scaled(deltas.at(i) as number, 1000, "cpu-ns", "cpuprofile");
     const r = resolve(id); // also validates the node
     if (ns <= 0) continue;
     const hit = byNode.get(id);
@@ -197,7 +207,7 @@ export function cpuprofileSamples(
     }
     if (spent) continue;
     // Every kept sample is charged its own length, shared array or not: downstream stages walk each sample's stack.
-    const len = Math.min(r.depth, MAX_STACK_DEPTH);
+    const len = Math.min(r.depth, MAX_STACK_DEPTH) + SAMPLE_FRAME_COST;
     if (len > frameBudget) {
       cut = true; // total-frames budget spent: this and later new nodes are dropped, unbuilt (D-115)
       spent = true;
@@ -208,5 +218,5 @@ export function cpuprofileSamples(
     total = addSafe(total, ns, "cpuprofile");
     byNode.set(id, { stack: stackOf(r.anc), value: ns });
   }
-  return { samples: [...byNode.values()], truncated: cut };
+  return { samples: [...byNode.values()], truncation: profileTruncation(cut, nameCut) };
 }

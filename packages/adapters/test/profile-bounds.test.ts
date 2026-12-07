@@ -6,8 +6,13 @@ import { decodePprof, pprofAdapter, readIdWindow } from "../src/formats/pprof.js
 import type { PprofStats } from "../src/formats/pprof.js";
 import { cpuprofileAdapter, cpuprofileSamples } from "../src/formats/cpuprofile.js";
 import type { CpuprofileStats } from "../src/formats/cpuprofile.js";
-import { MAX_PROFILE_ENTRIES } from "../src/formats/profile-common.js";
-import { OPTS, buildPprof, chunks, cpuPprof, packed } from "./helpers.js";
+import {
+  MAX_PROFILE_ENTRIES,
+  MAX_TOTAL_FRAMES,
+  SAMPLE_FRAME_COST,
+  cutFrameName,
+} from "../src/formats/profile-common.js";
+import { OPTS, buildPprof, chunks, cpuPprof, packed, rawLocation, rawSample } from "./helpers.js";
 
 const code = (p: Promise<unknown>) =>
   p.then(
@@ -15,8 +20,20 @@ const code = (p: Promise<unknown>) =>
     (e: { diagnostics: Array<{ code: string }> }) => e.diagnostics[0]?.code,
   );
 const parse = (b: Uint8Array) => pprofAdapter.parse(chunks(b, 1 << 20), OPTS);
-const stats = (): PprofStats => ({ stringsDecoded: 0, linesMaterialized: 0 });
+const stats = (): PprofStats => ({ stringsDecoded: 0, linesMaterialized: 0, idsDecoded: 0 });
 const HIT = [{ limit: "maxStackDepth", max: 100_000 }];
+const NAME_HIT = { limit: "maxFrameNameLength", max: 1024 };
+const KEPT_PER_100K = Math.floor(MAX_TOTAL_FRAMES / (100_000 + SAMPLE_FRAME_COST)); // 19
+/** One sample type (cpu/nanoseconds) and function 1 = "f"; locations and samples are appended raw. */
+const HEAD = (extra: Partial<Parameters<typeof buildPprof>[0]> = {}) =>
+  buildPprof({
+    strings: ["", "cpu", "nanoseconds", "f"],
+    sampleTypes: [[1, 2]],
+    functions: [[1n, 3]],
+    locations: [],
+    samples: [],
+    ...extra,
+  });
 type S = { stack: string[]; value: number };
 
 /** cpuPprof() with one hand-built sample message appended (top-level fields concatenate). */
@@ -25,65 +42,144 @@ const withSample = (fields: Array<{ field: number; value: bigint | Uint8Array }>
 const VALS = { field: 2, value: packed([1n, 5n]) };
 
 describe("pprof bounds", () => {
-  it("(a) a location of 200k lines naming one 64 KB function: one decode, root-most 100k lines, built once", () => {
+  it("(a) 200k lines naming one 64 KB function: one head-only decode, cut name, root-most 100k lines, built once", () => {
     const big = "F".repeat(64 * 1024);
-    const raw = buildPprof({
-      strings: ["", "cpu", "nanoseconds", big],
-      sampleTypes: [[1, 2]],
-      functions: [[1n, 3]],
-      locations: [[1n, 0x10n, new Array<bigint>(200_000).fill(1n)]],
-      samples: Array.from({ length: 150 }, () => ({ locs: [1n], values: [1n] })),
-    });
+    const raw = Buffer.concat([
+      HEAD({ strings: ["", "cpu", "nanoseconds", big] }),
+      rawLocation(1, 1, 200_000),
+      ...Array.from({ length: 150 }, () => rawSample([1], 1)),
+    ]);
     const st = stats();
     const r = decodePprof(raw, st);
-    expect(r.truncated).toBe(true);
-    expect(r.samples).toHaveLength(100); // 100 x 100k = the 10M-frame budget
+    // 150 samples on the same location merge into one; its stack is the location's cached frames.
+    expect(r.samples).toHaveLength(1);
+    expect(r.samples[0]?.value).toBe(150);
     expect(r.samples[0]?.stack).toHaveLength(100_000);
-    expect(r.samples[0]?.stack.every((f) => f === big)).toBe(true);
-    expect(r.samples.reduce((n, s) => n + s.stack.length, 0)).toBeLessThanOrEqual(10_000_000);
+    expect(r.samples[0]?.stack[0]).toBe(`${"F".repeat(1024)}…`);
+    expect(new Set(r.samples[0]?.stack).size).toBe(1);
+    expect(r.truncation.hits).toEqual([NAME_HIT, ...HIT]);
     expect(st.stringsDecoded).toBe(2); // the unit and the one name, each once
     expect(st.linesMaterialized).toBe(100_000); // never the leaf-side 100k, never again per sample
+    expect(st.idsDecoded).toBe(150);
   });
 
-  it("a sample past the remaining budget is dropped whole and stops the walk; kept frames stay within it", () => {
-    const raw = buildPprof({
-      strings: ["", "cpu", "nanoseconds", "f"],
-      sampleTypes: [[1, 2]],
-      functions: [[1n, 3]],
-      locations: [[1n, 1n, new Array<bigint>(60_000).fill(1n)]],
-      samples: Array.from({ length: 200 }, () => ({ locs: [1n], values: [1n] })),
-    });
+  it("Q01: many tiny samples on one location merge into one sample, values summed", () => {
+    const n = 200_000;
+    const raw = Buffer.concat([
+      HEAD(),
+      rawLocation(1, 1, 1),
+      ...Array.from({ length: n }, () => rawSample([1], 3)),
+    ]);
     const st = stats();
     const r = decodePprof(raw, st);
-    expect(r.samples).toHaveLength(166); // floor(10M / 60k)
-    expect(r.samples.reduce((n, s) => n + s.stack.length, 0)).toBe(166 * 60_000);
-    expect(r.truncated).toBe(true);
-    expect(st.linesMaterialized).toBe(60_000);
+    expect(r.samples).toEqual([{ stack: ["f"], value: 3 * n }]);
+    expect(r.truncation.truncated).toBe(false);
+    expect(st.linesMaterialized).toBe(1);
   });
 
-  it("many distinct deep locations: lines built only for kept samples, at most the depth cap each", () => {
-    const n = 10;
-    const raw = buildPprof({
-      strings: ["", "cpu", "nanoseconds", "f"],
-      sampleTypes: [[1, 2]],
-      functions: [[1n, 3]],
-      locations: Array.from({ length: n }, (_, i) => [
-        BigInt(i + 1),
-        1n,
-        new Array<bigint>(150_000).fill(1n),
-      ]) as Array<[bigint, bigint, bigint[]]>,
-      // Each sample: a distinct deep location on top of location 1 (root): 150k + 150k frames → cut to 100k.
-      samples: Array.from({ length: n - 1 }, (_, i) => ({
-        locs: [BigInt(i + 2), 1n],
-        values: [1n],
-      })),
-    });
+  it("Q01: distinct tiny samples each cost len + SAMPLE_FRAME_COST; past the budget they are dropped", () => {
+    const n = 300_000; // distinct 1-line locations, one sample each
+    const parts: Uint8Array[] = [HEAD()];
+    for (let i = 1; i <= n; i++) parts.push(rawLocation(i, 1, 1), rawSample([i], 1));
+    const st = stats();
+    const r = decodePprof(Buffer.concat(parts), st);
+    const kept = Math.floor(MAX_TOTAL_FRAMES / (1 + SAMPLE_FRAME_COST));
+    expect(r.samples).toHaveLength(kept);
+    expect(r.truncation.hits).toEqual(HIT);
+    expect(st.linesMaterialized).toBe(kept); // dropped samples build nothing
+  });
+
+  it("budget: a new sample past it is dropped whole; later duplicates of kept samples still merge", () => {
+    const parts: Uint8Array[] = [HEAD()];
+    for (let i = 1; i <= 25; i++) parts.push(rawLocation(i, 1, 100_000), rawSample([i], 1));
+    parts.push(rawSample([1], 5)); // after the budget is spent: merges into the first sample
+    const st = stats();
+    const r = decodePprof(Buffer.concat(parts), st);
+    expect(r.samples).toHaveLength(KEPT_PER_100K);
+    expect(r.samples[0]?.value).toBe(6);
+    expect(
+      r.samples.reduce((n, s) => n + s.stack.length + SAMPLE_FRAME_COST, 0),
+    ).toBeLessThanOrEqual(MAX_TOTAL_FRAMES);
+    expect(r.truncation.hits).toEqual(HIT);
+    expect(st.linesMaterialized).toBe(KEPT_PER_100K * 100_000);
+  });
+
+  it("a partly used last location: lines built stay within 2x the kept frames", () => {
+    // Each sample: root R (1 line) then a distinct 100k-line leaf location, of which 99 999 lines are kept.
+    const parts: Uint8Array[] = [HEAD(), rawLocation(1, 1, 1)];
+    for (let i = 2; i <= 6; i++) parts.push(rawLocation(i, 1, 100_000), rawSample([i, 1], 1));
+    const st = stats();
+    const r = decodePprof(Buffer.concat(parts), st);
+    const keptFrames = r.samples.reduce((n, s) => n + s.stack.length, 0);
+    expect(r.samples).toHaveLength(5);
+    expect(keptFrames).toBe(500_000);
+    expect(st.linesMaterialized).toBe(1 + 5 * 100_000);
+    expect(st.linesMaterialized).toBeLessThanOrEqual(2 * keptFrames);
+    expect(r.truncation.hits).toEqual(HIT);
+  });
+
+  it("idsDecoded: a 250k-id sample decodes only the root-most MAX_STACK_DEPTH + 1 ids", () => {
+    const locs = new Array<bigint>(250_000).fill(1n);
+    const raw = cpuPprof({ samples: [{ locs, values: [1n, 1n], packed: true }] });
     const st = stats();
     const r = decodePprof(raw, st);
-    // Only the root location (1) is ever reached: 100k frames fill each stack before the leaf location.
-    expect(r.samples).toHaveLength(n - 1);
-    expect(st.linesMaterialized).toBe(100_000);
-    expect(r.truncated).toBe(true);
+    expect(st.idsDecoded).toBe(100_001);
+    expect(r.samples[0]?.stack).toHaveLength(100_000);
+  });
+
+  it("an out-of-range function name index falls back to the hex address", async () => {
+    const raw = buildPprof({
+      strings: ["", "cpu", "nanoseconds"],
+      sampleTypes: [[1, 2]],
+      functions: [[1n, 999]],
+      locations: [[1n, 0x10n, [1n]]],
+      samples: [{ locs: [1n], values: [2n] }],
+    });
+    expect((await parse(raw)).dataset).toMatchObject({ samples: [{ stack: ["0x10"], value: 2 }] });
+  });
+
+  it("frame names over 1024 code points are cut (with …) and flagged only when a kept frame has one", async () => {
+    const long = "é".repeat(2000);
+    const mk = (v: bigint) =>
+      buildPprof({
+        strings: ["", "cpu", "nanoseconds", long, "g"],
+        sampleTypes: [[1, 2]],
+        functions: [
+          [1n, 3],
+          [2n, 4],
+        ],
+        locations: [
+          [1n, 1n, [1n]],
+          [2n, 2n, [2n]],
+        ],
+        samples: [
+          { locs: [1n], values: [v] },
+          { locs: [2n], values: [1n] },
+        ],
+      });
+    const r = await parse(mk(1n));
+    const st = (r.dataset as { samples: S[] }).samples[0]?.stack[0] ?? "";
+    expect(st).toBe(`${"é".repeat(1024)}…`);
+    expect(r.dataset.truncation.hits).toEqual([NAME_HIT]);
+    const quiet = await parse(mk(0n)); // the long-named frame carries no value: not kept, no flag
+    expect(quiet.dataset.truncation.truncated).toBe(false);
+    expect(cutFrameName("😀".repeat(1100))).toBe(`${"😀".repeat(1024)}…`);
+    expect(cutFrameName("😀".repeat(1024))).toBe("😀".repeat(1024));
+  });
+
+  it("values: exactly one per sample type is accepted, one more is E_PARSE (unpacked and packed mixed)", async () => {
+    const ok = withSample([
+      { field: 1, value: 1n },
+      { field: 2, value: 1n },
+      { field: 2, value: packed([5n]) },
+    ]);
+    expect(await code(parse(ok))).toBe("ok");
+    const over = withSample([
+      { field: 1, value: 1n },
+      { field: 2, value: packed([1n, 5n]) },
+      { field: 2, value: 1n },
+    ]);
+    expect(await code(parse(over))).toBe("E_PARSE");
   });
 
   it("packed location ids: truncated, over-long and over-64-bit varints are E_PARSE", async () => {
@@ -209,28 +305,28 @@ function chain(depth: number, under: number, extra: number) {
 const cstats = (): CpuprofileStats => ({ stacksBuilt: 0, framesBuilt: 0 });
 
 describe("cpuprofile bounds", () => {
-  it("(b) 200 siblings at depth 100k: 100 kept, the rest dropped before any stack is built", () => {
+  it("(b) 200 siblings at depth 100k: 19 kept, the rest dropped before any stack is built", () => {
     const c = chain(99_999, 99_999, 200);
     const st = cstats();
     const r = cpuprofileSamples({ ...c, samples: c.leaves, deltas: c.leaves.map(() => 1) }, st);
-    expect(r.samples).toHaveLength(100);
+    expect(r.samples).toHaveLength(KEPT_PER_100K);
     expect(r.samples[0]?.stack).toHaveLength(100_000);
-    expect(r.truncated).toBe(true);
-    expect(st.stacksBuilt).toBe(100);
-    expect(st.framesBuilt).toBe(10_000_000);
+    expect(r.truncation.hits).toEqual(HIT);
+    expect(st.stacksBuilt).toBe(KEPT_PER_100K);
+    expect(st.framesBuilt).toBe(KEPT_PER_100K * 100_000);
   });
 
   it("(c) 1k children at depth 100 001: one shared array, charged per kept sample", () => {
     const c = chain(100_000, 100_000, 1000);
     const st = cstats();
     const r = cpuprofileSamples({ ...c, samples: c.leaves, deltas: c.leaves.map(() => 1) }, st);
-    expect(r.samples).toHaveLength(100); // 100 x 100k frames = the budget
+    expect(r.samples).toHaveLength(KEPT_PER_100K); // (100k + 8) each against the 2M budget
     const first = r.samples[0]?.stack;
     expect(first).toHaveLength(100_000);
     expect(r.samples.every((s) => s.stack === first)).toBe(true);
     expect(st.stacksBuilt).toBe(1);
     expect(st.framesBuilt).toBe(100_000);
-    expect(r.truncated).toBe(true);
+    expect(r.truncation.hits).toEqual(HIT);
   });
 
   it("repeat samples of one node merge without a new charge; budget overflow drops later new nodes only", () => {
@@ -239,11 +335,11 @@ describe("cpuprofile bounds", () => {
     // 150 hits on the deep node (one output sample), then three shallow leaves: nothing is cut.
     const samples = [...new Array<number>(150).fill(deep), ...c.leaves];
     const r = cpuprofileSamples({ ...c, samples, deltas: samples.map(() => 1) });
-    expect(r.truncated).toBe(false);
+    expect(r.truncation.truncated).toBe(false);
     expect(r.samples.map((s) => s.value)).toEqual([150_000, 1000, 1000, 1000]);
   });
 
-  it("budget via parse: children at depth 100 001 keep 100 samples sharing one array", async () => {
+  it("budget via parse: children at depth 100 001 keep 19 samples sharing one array", async () => {
     const n = 100_000;
     const nodes: unknown[] = Array.from({ length: n }, (_, i) => ({
       id: i + 1,
@@ -257,9 +353,30 @@ describe("cpuprofile bounds", () => {
     const text = JSON.stringify({ nodes, samples: leaves, timeDeltas: leaves.map(() => 1) });
     const r = await cpuprofileAdapter.parse(chunks(text, 1 << 16), OPTS);
     const ss = (r.dataset as { samples: S[] }).samples;
-    expect(ss).toHaveLength(100);
+    expect(ss).toHaveLength(KEPT_PER_100K);
     expect(ss.every((s) => s.stack === ss[0]?.stack)).toBe(true);
     expect(r.dataset.truncation.hits).toEqual(HIT);
+  });
+
+  it("frame names over 1024 code points are cut and flagged only when a kept stack holds one", async () => {
+    const long = "x".repeat(5000);
+    const nodes = [
+      { id: 1, callFrame: { functionName: "root" } },
+      { id: 2, callFrame: { functionName: long }, parent: 1 },
+      { id: 3, callFrame: { functionName: "ok" }, parent: 1 },
+    ];
+    const run = (samples: number[]) =>
+      cpuprofileAdapter.parse(
+        chunks(JSON.stringify({ nodes, samples, timeDeltas: samples.map(() => 1) }), 997),
+        OPTS,
+      );
+    const r = await run([2, 3]);
+    expect((r.dataset as { samples: S[] }).samples[0]?.stack).toEqual([
+      "root",
+      `${"x".repeat(1024)}…`,
+    ]);
+    expect(r.dataset.truncation.hits).toEqual([NAME_HIT]);
+    expect((await run([3])).dataset.truncation.truncated).toBe(false);
   });
 
   it("children lists set the parent (first listing wins; an explicit parent wins)", async () => {

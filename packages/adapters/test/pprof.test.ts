@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { pprofAdapter } from "../src/formats/pprof.js";
-import { OPTS, buildPprof, chunks, cpuPprof, gz, one } from "./helpers.js";
+import { protoWrite } from "@miraviz/core";
+import { OPTS, buildPprof, chunks, cpuPprof, gz, one, packed, rawLocation } from "./helpers.js";
 
 const parse = (b: Uint8Array, opts = OPTS) => pprofAdapter.parse(chunks(b, 13), opts);
 const code = (p: Promise<unknown>) =>
@@ -235,13 +236,25 @@ describe("pprof adapter", () => {
       expect(st).not.toContain("helper");
     });
     it("a total-frames budget stops inlined-line amplification and flags maxStackDepth (Q02)", async () => {
-      const funcs = Array.from({ length: 100_000 }, () => 1n);
-      const locations: Array<[bigint, bigint, bigint[]]> = [[1n, 1n, funcs]];
-      const sample = { locs: [1n], values: [1n, 1n], packed: true };
-      const r = await parse(
-        cpuPprof({ locations, samples: Array.from({ length: 101 }, () => sample) }),
-      );
-      expect((r.dataset as { samples: unknown[] }).samples).toHaveLength(100); // 10M frames kept
+      // 25 distinct 100k-line locations, one sample each: each costs 100 000 + 8 of the 2M-frame budget.
+      const head = cpuPprof({ locations: [], samples: [] });
+      const parts: Uint8Array[] = [head];
+      for (let i = 1; i <= 25; i++) {
+        parts.push(rawLocation(i, 1, 100_000));
+        parts.push(
+          protoWrite([
+            {
+              field: 2,
+              value: protoWrite([
+                { field: 1, value: BigInt(i) },
+                { field: 2, value: packed([1n, 1n]) },
+              ]),
+            },
+          ]),
+        );
+      }
+      const r = await parse(Buffer.concat(parts));
+      expect((r.dataset as { samples: unknown[] }).samples).toHaveLength(19); // floor(2M / 100 008)
       expect(r.dataset.truncation.hits).toEqual([{ limit: "maxStackDepth", max: 100_000 }]);
     }, 60_000);
     it("E_PARSE: sample value that is too large or sums past 2^53", async () => {

@@ -9,7 +9,8 @@ import type {
 
 interface Work {
   node: FlameNode;
-  kids: Map<string, Work>;
+  /** created on the node's first child */
+  kids: Map<string, Work> | undefined;
 }
 
 function mk(name: string, diff: boolean): Work {
@@ -18,8 +19,12 @@ function mk(name: string, diff: boolean): Work {
     node.baselineTotal = 0;
     node.baselineSelf = 0;
   }
-  return { node, kids: new Map() };
+  return { node, kids: undefined };
 }
+
+/** Nodes built for one flame tree (the synthetic root excluded). Frames whose node would pass it are not built: their
+ *  values stay in the ancestors' totals and they are counted (per sample) in `FlameTree.omitted` (D-72, D-115). */
+export const FLAME_MAX_TREE_NODES = 500_000;
 
 const byName = (a: FlameNode, b: FlameNode): number =>
   a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
@@ -29,6 +34,8 @@ export function buildFlameTree(d: ProfileData | ProfileDiffData): FlameTree {
   const diff = d.kind === "profile-diff";
   const root = mk("all", diff);
   let maxDepth = 0;
+  let built = 0;
+  let omitted = 0;
   for (const s of d.samples as ReadonlyArray<{
     stack: string[];
     value: number;
@@ -38,19 +45,29 @@ export function buildFlameTree(d: ProfileData | ProfileDiffData): FlameTree {
     let cur = root;
     cur.node.total += s.value;
     if (diff) cur.node.baselineTotal = (cur.node.baselineTotal ?? 0) + base;
-    for (const frame of s.stack) {
-      let next = cur.kids.get(frame);
+    let placed = true;
+    for (let i = 0; i < s.stack.length; i++) {
+      const frame = s.stack[i] as string;
+      let next = cur.kids?.get(frame);
       if (next === undefined) {
+        if (built >= FLAME_MAX_TREE_NODES) {
+          omitted += s.stack.length - i; // this frame and the rest of the stack are not built
+          placed = false;
+          break;
+        }
+        built++;
         next = mk(frame, diff);
-        cur.kids.set(frame, next);
+        (cur.kids ??= new Map()).set(frame, next);
         cur.node.children.push(next.node);
       }
       cur = next;
       cur.node.total += s.value;
       if (diff) cur.node.baselineTotal = (cur.node.baselineTotal ?? 0) + base;
     }
-    cur.node.self += s.value;
-    if (diff) cur.node.baselineSelf = (cur.node.baselineSelf ?? 0) + base;
+    if (placed) {
+      cur.node.self += s.value;
+      if (diff) cur.node.baselineSelf = (cur.node.baselineSelf ?? 0) + base;
+    }
     if (s.stack.length > maxDepth) maxDepth = s.stack.length;
   }
   const todo: FlameNode[] = [root.node];
@@ -62,7 +79,9 @@ export function buildFlameTree(d: ProfileData | ProfileDiffData): FlameTree {
     d.kind === "profile-diff"
       ? { value: d.totals.value, baseline: d.totals.baseline }
       : { value: root.node.total };
-  return { root: root.node, unit: d.unit, diff, totals, maxDepth };
+  const tree: FlameTree = { root: root.node, unit: d.unit, diff, totals, maxDepth };
+  if (omitted > 0) tree.omitted = omitted;
+  return tree;
 }
 
 /** Caps (contracts §5.7, D-71): rows and frames drawn, for the SVG and the widget data alike. */
@@ -73,7 +92,7 @@ export interface FlameSelection {
   /** Kept frames, breadth-first (by depth, then x order). Parent index is -1 for the root. */
   order: Array<{ n: FlameNode; depth: number; parent: number }>;
   kept: Set<FlameNode>;
-  /** Frames dropped by the depth/frame caps (subtrees included). */
+  /** Frames dropped by the depth/frame caps (subtrees included), plus the frames never built (`FlameTree.omitted`). */
   omitted: number;
   /** Diff only: frames absent from the target (total 0) that are not drawn. */
   baselineOnly: number;
@@ -113,7 +132,7 @@ export function selectFrames(t: FlameTree): FlameSelection {
     kept.add(e.n);
     for (const c of e.n.children) queue.push({ n: c, depth: e.depth + 1, parent: idx });
   }
-  return { order, kept, omitted, baselineOnly };
+  return { order, kept, omitted: omitted + (t.omitted ?? 0), baselineOnly };
 }
 
 /** Pre-order DFS rows of the kept frames: [nameIdx, depth, total, self] (diff adds baselineTotal, baselineSelf). */
