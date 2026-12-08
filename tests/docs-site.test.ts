@@ -133,7 +133,7 @@ describe("docs/site pages", () => {
     expect(text("install.md")).not.toMatch(
       /after the 0\.1\.0 release|not published yet|Until the release|Not usable yet/i,
     );
-    expect(text("install.md")).toContain("npm install -g miraviz");
+    expect(text("install.md")).toContain("npm install -g @mirastacklabs/miraviz");
   });
 });
 

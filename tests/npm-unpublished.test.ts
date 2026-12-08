@@ -1,4 +1,4 @@
-// C5 review Q01 (D-164): the release guard `scripts/npm-unpublished.sh` refuses a version that is already on npm, treats
+// C5 review Q01 (D-164, D-166): the release guard `scripts/npm-unpublished.sh` refuses a version that is already on npm, treats
 // E404 as "not published" and fails on any other registry error. `npm` is a stub on PATH; nothing contacts the registry.
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -9,6 +9,8 @@ import { afterAll, describe, expect, it } from "vitest";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const SCRIPT = join(ROOT, "scripts/npm-unpublished.sh");
+// D-166: the published package is scoped.
+const PKG = "@mirastacklabs/miraviz";
 const bin = mkdtempSync(join(tmpdir(), "miraviz-npm-stub-"));
 afterAll(() => rmSync(bin, { recursive: true, force: true }));
 
@@ -43,48 +45,50 @@ function guard(stub: { out?: string; err?: string; status?: number }, ...args: s
 
 describe("npm-unpublished guard", () => {
   it("passes when the package exists but this version does not (npm view: exit 0, empty output)", () => {
-    const r = guard({ out: "" }, "miraviz", "0.2.0");
+    const r = guard({ out: "" }, PKG, "0.2.0");
     expect(r.status, r.out).toBe(0);
-    expect(r.out).toContain("miraviz@0.2.0 is not on npm");
+    expect(r.out).toContain("@mirastacklabs/miraviz@0.2.0 is not on npm");
   });
 
   it("fails when the version is already published (non-empty output)", () => {
-    const r = guard({ out: "0.1.0" }, "miraviz", "0.1.0");
+    const r = guard({ out: "0.1.0" }, PKG, "0.1.0");
     expect(r.status).toBe(1);
-    expect(r.out).toContain("FAIL miraviz@0.1.0 is already published");
+    expect(r.out).toContain("FAIL @mirastacklabs/miraviz@0.1.0 is already published");
   });
 
   it("passes when the package does not exist (E404)", () => {
     const r = guard(
       {
         status: 1,
-        err: "npm error code E404\nnpm error 404 Not Found - GET https://registry.npmjs.org/miraviz - Not found",
+        err: "npm error code E404\nnpm error 404 Not Found - GET https://registry.npmjs.org/@mirastacklabs%2fmiraviz - Not found",
       },
-      "miraviz",
+      PKG,
       "0.1.0",
     );
     expect(r.status, r.out).toBe(0);
-    expect(r.out).toContain("miraviz@0.1.0 is not on npm");
+    expect(r.out).toContain("@mirastacklabs/miraviz@0.1.0 is not on npm");
   });
 
   it("fails on any other error and prints it (a network error is not 'not published')", () => {
     const r = guard(
       {
         status: 1,
-        err: "npm error code ENOTFOUND\nnpm error network request to https://registry.npmjs.org/miraviz failed",
+        err: "npm error code ENOTFOUND\nnpm error network request to https://registry.npmjs.org/@mirastacklabs%2fmiraviz failed",
       },
-      "miraviz",
+      PKG,
       "0.1.0",
     );
     expect(r.status).toBe(1);
-    expect(r.out).toContain("FAIL npm view miraviz@0.1.0 failed");
+    expect(r.out).toContain("FAIL npm view @mirastacklabs/miraviz@0.1.0 failed");
     expect(r.out).toContain("ENOTFOUND");
   });
 
   it("asks npm for exactly that version and rejects bad arguments", () => {
-    guard({ out: "" }, "miraviz", "0.2.0");
-    expect(readFileSync(join(bin, "args"), "utf8").trim()).toBe("view miraviz@0.2.0 version");
+    guard({ out: "" }, PKG, "0.2.0");
+    expect(readFileSync(join(bin, "args"), "utf8").trim()).toBe(
+      "view @mirastacklabs/miraviz@0.2.0 version",
+    );
     expect(guard({}).status).toBe(2);
-    expect(guard({}, "miraviz").status).toBe(2);
+    expect(guard({}, PKG).status).toBe(2);
   });
 });

@@ -52,7 +52,7 @@ miraviz sources test prom-prod
 
 ## 4. Write a spec and fetch
 
-With Claude (the plugin, available from the first release): `/miraviz:visualize "5xx rate per service, last 6h" --source prom-prod`. Claude writes the spec, runs `fetch`, profiles the snapshot, validates and renders.
+With Claude (the plugin): `/miraviz:visualize "5xx rate per service, last 6h" --source prom-prod`. Claude writes the spec, runs `fetch`, profiles the snapshot, validates and renders.
 
 By hand, a spec names the source and the query. Time is injected by the CLI from `time`:
 

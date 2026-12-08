@@ -29,10 +29,10 @@ works either way.
 
 ## From npm
 
-The CLI installs from the npm package `miraviz`:
+The CLI installs from the npm package `@mirastacklabs/miraviz` (the command is `miraviz`):
 
 ```bash
-npm install -g miraviz
+npm install -g @mirastacklabs/miraviz
 miraviz --version
 ```
 

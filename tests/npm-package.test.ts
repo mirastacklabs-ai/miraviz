@@ -1,4 +1,5 @@
-// C5 (D-159): the shape of the one published package, `miraviz` (the repo root). Nothing here publishes.
+// C5 (D-159, D-166): the shape of the one published package, `@mirastacklabs/miraviz` (the repo root).
+// Nothing here publishes.
 import { spawnSync } from "node:child_process";
 import { statSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -18,9 +19,18 @@ function jobs(wf: string): Record<string, string> {
   return out;
 }
 
+/** The steps of a job: each `- ` item at the steps indentation (six spaces), comment-only lines dropped. */
+function steps(job: string): string[] {
+  const code = job
+    .split("\n")
+    .filter((l) => !/^\s*#/.test(l))
+    .join("\n");
+  return code.split(/^ {6}- /m).slice(1);
+}
+
 describe("npm package", () => {
-  it("is the public CLI package with provenance", () => {
-    expect(pkg.name).toBe("miraviz");
+  it("is the public, scoped CLI package with provenance; the command stays `miraviz` (D-166)", () => {
+    expect(pkg.name).toBe("@mirastacklabs/miraviz");
     expect(pkg.private).toBeUndefined();
     expect(pkg.license).toBe("Apache-2.0");
     expect(pkg.engines.node).toBe(">=22.12");
@@ -53,7 +63,7 @@ describe("npm package", () => {
     expect(statSync(join(ROOT, "plugin/bin/miraviz")).mode & 0o111).not.toBe(0);
   });
 
-  it("keeps every internal package private (only `miraviz` is published)", () => {
+  it("keeps every internal package private (only `@mirastacklabs/miraviz` is published)", () => {
     const dirs = [
       "adapters",
       "cli",
@@ -83,11 +93,11 @@ describe("npm package", () => {
     expect(c.privatePackages).toEqual({ version: false, tag: false });
   });
 
-  it("the release workflow is manual, gated by the `release` environment and uses OIDC, not a token", () => {
+  it("the release workflow is manual, gated by the `release` environment and stages with OIDC or a stage-only token", () => {
     const wf = read(".github/workflows/release.yml");
     expect(wf).toMatch(/^on:\s*\n\s+workflow_dispatch:/m);
     expect(wf).not.toMatch(/^\s+(push|pull_request|schedule|release):/m);
-    expect(wf).not.toMatch(/NPM_TOKEN|NODE_AUTH_TOKEN/);
+    expect(wf).not.toMatch(/NODE_AUTH_TOKEN/);
     // Every `uses:` is pinned to a full commit SHA.
     for (const m of wf.matchAll(/uses:\s*(\S+)/g)) expect(m[1], m[1]).toMatch(/@[0-9a-f]{40}$/);
   });
@@ -127,10 +137,15 @@ describe("npm package", () => {
     expect(publish).toContain("sparse-checkout");
     for (const step of ["actions/download-artifact@", "sha256sum -c", "scripts/npm-unpublished.sh"])
       expect(publish, step).toContain(step);
-    expect(publish).toMatch(/npm publish "\.\/miraviz-\$\{V\}\.tgz" --provenance --access public/);
-    const order = ["sha256sum -c", "run: sh scripts/npm-unpublished.sh", "run: npm publish"].map(
+    // D-166: npm only stages the verified tarball; the maintainer approves it on npmjs.com with 2FA.
+    expect(publish).toContain('npm stage publish "./${TGZ}" --provenance --access public');
+    expect(wf).not.toMatch(/\bnpm publish\b/);
+    expect(publish).toContain("https://www.npmjs.com/settings/mirastacklabs/staged-packages");
+    expect(publish).toContain('sh scripts/npm-unpublished.sh "$NAME" "$V"');
+    const order = ["sha256sum -c", "run: sh scripts/npm-unpublished.sh", "npm stage publish"].map(
       (s) => publish.indexOf(s),
     );
+    expect(order).not.toContain(-1);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     // wiki: after publish; the token is only in its push step, never in a checkout or the build step.
     expect(wiki).toContain("needs: publish");
@@ -141,6 +156,75 @@ describe("npm package", () => {
       /git -c "http\.extraheader=AUTHORIZATION: basic \$auth" push "https:\/\/github\.com\//,
     );
     expect(wf.match(/\bgit\b[^\n#]*\bpush\b/g)).toHaveLength(1); // the push step is the only push
+  });
+
+  it("NPM_TOKEN (optional, first publish only) reaches the stage step alone, via env, into a 0600 userconfig (D-166)", () => {
+    const wf = read(".github/workflows/release.yml");
+    const { publish = "" } = jobs(wf);
+    // The only secrets: GITHUB_TOKEN (wiki push) and NPM_TOKEN (stage step).
+    expect(wf.match(/secrets\.[A-Za-z_]+/g)?.sort()).toEqual([
+      "secrets.GITHUB_TOKEN",
+      "secrets.NPM_TOKEN",
+    ]);
+    const all = Object.values(jobs(wf)).flatMap(steps);
+    const withToken = all.filter((st) => st.includes("NPM_TOKEN"));
+    expect(withToken).toHaveLength(1);
+    const stage = withToken[0] as string;
+    expect(stage).toContain("npm stage publish");
+    expect(steps(publish)).toContain(stage);
+    // Passed through the step's env only, never interpolated into the script, never echoed or traced.
+    expect(stage).toMatch(
+      /^ {8}env:\n(?: {10}\S.*\n)*? {10}NPM_TOKEN: \$\{\{ secrets\.NPM_TOKEN \}\}$/m,
+    );
+    const run = stage.slice(stage.indexOf("run: |"));
+    expect(run).not.toContain("${{");
+    expect(run).not.toMatch(/echo[^\n]*NPM_TOKEN|set -x|cat[^\n]*npmrc/);
+    expect(run).toContain('if [ -n "${NPM_TOKEN:-}" ]; then');
+    expect(run).toMatch(
+      /\( umask 077; printf '[^']*_authToken=%s\\n' "\$NPM_TOKEN" >"\$RUNNER_TEMP\/npmrc" \)/,
+    );
+    expect(run).toContain('export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/npmrc"');
+    expect(stage).not.toContain("with:");
+  });
+
+  it("the tarball name comes from `npm pack --json` and is the scoped one (D-166)", () => {
+    const wf = read(".github/workflows/release.yml");
+    const { build = "", publish = "" } = jobs(wf);
+    expect(wf).not.toMatch(/miraviz-\$/); // no hard-coded unscoped tarball name
+    expect(build).toContain("npm pack --ignore-scripts --json");
+    expect(build).toContain("r[0].filename");
+    for (const out of ["name", "version", "tarball", "sha256"])
+      expect(build, out).toContain(`${out}: \${{ steps.pack.outputs.${out} }}`);
+    expect(publish).toContain("TGZ: ${{ needs.build.outputs.tarball }}");
+    expect(publish).toContain("NAME: ${{ needs.build.outputs.name }}");
+    const r = spawnSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts"], {
+      cwd: ROOT,
+      encoding: "utf8",
+    });
+    expect(r.status, r.stderr).toBe(0);
+    const [packed] = JSON.parse(r.stdout);
+    expect(packed.name).toBe("@mirastacklabs/miraviz");
+    expect(packed.filename).toBe(`mirastacklabs-miraviz-${pkg.version}.tgz`);
+  });
+
+  it("the wiki job checks out and pushes the wiki's default branch, read from its HEAD", () => {
+    const { wiki = "" } = jobs(read(".github/workflows/release.yml"));
+    expect(wiki).toContain(
+      'git ls-remote --symref "https://github.com/${GITHUB_REPOSITORY}.wiki.git" HEAD',
+    );
+    expect(wiki).toContain("ref: ${{ steps.wikihead.outputs.branch }}");
+    expect(wiki).toContain("WIKI_BRANCH: ${{ steps.wikihead.outputs.branch }}");
+    expect(wiki).toContain('"HEAD:refs/heads/${WIKI_BRANCH}"');
+    // Steps run in order: detect, then check out the wiki, then push.
+    const order = [
+      "id: wikihead",
+      "repository: ${{ github.repository }}.wiki",
+      "HEAD:refs/heads/",
+    ].map((s) => wiki.indexOf(s));
+    expect(order).not.toContain(-1);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    // No branch name is assumed.
+    expect(wiki).not.toMatch(/refs\/heads\/(master|main)\b|ref: (master|main)\b/);
   });
 
   it("npm pack lists only the whitelist: no dotfiles, no .miraviz, no tests (Q11)", () => {
