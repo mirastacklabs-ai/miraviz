@@ -3,7 +3,7 @@
 Release plumbing is prepared in the repo (tasks C5 and C5b, D-157, D-159 to D-164, D-166). **Nothing publishes by itself:**
 the release workflow is manual (`workflow_dispatch`), gated by the `release` environment, npm only **stages** the package
 until the maintainer approves it on npmjs.com with 2FA, and each publish (npm, marketplace, wiki) needs a fresh user
-approval. The release version is **0.1.0**.
+approval. The current release version is **0.2.0** (0.1.0 is published; see `CHANGELOG.md`).
 
 ## What a release is
 
@@ -59,7 +59,7 @@ Steps:
 ## Publish steps (each needs the user's approval at the moment of running)
 
 1. Main is green (ci and browser). `git status` is clean on the release commit.
-2. Version. For 0.1.0 the versions are already set. For later releases: add a changeset (`pnpm changeset`) in each PR, then
+2. Version. Add a changeset (`pnpm changeset`) in each PR, then
    in a release PR run `scripts/dev.sh release:version` (= `changeset version` plus `version-sync --write`) and merge it.
 3. **Release wording, in the same release PR.** The docs say the package is not published yet. Flip that wording so it
    reads as released, before the workflow runs: `docs/site/install.md` ("From npm" and "Claude Code plugin" sections:
@@ -92,11 +92,14 @@ Steps:
    `publish` job is re-run, approve or reject the staged version first: a staged but unapproved version is not
    published yet, so the guard lets it through and a second stage of the same version can fail.
 8. Verify: `npm view @mirastacklabs/miraviz version dist.tarball`, the provenance badge on the npm page, then in a clean
-   container `npm install -g @mirastacklabs/miraviz && miraviz --version` (expect 0.1.0) and render an example
+   container `npm install -g @mirastacklabs/miraviz && miraviz --version` (expect the release version) and render an example
    (`miraviz examples copy error-rate`, then `miraviz render`). After the first publish, do one-time setup step 5.
 9. Marketplace: `/plugin marketplace add mirastacklabs-ai/miraviz` and `/plugin install miraviz@miraviz` in Claude Code on a
    clean profile; run `claude plugin validate .` from a clone.
-10. Tag and GitHub release (`v0.1.0`) when the user asks; the workflow does not create either.
+   Also check (D-180 (4), D-139 re-test): on a real GitHub marketplace install, the `miraviz:visualize` and `miraviz:export`
+   skills read their `references/` files without a permission prompt; and in a clean container
+   `npm install -g @mirastacklabs/miraviz` installs `~/.claude/skills/miraviz-*` (D-176..D-179, `miraviz skills status`).
+10. Tag and GitHub release (`v<version>`) when the user asks; the workflow does not create either.
 
 ## Checks and rehearsals that publish nothing
 
