@@ -6,7 +6,18 @@ Claude drives the workflow but never reads raw data or writes chart code; the CL
 Output is deterministic: the same spec, data and version give byte-identical files.
 See the [documentation](docs/site/README.md) to install and get started, and [docs/plan.md](docs/plan.md) for the spec.
 
-Installing the plugin from git is not usable until the first release commit, which includes the built `plugin/bin/miraviz.mjs`.
+## Install
+
+The first release (0.1.0) is pending. After it:
+
+```
+npm install -g miraviz                              # the CLI (Node.js >= 22.12)
+/plugin marketplace add mirastacklabs-ai/miraviz    # inside Claude Code
+/plugin install miraviz@miraviz
+```
+
+Until then, build from a clone (see [Install](docs/site/install.md)). Installing the plugin from git is not usable until the
+release commit, which includes the built `plugin/bin/miraviz.mjs`. Release steps: [docs/release.md](docs/release.md).
 
 ## Development
 

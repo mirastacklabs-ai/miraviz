@@ -2,3 +2,13 @@ miraviz
 Copyright 2026 The miraviz Authors
 
 Licensed under the Apache License, Version 2.0.
+
+The npm package and plugin bundle include Apache ECharts (Apache-2.0), whose NOTICE follows:
+
+Apache ECharts
+Copyright 2017-2024 The Apache Software Foundation
+
+This product includes software developed at
+The Apache Software Foundation (https://www.apache.org/).
+
+Other third-party components and their licences are listed in THIRD_PARTY_NOTICES.md.
