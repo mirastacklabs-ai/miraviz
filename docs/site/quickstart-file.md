@@ -1,8 +1,8 @@
 # Quickstart: a chart from a file
 
 Goal: an interactive HTML chart from a data file, in about 2 minutes after [installing miraviz](install.md). The steps below
-assume `miraviz` is on your `PATH` (`export PATH="/path/to/miraviz/plugin/bin:$PATH"`) or that you call
-`node /path/to/miraviz/plugin/bin/miraviz.mjs` in its place.
+assume `miraviz` is on your `PATH`, which `npm install -g @mirastacklabs/miraviz` does. If you built from source instead, add
+`plugin/bin` to your `PATH` or call `node /path/to/miraviz/plugin/bin/miraviz.mjs` in its place.
 
 ## With Claude (the plugin)
 
@@ -31,10 +31,11 @@ miraviz render error-rate/spec.miraviz.json
 miraviz serve error-rate/spec.html
 ```
 
-`render` writes `spec.html` next to the spec (add `--svg` or `--png` for static images, `--theme dark` for the dark theme).
+`render` writes `spec.html` next to the spec. `--svg` and `--png` select the output formats, so they replace the HTML unless you also pass `--html` (for example `--html --svg`). `--theme dark` picks the dark theme.
 `serve <file.html>` opens a page in your default browser. On a headless machine (no browser, for example over SSH) skip `serve` and open the HTML file directly, or copy it to a machine that has one.
 
-For your own file:
+For your own file (a Prometheus `query_range` response, a CSV and so on; to follow along, use the one the example copied,
+`cp error-rate/data/errors.json .`):
 
 ```bash
 miraviz profile ./errors.json
