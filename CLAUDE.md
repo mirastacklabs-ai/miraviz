@@ -23,7 +23,7 @@ interactive HTML / SVG / PNG. Built entirely by Claude agents, orchestrated from
 ## Non-negotiables from the plan
 - Claude (incl. the skill at runtime) never reads raw data or snapshots and never writes chart code,
   SVG, HTML or numbers. The CLI profiles, validates and renders.
-- `render` never touches the network. Network access only in `fetch`, `sources test`, `serve --live`.
+- `render` never touches the network. Network access only in `fetch`, `sources test`, `sources discover` (D-168), `serve --live`.
 - Determinism: same spec + data + version gives byte-identical output. No `Date.now()`, no randomness,
   stable ordering. Enforced by golden tests.
 - Snapshot HTML: no network, strict CSP. Live page: `connect-src 'self'` only. Live server: 127.0.0.1,

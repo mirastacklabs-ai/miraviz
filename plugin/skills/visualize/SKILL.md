@@ -40,8 +40,8 @@ Request: $ARGUMENTS
 installs it globally. (2) Only if `miraviz` is not found and the path in this command is absolute (the plugin filled it
 in): `node ${CLAUDE_PLUGIN_ROOT}/bin/miraviz.mjs <args>` (Node 22.12 or newer). (3) Otherwise stop and tell the user to
 run `npm install -g @mirastacklabs/miraviz`. Never run the CLI any other way.
-Use `--json` on every command you parse. `render` never touches the network; only `fetch`, `sources test` and
-`serve --live` do (the user can run `miraviz sources test <name>` to check a source; you cannot).
+Use `--json` on every command you parse. `render` never touches the network; only `fetch`, `sources test`,
+`sources discover` and `serve --live` do (the user can run `miraviz sources test <name>` to check a source; you cannot).
 
 ## Workflow
 
@@ -136,7 +136,7 @@ reads, or spec changes).
 
 Output: `{ ok, valid, errorCount, warningCount, diagnostics: [{ code, severity, pointer, message, suggestion?, file? }], truncated }`.
 Exit codes: 0 ok (warnings allowed), 1 spec errors, 2 input errors (file, format, path), 3 internal; 4 (backend
-error) comes from `fetch` (and `sources test`), never from `validate`, `render` or `profile`.
+error) comes from `fetch` (and `sources test`, `sources discover`), never from `validate`, `render` or `profile`.
 
 1. Fix errors first, in the order given (sorted by pointer). `pointer` is an RFC 6901 path into the spec
    (`/panels/0/chart`); `suggestion` is usually the exact fix.
