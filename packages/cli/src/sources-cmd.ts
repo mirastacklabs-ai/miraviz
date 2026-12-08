@@ -36,6 +36,11 @@ export interface Deps {
   untilShutdown?: () => Promise<void>;
   /** examples: replaces the bundled examples directory. */
   examplesDir?: string;
+  /** skills (D3): replaces `process.env` (CLAUDE_CONFIG_DIR), the home directory, the skills source and the user id. */
+  hostEnv?: Record<string, string | undefined>;
+  home?: string;
+  skillsSrc?: string;
+  uid?: number | null;
   /** Replaces pipeline stages that have not landed in the CLI yet (tests inject fakes; production passes none). */
   stages?: Partial<PipelineDeps>;
 }

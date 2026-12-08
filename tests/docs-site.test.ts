@@ -297,7 +297,7 @@ describe("commands shown in the docs", () => {
           continue;
         }
         const usageWords = new Set(u.split(/[\s|[\]<>]+/).filter(Boolean));
-        if (["sources", "examples"].includes(first) && !usageWords.has(words[1] ?? "")) {
+        if (["sources", "examples", "skills"].includes(first) && !usageWords.has(words[1] ?? "")) {
           bad.push(`${page}: ${cmd} (unknown subcommand)`);
         }
         words.forEach((w, i) => {

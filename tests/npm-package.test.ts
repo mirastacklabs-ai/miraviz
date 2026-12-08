@@ -40,12 +40,15 @@ describe("npm package", () => {
     expect(pkg.keywords.length).toBeGreaterThan(3);
   });
 
-  it("ships a whitelist: launcher, bundle, assets, examples and the legal files, nothing else", () => {
+  it("ships a whitelist: launcher, bundle, assets, examples, skills + their installer and the legal files, nothing else", () => {
     expect(pkg.files).toEqual([
       "plugin/bin/miraviz",
       "plugin/bin/miraviz.mjs",
       "plugin/bin/assets/",
       "plugin/examples/",
+      "plugin/skills/", // D3 (D-168): the skills the postinstall copies
+      "packages/cli/scripts/postinstall.mjs",
+      "packages/cli/scripts/skills.mjs",
       "README.md",
       "LICENSE",
       "NOTICE",
@@ -57,10 +60,52 @@ describe("npm package", () => {
       "NOTICE",
       "THIRD_PARTY_NOTICES.md",
       "plugin/bin/miraviz",
+      "packages/cli/scripts/postinstall.mjs",
+      "packages/cli/scripts/skills.mjs",
+      "plugin/skills/visualize/SKILL.md",
+      "plugin/skills/export/SKILL.md",
     ]) {
       expect(statSync(join(ROOT, f)).isFile(), f).toBe(true);
     }
     expect(statSync(join(ROOT, "plugin/bin/miraviz")).mode & 0o111).not.toBe(0);
+  });
+
+  it("postinstall is the only npm lifecycle script (D-177; no prepublish/prepare/install hooks)", () => {
+    const LIFECYCLE = [
+      "preinstall",
+      "install",
+      "postinstall",
+      "prepublish",
+      "preprepare",
+      "prepare",
+      "postprepare",
+      "prepublishOnly",
+      "prepack",
+      "postpack",
+      "publish",
+      "postpublish",
+      "preuninstall",
+      "uninstall",
+      "postuninstall",
+      "preversion",
+      "version",
+      "postversion",
+      "dependencies",
+      "prerestart",
+      "restart",
+      "postrestart",
+    ];
+    expect(Object.keys(pkg.scripts).filter((s) => LIFECYCLE.includes(s))).toEqual(["postinstall"]);
+    expect(pkg.scripts.postinstall).toBe("node packages/cli/scripts/postinstall.mjs");
+    // The installer is dependency-free: node built-ins only.
+    for (const f of ["packages/cli/scripts/postinstall.mjs", "packages/cli/scripts/skills.mjs"]) {
+      const imports = [...read(f).matchAll(/(?:from|import\()\s*"([^"]+)"/g)].map((m) => m[1]);
+      expect(
+        imports.filter((i) => !i!.startsWith("node:") && i !== "./skills.mjs"),
+        f,
+      ).toEqual([]);
+      expect(read(f), f).not.toMatch(/\bfetch\(|node:(https?|net|dgram|child_process)/);
+    }
   });
 
   it("keeps every internal package private (only `@mirastacklabs/miraviz` is published)", () => {
@@ -245,6 +290,11 @@ describe("npm package", () => {
       "plugin/bin/miraviz.mjs",
       "plugin/bin/assets/resvg.wasm",
       "plugin/examples/error-rate/spec.miraviz.json",
+      "plugin/skills/visualize/SKILL.md",
+      "plugin/skills/visualize/references/spec-reference.md",
+      "plugin/skills/export/SKILL.md",
+      "packages/cli/scripts/postinstall.mjs",
+      "packages/cli/scripts/skills.mjs",
       "NOTICE",
       "THIRD_PARTY_NOTICES.md",
     ])

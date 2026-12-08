@@ -2168,6 +2168,7 @@ General:
 | `examples copy <name>` (X1) | `--json` | `{ ok: true, dir, files: string[] }`: copies the spec and data into `<cwd>/<name>/` | 0; 2 (`E_USAGE`, `E_FILE_EXISTS`) |
 | `serve <file.html>` (X1) | `--json` | `{ ok: true, file }`: opens the file in the default browser; no server, no network. Spawned with an argv array and **no shell**, always with the absolute path (so it never starts with `-`): macOS `/usr/bin/open <abs>`, Linux `xdg-open <abs>`, Windows `%SystemRoot%\System32\rundll32.exe url.dll,FileProtocolHandler <file:// URL>` (absolute opener paths, D-103) | 0; 2 |
 | `serve --live <spec>` | `--port <n>` (1024–65535, default random), `--no-open`, `--json` | one line `{ ok: true, url, port }` (url = `http://127.0.0.1:<port>/?token=<token>`), then runs until SIGINT/SIGTERM | 0 on signal; 1 spec errors (parse/schema/reference); 2 config/port in use (`E_USAGE`) |
+| `skills install \| uninstall \| status` (D3) | `--json` | `{ ok: true, dir, plugin, skills: Array<{ name, path, state, version? }> }` (`uninstall`: no `plugin`); `skills` is in the order `miraviz-visualize`, `miraviz-export`; `state` is `installed`/`updated` (install), `removed`/`missing`/`unmanaged`/`symlink` (uninstall), `installed`/`outdated`/`missing`/`unmanaged`/`symlink` (status, `version` from the marker) | 0; 2 (`E_USAGE`; `E_PATH`: symlink, relative `CLAUDE_CONFIG_DIR`, permission denied, root in another user's home; `E_FILE_EXISTS`: an unmanaged `miraviz-*` dir or file); 3 `E_INTERNAL` |
 
 Notes:
 - Examples (X1) ship read-only in `plugin/examples/<name>/` (`spec.miraviz.json` + data + `README`), located relative
@@ -2177,6 +2178,26 @@ Notes:
 - `serve <file.html>` (D-97): the path must resolve under cwd (`E_PATH`), be a regular file (`E_FILE_NOT_FOUND`) ending
   in `.html` (else `E_USAGE`). `--help` with `--json` prints `{ ok: true, usage: string[] }` and exits 0.
 - Human output of `profile` is the same summary as `key: value` lines (≤ 4096 bytes).
+- `skills` (D3, D-176..D-179): one installer, `packages/cli/scripts/skills.mjs` (plain Node, built-ins only, no network), shipped in
+  the npm package and bundled into the CLI; the npm `postinstall` is `node packages/cli/scripts/postinstall.mjs`. Target:
+  `<claude-config>/skills/miraviz-<skill>` for `visualize` and `export`, `<claude-config>` = `$CLAUDE_CONFIG_DIR` when
+  non-empty (must be absolute) else `<home>/.claude`. Source: `plugin/skills/<skill>/`, regular non-dot files only (no
+  symlinks). The copy rewrites only the SKILL.md frontmatter `name` to `miraviz-<skill>` and links `](../<skill>/` to
+  `](../miraviz-<skill>/`. A managed copy holds `.miraviz-managed.json` = `{"managedBy":"@mirastacklabs/miraviz","skill","version"}`
+  (a regular file, ≤ 4 KB). Rules: write only in `<claude-config>/skills/miraviz-*` (creating `<claude-config>` and
+  `skills/` when missing); `lstat` `<claude-config>`, `skills/` and the target and refuse any symlink; never replace or
+  remove a directory without our marker; build into `skills/.miraviz-<skill>.tmp-*` (mode 0755) and swap in by rename
+  (old copy renamed aside, then removed; restored if the swap fails); a created parent is lstat-ed again; markers are
+  read with `O_NOFOLLOW`; as root (install and uninstall), refuse when the home, `<claude-config>` or `skills/` exists
+  and is owned by another user. State `symlink` means a symlink or a non-directory (at the target or a parent).
+  `install` never skips for the plugin but notes it; `status` reports `plugin: true` when
+  `<claude-config>/plugins/installed_plugins.json` has a `miraviz@<marketplace>` entry with `scope: "user"`.
+  Postinstall (always exit 0, one line on stdout, control characters replaced): silent in the development checkout
+  (`pnpm-workspace.yaml` present); `MIRAVIZ_SKIP_SKILLS=1` → skip; not global (`npm_config_global` ≠ `true` and
+  `npm_config_location` ≠ `global`) or not a top-level package (more than one `node_modules` in its path, i.e. a
+  dependency of another global package) → hint `npx @mirastacklabs/miraviz skills install`; `CI` set and not `false`/`0`
+  → skip; plugin installed (user scope) → skip; else install. Any problem → `miraviz: warning: Claude Code skills
+  not installed: <message>; <fix>, then run \`miraviz skills install\`.` ("partly installed" when one skill made it).
 
 ---
 

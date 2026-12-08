@@ -18,6 +18,7 @@ import { profileCommand } from "./profile-cmd.js";
 import { serveCommand } from "./serve-cmd.js";
 import { renderCommand } from "./render-cmd.js";
 import { validateCommand } from "./validate-cmd.js";
+import { SKILLS_USAGE, skillsCommand } from "./skills-cmd.js";
 import { canonicalJson, sanitizeText } from "@miraviz/core";
 import { fail, sourcesCommand, type Deps, type Io } from "./sources-cmd.js";
 
@@ -33,6 +34,7 @@ const COMMANDS: Record<string, string> = {
   init: "init <spec> [--from <data-file|source>]",
   examples: "examples list | show <name> | copy <name>",
   serve: "serve <file.html> | serve --live <spec> [--port <n>] [--no-open]",
+  skills: SKILLS_USAGE,
 };
 
 function helpText(): string {
@@ -102,6 +104,7 @@ export async function run(argv: string[], io: Io, deps: Deps = {}): Promise<numb
   if (first === "validate") return validateCommand(args.slice(1), json, io, deps);
   if (first === "init") return initCommand(args.slice(1), json, io, deps);
   if (first === "examples") return examplesCommand(args.slice(1), json, io, deps);
+  if (first === "skills") return skillsCommand(args.slice(1), json, io, deps);
   return fail(io, json, [
     { code: "E_INTERNAL", severity: "error", pointer: "", message: "unreachable command" },
   ]);

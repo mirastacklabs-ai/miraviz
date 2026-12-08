@@ -9,13 +9,15 @@ miraviz render <spec> [--html] [--svg] [--png] [--theme light|dark] [--out <dir>
 miraviz init <spec> [--from <data-file|source>]
 miraviz examples list | show <name> | copy <name>
 miraviz serve <file.html> | serve --live <spec> [--port <n>] [--no-open]
+miraviz skills install | uninstall | status [--json]
 ```
 
 `miraviz --help` prints this list, `miraviz --version` prints the version, and `--help` after a command prints that command's usage.
 
 ## Rules for every command
 
-- All user paths must resolve under the working directory (`E_PATH`), except the `--out` directory.
+- All user paths must resolve under the working directory (`E_PATH`), except the `--out` directory. `skills` writes only
+  in Claude Code's skills directory (see below).
 - Only `fetch`, `sources test`, `sources discover` and `serve --live` use the network.
 - Output is capped: `profile` at 4096 bytes, `validate` at 50 diagnostics, everything else at 16 KiB (lists are cut and `"truncated": true` is added).
 - All text from data and backends is sanitized before it reaches the terminal.
@@ -35,6 +37,7 @@ miraviz serve <file.html> | serve --live <spec> [--port <n>] [--no-open]
 | `examples list\|show\|copy` | Bundled examples; `copy <name>` creates `./<name>/` with the spec and data. |
 | `serve <file.html>` | Opens an HTML file under the working directory in the default browser. No server. |
 | `serve --live <spec>` | Starts the live server on `127.0.0.1`. |
+| `skills install\|uninstall\|status` | Claude Code skills for the npm route: copies `visualize` and `export` to `~/.claude/skills/miraviz-visualize` and `miraviz-export` (or under `$CLAUDE_CONFIG_DIR`), removes those copies, or shows their state. Touches only directories it installed (marker file `.miraviz-managed.json`) and never writes through a symlink. See [Install](install.md#claude-code-skills-from-npm). |
 
 ### Flags
 

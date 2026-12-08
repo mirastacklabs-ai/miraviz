@@ -2,7 +2,7 @@
 name: visualize
 description: Turn observability data (metrics, logs, traces, profiles) from a file or a configured live source (Prometheus, VictoriaMetrics, Loki, VictoriaLogs, Elasticsearch/OpenSearch, Jaeger, Tempo, Zipkin, Pyroscope, pprof) into an interactive HTML chart, SVG or PNG. Use when the user asks to plot, chart, graph, visualize or explain a metric, a latency or error trend, log volume, a trace or a flame graph, from an export file or a source. You write a small JSON spec; the miraviz CLI profiles, validates and renders it.
 argument-hint: <what to show, e.g. "p95 latency per service over the last day" ./latency.json> or <ask> --source <name>
-allowed-tools: Bash(miraviz profile *) Bash(miraviz validate *) Bash(miraviz render *) Bash(miraviz init *) Bash(miraviz examples *) Bash(miraviz sources list *) Bash(miraviz fetch *) Bash(miraviz serve *) Bash(node ${CLAUDE_PLUGIN_ROOT}/bin/miraviz.mjs profile *) Bash(node ${CLAUDE_PLUGIN_ROOT}/bin/miraviz.mjs validate *) Bash(node ${CLAUDE_PLUGIN_ROOT}/bin/miraviz.mjs render *) Bash(node ${CLAUDE_PLUGIN_ROOT}/bin/miraviz.mjs init *) Bash(node ${CLAUDE_PLUGIN_ROOT}/bin/miraviz.mjs examples *) Bash(node ${CLAUDE_PLUGIN_ROOT}/bin/miraviz.mjs sources list *) Bash(node ${CLAUDE_PLUGIN_ROOT}/bin/miraviz.mjs fetch *) Bash(node ${CLAUDE_PLUGIN_ROOT}/bin/miraviz.mjs serve *) Read(*.miraviz.json) Read(~/.claude/plugins/cache/*/miraviz/*/skills/**) Write(*.miraviz.json)
+allowed-tools: Bash(miraviz profile *) Bash(miraviz validate *) Bash(miraviz render *) Bash(miraviz init *) Bash(miraviz examples *) Bash(miraviz sources list *) Bash(miraviz sources discover *) Bash(miraviz fetch *) Bash(miraviz serve *) Bash(node ${CLAUDE_PLUGIN_ROOT}/bin/miraviz.mjs profile *) Bash(node ${CLAUDE_PLUGIN_ROOT}/bin/miraviz.mjs validate *) Bash(node ${CLAUDE_PLUGIN_ROOT}/bin/miraviz.mjs render *) Bash(node ${CLAUDE_PLUGIN_ROOT}/bin/miraviz.mjs init *) Bash(node ${CLAUDE_PLUGIN_ROOT}/bin/miraviz.mjs examples *) Bash(node ${CLAUDE_PLUGIN_ROOT}/bin/miraviz.mjs sources list *) Bash(node ${CLAUDE_PLUGIN_ROOT}/bin/miraviz.mjs sources discover *) Bash(node ${CLAUDE_PLUGIN_ROOT}/bin/miraviz.mjs fetch *) Bash(node ${CLAUDE_PLUGIN_ROOT}/bin/miraviz.mjs serve *) Read(*.miraviz.json) Read(~/.claude/plugins/cache/*/miraviz/*/skills/**) Read(~/.claude/skills/miraviz-*/**) Write(*.miraviz.json)
 ---
 
 # miraviz visualize
@@ -35,7 +35,11 @@ Request: $ARGUMENTS
 10. Do not invent fields. If `validate` says a field is unknown, remove it or use the suggestion. `init` and
     `examples copy` never overwrite (`E_FILE_EXISTS`): pick another name, do not delete the user's files.
 
-If `miraviz` is not found, run `node ${CLAUDE_PLUGIN_ROOT}/bin/miraviz.mjs <args>` instead (Node 22.12 or newer).
+**Running the CLI**, in this order (the same skill ships in the plugin and, via npm, as `/miraviz-visualize`):
+(1) `miraviz <args>`: the plugin puts its own `miraviz` on the Bash `PATH`, and `npm install -g @mirastacklabs/miraviz`
+installs it globally. (2) Only if `miraviz` is not found and the path in this command is absolute (the plugin filled it
+in): `node ${CLAUDE_PLUGIN_ROOT}/bin/miraviz.mjs <args>` (Node 22.12 or newer). (3) Otherwise stop and tell the user to
+run `npm install -g @mirastacklabs/miraviz`. Never run the CLI any other way.
 Use `--json` on every command you parse. `render` never touches the network; only `fetch`, `sources test` and
 `serve --live` do (the user can run `miraviz sources test <name>` to check a source; you cannot).
 
