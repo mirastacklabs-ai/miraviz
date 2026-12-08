@@ -130,7 +130,9 @@ describe("docs/site pages", () => {
   });
 
   it("reads as released (no pre-release wording)", () => {
-    expect(text("install.md")).not.toMatch(/after the 0\.1\.0 release|not published yet|Until the release|Not usable yet/i);
+    expect(text("install.md")).not.toMatch(
+      /after the 0\.1\.0 release|not published yet|Until the release|Not usable yet/i,
+    );
     expect(text("install.md")).toContain("npm install -g miraviz");
   });
 });
