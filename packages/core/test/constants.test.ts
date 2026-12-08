@@ -40,7 +40,7 @@ describe("constants", () => {
   });
   it("has the exact CSP strings", () => {
     expect(CSP_SNAPSHOT).toBe(
-      "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'",
+      "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'",
     );
     expect(CSP_LIVE).toBe(`${CSP_SNAPSHOT}; connect-src 'self'`);
   });
