@@ -54,7 +54,7 @@ No login was needed. In a throwaway container: `npm install -g @anthropic-ai/cla
 - `<plugin>/bin/miraviz --version` prints `0.1.0`; `node <plugin>/bin/miraviz.mjs --version` too; `examples copy` and `render` work from the plugin copy.
 - `miraviz` is not on `PATH` in a plain shell (the skill falls back to `node ${CLAUDE_PLUGIN_ROOT}/bin/miraviz.mjs`, as install.md says).
 
-Not tested: the `/miraviz:visualize` skill, which needs a signed-in Claude session. **Install: pass.**
+Not tested here: the `/miraviz:visualize` skill, which needs a signed-in Claude session. It was tested later headless: see [day0-skill-test.md](day0-skill-test.md). **Install: pass.**
 
 ## Run 4: offline render
 
