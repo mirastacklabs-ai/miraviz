@@ -4,9 +4,9 @@ Goal: an interactive HTML chart from a data file, in about 2 minutes after [inst
 assume `miraviz` is on your `PATH` (`export PATH="/path/to/miraviz/plugin/bin:$PATH"`) or that you call
 `node /path/to/miraviz/plugin/bin/miraviz.mjs` in its place.
 
-## With Claude (the plugin, from the first release)
+## With Claude (the plugin)
 
-This path needs the plugin, which is available from the first release (see [install](install.md)). Until then, use the CLI steps below.
+This path needs the plugin, see [install](install.md). To use the CLI alone, follow the steps below.
 
 ```text
 /miraviz:visualize "5xx rate over time" ./errors.json
