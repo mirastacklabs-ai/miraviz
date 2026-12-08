@@ -165,11 +165,14 @@ function fitDoc(base: Omit<Doc, "names" | "count" | "truncated">, r: DiscoverRes
 
 function humanText(r: DiscoverResult): string {
   let text = "";
+  let size = 0;
   let used = 0;
   for (const n of r.names) {
     const line = `${n}\n`; // names are already sanitized: no controls, escapes, bidi or line breaks
-    if (bytes(text) + bytes(line) > OUT_CAP - 32) break;
+    const b = bytes(line);
+    if (size + b > OUT_CAP - 32) break;
     text += line;
+    size += b;
     used++;
   }
   if (r.truncated || used < r.names.length) text += "truncated: true\n";

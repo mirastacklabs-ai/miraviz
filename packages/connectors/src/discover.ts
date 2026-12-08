@@ -59,8 +59,13 @@ const PROM_LABEL = /^[A-Za-z_][A-Za-z0-9_]{0,255}$/;
 const TEMPO_ATTR = /^[A-Za-z_.][A-Za-z0-9_.:-]{0,255}$/;
 /** contracts §3.5 index pattern (as the elasticsearch connector), used for `--match` on elasticsearch. */
 const INDEX_RE = /^(?!_)[A-Za-z0-9.*,:+-]{1,256}$/;
+/** Control characters, bidi overrides and invisible marks (the §11 sanitizer's classes): refused in user input. */
 // eslint-disable-next-line no-control-regex
-const CONTROL = /[\x00-\x1f\x7f-\x9f]/;
+const CONTROL = /[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069\u200b-\u200f\u2060\u061c]/;
+/** VictoriaLogs fields whose values are log content or ids, not names (Q01): `--kind label-values` refuses them. */
+const VL_DATA_FIELDS = new Set(["_msg", "_time", "_stream", "_stream_id"]);
+/** Largest epoch ms a Date (RFC 3339 range params) can hold. */
+const MAX_RANGE_MS = 8.64e15;
 const MATCH_MAX = 4096;
 const TEXT_MAX = 256;
 const PPROF_PROFILES = ["allocs", "block", "cpu", "goroutine", "heap", "mutex"];
@@ -94,7 +99,13 @@ export function checkDiscoverRequest(
     return `--limit must be an integer from 1 to ${DISCOVER_MAX_LIMIT}`;
   }
   const { fromMs, toMs } = req.range;
-  if (!Number.isFinite(fromMs) || !Number.isFinite(toMs) || fromMs < 0 || toMs <= fromMs) {
+  if (
+    !Number.isFinite(fromMs) ||
+    !Number.isFinite(toMs) ||
+    fromMs < 0 ||
+    toMs > MAX_RANGE_MS ||
+    toMs <= fromMs
+  ) {
     return "--from must be before --to";
   }
   for (const [flag, v, max] of [
@@ -106,10 +117,15 @@ export function checkDiscoverRequest(
     if (v === "" || v.length > max || CONTROL.test(v)) {
       return `${flag} must be 1 to ${max} characters without control characters`;
     }
+    // Some values become a URL path segment: "." and ".." would be refused by the client after validation (Q04).
+    if (v === "." || v === "..") return `${flag} must not be . or ..`;
   }
   if (req.kind === "label-values") {
     if (req.label === undefined) return "--kind label-values needs --label <name>";
     const re = type === "tempo" ? TEMPO_ATTR : type === "victorialogs" ? undefined : PROM_LABEL;
+    if (type === "victorialogs" && VL_DATA_FIELDS.has(req.label)) {
+      return `--label ${req.label} holds log content, not names; list fields with --kind labels and streams with --kind logs`;
+    }
     if (re !== undefined && !re.test(req.label)) {
       return type === "tempo"
         ? "--label must be a TraceQL attribute such as resource.service.name or span.http.method"
@@ -223,7 +239,8 @@ function promData(ctx: Ctx, doc: unknown): RawNames {
   if (data !== undefined && data !== null && !Array.isArray(data))
     throw bad(ctx.source, "data is not a list");
   const more = arr(doc["warnings"]).some((w) => typeof w === "string" && /truncat/i.test(w));
-  return { names: arr(data), more };
+  // Asked for limit + 1: getting more than limit back is exact, whatever cleaning later merges (Q03).
+  return { names: arr(data), more: more || arr(data).length > ctx.req.limit };
 }
 
 // ---------- per connector type ----------
@@ -282,7 +299,12 @@ const victorialogs: Discoverer = async (ctx) => {
   }
   const doc = await getJson(ctx, path, params);
   if (!isObj(doc) || !Array.isArray(doc["values"])) throw bad(ctx.source, "no values list");
-  return { names: doc["values"].map(field("value")), more: false };
+  const values = doc["values"];
+  // field_values and streams were asked for limit + 1 (Q03); field_names returns the whole list.
+  return {
+    names: values.map(field("value")),
+    more: req.kind !== "labels" && values.length > req.limit,
+  };
 };
 
 const elasticsearch: Discoverer = async (ctx) => {
@@ -385,7 +407,10 @@ const tempo: Discoverer = async (ctx) => {
   } else tag = req.label as string;
   const doc = await getJson(ctx, ["api", "v2", "search", "tag", tag, "values"], params);
   if (!isObj(doc) || !Array.isArray(doc["tagValues"])) throw bad(ctx.source, "no tagValues list");
-  return { names: doc["tagValues"].map(field("value")), more: false };
+  return {
+    names: doc["tagValues"].map(field("value")),
+    more: doc["tagValues"].length > req.limit, // asked for limit + 1 (Q03)
+  };
 };
 
 const zipkin: Discoverer = async (ctx) => {
@@ -491,7 +516,21 @@ export async function discover(
   signal.addEventListener("abort", onAbort, { once: true });
   if (signal.aborted) ac.abort();
   try {
-    const raw = await DISCOVERERS[source.type]({ source, http, req, signal: ac.signal });
+    // Every request of the discovery, the Jaeger API detection included, reads at most DISCOVER_MAX_RESPONSE_BYTES (Q02).
+    const capped: HttpClient = {
+      request: (r, s) =>
+        http.request(
+          {
+            ...r,
+            maxBytes: Math.min(
+              r.maxBytes ?? DISCOVER_MAX_RESPONSE_BYTES,
+              DISCOVER_MAX_RESPONSE_BYTES,
+            ),
+          },
+          s,
+        ),
+    };
+    const raw = await DISCOVERERS[source.type]({ source, http: capped, req, signal: ac.signal });
     return finishNames(source, raw, req.limit);
   } catch (e) {
     if (expired && !(isFetchError(e) && e.code === "F_TIMEOUT")) {

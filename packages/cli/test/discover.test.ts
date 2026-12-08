@@ -254,6 +254,10 @@ describe("sources discover: failures", () => {
     await usage(["sources", "discover", "traces", "--match", "x"], /not supported for jaeger/);
     await usage(["sources", "discover", "prom", "--match", "a", "--match", "b"], /given twice/);
     await usage(["sources", "discover", "prom", "--match", "a\u0007b"], /control characters/);
+    await usage(
+      ["sources", "discover", "traces", "--kind", "operations", "--service", ".."],
+      /not be/,
+    );
   });
 
   it("--help prints the usage and exits 0", async () => {

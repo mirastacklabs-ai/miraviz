@@ -20639,7 +20639,9 @@ function createConnectorRuntime(opts) {
 var PROM_LABEL = /^[A-Za-z_][A-Za-z0-9_]{0,255}$/;
 var TEMPO_ATTR = /^[A-Za-z_.][A-Za-z0-9_.:-]{0,255}$/;
 var INDEX_RE2 = /^(?!_)[A-Za-z0-9.*,:+-]{1,256}$/;
-var CONTROL = /[\x00-\x1f\x7f-\x9f]/;
+var CONTROL = /[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069\u200b-\u200f\u2060\u061c]/;
+var VL_DATA_FIELDS = /* @__PURE__ */ new Set(["_msg", "_time", "_stream", "_stream_id"]);
+var MAX_RANGE_MS = 864e13;
 var MATCH_MAX = 4096;
 var TEXT_MAX = 256;
 var PPROF_PROFILES = ["allocs", "block", "cpu", "goroutine", "heap", "mutex"];
@@ -20670,7 +20672,7 @@ function checkDiscoverRequest(type, req) {
     return `--limit must be an integer from 1 to ${DISCOVER_MAX_LIMIT}`;
   }
   const { fromMs, toMs } = req.range;
-  if (!Number.isFinite(fromMs) || !Number.isFinite(toMs) || fromMs < 0 || toMs <= fromMs) {
+  if (!Number.isFinite(fromMs) || !Number.isFinite(toMs) || fromMs < 0 || toMs > MAX_RANGE_MS || toMs <= fromMs) {
     return "--from must be before --to";
   }
   for (const [flag, v, max3] of [
@@ -20682,10 +20684,14 @@ function checkDiscoverRequest(type, req) {
     if (v === "" || v.length > max3 || CONTROL.test(v)) {
       return `${flag} must be 1 to ${max3} characters without control characters`;
     }
+    if (v === "." || v === "..") return `${flag} must not be . or ..`;
   }
   if (req.kind === "label-values") {
     if (req.label === void 0) return "--kind label-values needs --label <name>";
     const re = type === "tempo" ? TEMPO_ATTR : type === "victorialogs" ? void 0 : PROM_LABEL;
+    if (type === "victorialogs" && VL_DATA_FIELDS.has(req.label)) {
+      return `--label ${req.label} holds log content, not names; list fields with --kind labels and streams with --kind logs`;
+    }
     if (re !== void 0 && !re.test(req.label)) {
       return type === "tempo" ? "--label must be a TraceQL attribute such as resource.service.name or span.http.method" : "--label must be a label name ([A-Za-z_][A-Za-z0-9_]*)";
     }
@@ -20776,7 +20782,7 @@ function promData(ctx, doc) {
   if (data2 !== void 0 && data2 !== null && !Array.isArray(data2))
     throw bad12(ctx.source, "data is not a list");
   const more = arr2(doc["warnings"]).some((w) => typeof w === "string" && /truncat/i.test(w));
-  return { names: arr2(data2), more };
+  return { names: arr2(data2), more: more || arr2(data2).length > ctx.req.limit };
 }
 var prometheus = async (ctx) => {
   const { req } = ctx;
@@ -20824,7 +20830,11 @@ var victorialogs = async (ctx) => {
   }
   const doc = await getJson(ctx, path2, params);
   if (!isObj3(doc) || !Array.isArray(doc["values"])) throw bad12(ctx.source, "no values list");
-  return { names: doc["values"].map(field("value")), more: false };
+  const values = doc["values"];
+  return {
+    names: values.map(field("value")),
+    more: req.kind !== "labels" && values.length > req.limit
+  };
 };
 var elasticsearch = async (ctx) => {
   const pattern = ctx.req.match ?? "*";
@@ -20912,7 +20922,11 @@ var tempo = async (ctx) => {
   } else tag = req.label;
   const doc = await getJson(ctx, ["api", "v2", "search", "tag", tag, "values"], params);
   if (!isObj3(doc) || !Array.isArray(doc["tagValues"])) throw bad12(ctx.source, "no tagValues list");
-  return { names: doc["tagValues"].map(field("value")), more: false };
+  return {
+    names: doc["tagValues"].map(field("value")),
+    more: doc["tagValues"].length > req.limit
+    // asked for limit + 1 (Q03)
+  };
 };
 var zipkin = async (ctx) => {
   const doc = ctx.req.kind === "services" ? await getJson(ctx, ["api", "v2", "services"]) : await getJson(ctx, ["api", "v2", "spans"], { serviceName: ctx.req.service });
@@ -21000,7 +21014,19 @@ async function discover(source, http, req, signal) {
   signal.addEventListener("abort", onAbort, { once: true });
   if (signal.aborted) ac.abort();
   try {
-    const raw = await DISCOVERERS[source.type]({ source, http, req, signal: ac.signal });
+    const capped2 = {
+      request: (r, s) => http.request(
+        {
+          ...r,
+          maxBytes: Math.min(
+            r.maxBytes ?? DISCOVER_MAX_RESPONSE_BYTES,
+            DISCOVER_MAX_RESPONSE_BYTES
+          )
+        },
+        s
+      )
+    };
+    const raw = await DISCOVERERS[source.type]({ source, http: capped2, req, signal: ac.signal });
     return finishNames(source, raw, req.limit);
   } catch (e2) {
     if (expired && !(isFetchError(e2) && e2.code === "F_TIMEOUT")) {
@@ -21361,12 +21387,15 @@ function fitDoc(base3, r) {
 }
 function humanText(r) {
   let text = "";
+  let size = 0;
   let used = 0;
   for (const n of r.names) {
     const line = `${n}
 `;
-    if (bytes(text) + bytes(line) > OUT_CAP - 32) break;
+    const b = bytes(line);
+    if (size + b > OUT_CAP - 32) break;
     text += line;
+    size += b;
     used++;
   }
   if (r.truncated || used < r.names.length) text += "truncated: true\n";

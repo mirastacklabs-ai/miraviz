@@ -130,7 +130,7 @@ miraviz sources discover traces --kind operations --service checkout
 | --- | --- | --- |
 | `prometheus` | `metrics`, `labels`, `label-values` | series selector, e.g. `{job="api"}` |
 | `loki` | `labels`, `label-values` | stream selector, e.g. `{service="api"}` |
-| `victorialogs` | `labels` (field names), `label-values` (field values), `logs` (streams) | LogsQL filter (default `*`) |
+| `victorialogs` | `labels` (field names), `label-values` (field values; not `_msg`, `_time`, `_stream`, `_stream_id`), `logs` (streams) | LogsQL filter (default `*`) |
 | `elasticsearch` | `labels` (field names from the mapping), `logs` (indices, aliases, data streams) | index pattern (default `*`) |
 | `jaeger` | `services`, `operations` (needs `--service`) | not supported |
 | `tempo` | `services`, `operations` (`--service` optional), `labels` (tag names such as `span.http.method`), `label-values` | TraceQL |

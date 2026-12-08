@@ -1168,12 +1168,15 @@ Rules:
 - **Validation before any request.** `--label` is a label name `^[A-Za-z_][A-Za-z0-9_]{0,255}$` (prometheus, loki,
   pyroscope), a TraceQL attribute `^[A-Za-z_.][A-Za-z0-9_.:-]{0,255}$` (tempo) or any 1–256 characters without controls
   (victorialogs); `--service` 1–256 characters without controls (jaeger: no `/ ? # \`); `--service` and `--match` are
-  exclusive. A violation is `E_USAGE` in the CLI and `F_QUERY` from `discoverSource` for direct callers.
+  exclusive; none of them may be `.` or `..` or hold control, bidi or invisible characters; victorialogs `label-values`
+  refuses `_msg`, `_time`, `_stream` and `_stream_id` (log content and ids, not names); `range.toMs` ≤ 8.64e15 (D-173).
+  A violation is `E_USAGE` in the CLI and `F_QUERY` from `discoverSource` for direct callers.
 - **Bounds, applied before names are kept or printed.** Each request reads at most
-  `min(DISCOVER_MAX_RESPONSE_BYTES, maxResponseBytes)` decoded bytes (`F_LIMIT` past it) within `timeoutMs`
+  `min(DISCOVER_MAX_RESPONSE_BYTES, maxResponseBytes)` decoded bytes (the Jaeger API detection included; `F_LIMIT` past
+  it) within `timeoutMs`
   (`F_TIMEOUT`); the whole discovery (Jaeger API detection plus the list) has a total deadline of
   `DISCOVER_DEADLINE_FACTOR × timeoutMs` (`F_TIMEOUT`). Backends that can cut their own list are asked for `limit + 1`
-  names, so `truncated` is exact.
+  names, and more than `limit` raw names back flags `truncated` before cleaning can merge any.
 - **Names are untrusted.** Non-string entries are skipped. Each name is scrubbed of every secret of the source (and its
   encoded forms), sanitized (§11: no controls, escape sequences, bidi or invisible characters, whitespace collapsed),
   scrubbed again, then cut to `DISCOVER_NAME_MAX_BYTES` UTF-8 bytes, never inside a code point, ending in `…` when cut.

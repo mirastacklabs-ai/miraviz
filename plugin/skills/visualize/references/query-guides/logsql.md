@@ -12,7 +12,8 @@ miraviz sources discover <source> --kind label-values --label service --json # v
 miraviz sources discover <source> --kind logs --json                         # streams, e.g. {service="checkout"}
 ```
 
-`--match` takes a LogsQL filter (default `*`). Pass the spec's range as `--from`/`--to` when it is not the last hour.
+`--match` takes a LogsQL filter (default `*`). Values of `_msg`, `_time`, `_stream` and `_stream_id` are refused
+(they are log content, not names). Pass the spec's range as `--from`/`--to` when it is not the last hour.
 Use only names from `names`.
 
 ## The `query` object

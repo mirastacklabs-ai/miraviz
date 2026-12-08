@@ -710,6 +710,105 @@ describe("pyroscope", () => {
   });
 });
 
+describe("review fixes (Q01-Q08)", () => {
+  it("Q01: victorialogs label-values refuses fields that hold log content", () => {
+    for (const f of ["_msg", "_time", "_stream", "_stream_id"]) {
+      expect(checkDiscoverRequest("victorialogs", rq("label-values", { label: f }))).toMatch(
+        /holds log content/,
+      );
+    }
+    expect(
+      checkDiscoverRequest("victorialogs", rq("label-values", { label: "level" })),
+    ).toBeUndefined();
+  });
+
+  it("Q04/Q06/Q08: dot segments, bidi and invisible characters, and out-of-range times are refused", () => {
+    expect(checkDiscoverRequest("tempo", rq("label-values", { label: ".." }))).toMatch(
+      /not be \. or \.\./,
+    );
+    expect(checkDiscoverRequest("elasticsearch", rq("labels", { match: "." }))).toMatch(/not be/);
+    expect(checkDiscoverRequest("jaeger", rq("operations", { service: ".." }))).toMatch(/not be/);
+    expect(checkDiscoverRequest("jaeger", rq("operations", { service: "a\u202eb" }))).toMatch(
+      /control/,
+    );
+    expect(checkDiscoverRequest("zipkin", rq("operations", { service: "a\u200bb" }))).toMatch(
+      /control/,
+    );
+    expect(
+      checkDiscoverRequest("victorialogs", rq("labels", { range: { fromMs: 0, toMs: 9e15 } })),
+    ).toMatch(/before --to/);
+  });
+
+  it("Q02: the Jaeger API detection is held to the discovery byte cap too", async () => {
+    const x = harness(
+      [
+        get("/api/v3/services", {
+          status: 200,
+          bodyRepeat: { text: "x".repeat(1024), count: 8193 },
+        }),
+      ],
+      { type: "jaeger" },
+    );
+    const e = await fails(discover(x.source, x.http, rq("services"), sig()));
+    expect(e.code).toBe("F_LIMIT");
+    expect(e.message).toContain("8388608 bytes");
+  });
+
+  it("Q03: limit + 1 raw names flag truncated even when cleaning merges two of them", async () => {
+    const x = harness(
+      [
+        get(
+          "/api/v1/label/job/values",
+          { status: 200, bodyJson: { status: "success", data: ["a", "a\u0001", "b"] } },
+          { ...P_TIME, limit: "3" },
+        ),
+      ],
+      { type: "prometheus" },
+    );
+    const r = await discover(
+      x.source,
+      x.http,
+      rq("label-values", { label: "job", limit: 2 }),
+      sig(),
+    );
+    expect(r).toEqual({ names: ["a", "b"], truncated: true });
+    const y = harness(
+      [
+        get(
+          "/select/logsql/streams",
+          { status: 200, bodyJson: { values: [{ value: "s" }, { value: "s\u200b" }] } },
+          { ...V_TIME, query: "*", limit: "2" },
+        ),
+      ],
+      { type: "victorialogs" },
+    );
+    expect(await discover(y.source, y.http, rq("logs", { limit: 1 }), sig())).toEqual({
+      names: ["s"],
+      truncated: true,
+    });
+  });
+
+  it("Q07: a __proto__ field name in field_caps is plain data", async () => {
+    const x = harness(
+      [
+        get(
+          "/*/_field_caps",
+          {
+            status: 200,
+            body: '{"fields":{"__proto__":{"keyword":{"type":"keyword"}},"constructor":{"text":{"type":"text"}}}}',
+          },
+          { fields: "*", ignore_unavailable: "true", allow_no_indices: "true" },
+        ),
+      ],
+      { type: "elasticsearch" },
+    );
+    const r = await discover(x.source, x.http, rq("labels"), sig());
+    // `__proto__` is skipped by the leading-underscore rule, as data; nothing reaches a prototype.
+    expect(r.names).toEqual(["constructor"]);
+    expect(({} as Record<string, unknown>)["type"]).toBeUndefined();
+  });
+});
+
 describe("pprof-http and discoverSource", () => {
   it("pprof-http lists the fixed profile names without any request", async () => {
     const x = harness([], { type: "pprof-http" });
