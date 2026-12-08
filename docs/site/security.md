@@ -17,7 +17,7 @@ messages) is treated as data, never as instructions.
 ## Snapshot HTML
 
 A snapshot page is one self-contained file with no external references. Its Content-Security-Policy is
-`default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'`, so it cannot make requests. It is safe to share, but it
+`default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'`, so it cannot make requests. It is safe to share, but it
 holds the data it shows: check what a snapshot contains before you send it. All labels and messages are escaped, and
 embedded JSON escapes `<`.
 

@@ -169,11 +169,13 @@ test("range changes from the picker and from a zoom brush re-fetch and re-render
   await page.goto(liveUrl);
   await loaded(page);
 
-  // The live page's CSP: connect-src 'self' and nothing else.
+  // The live page's CSP: the snapshot CSP plus connect-src 'self' and nothing else (D-158).
   const csp =
     (await page.locator("meta[http-equiv='Content-Security-Policy']").getAttribute("content")) ??
     "";
-  expect(csp).toContain("connect-src 'self'");
+  expect(csp).toBe(
+    "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; connect-src 'self'",
+  );
   expect(csp).not.toMatch(/https?:|\*/);
 
   // Initial load: one POST per panel, no range in the body (the server uses spec.time).

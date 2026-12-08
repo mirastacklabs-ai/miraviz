@@ -312,7 +312,7 @@ One self-contained file, works offline, no network requests:
 Interactions: hover tooltips, time-axis zoom/brush, legend toggle, **synced cursor + zoom across time panels**,
 flame graph click-to-zoom + search, waterfall span expand/collapse, log table filter.
 Header shows title, ask, data source, time range. Each panel shows its rationale.
-Target size: ≤ 3 MB typical. Strict CSP meta tag (`default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'`).
+Target size: ≤ 3 MB typical. Strict CSP meta tag (`default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'`, D-158).
 
 ### 10.2 Static SVG / PNG
 - Metric/log charts: ECharts SSR (`renderer: 'svg', ssr: true` → `renderToSVGString()`), no DOM.
@@ -327,7 +327,7 @@ non-deterministic; a snapshot saved from it renders deterministically.
 
 ### 10.4 Live mode (`miraviz serve --live <spec>`)
 - Local Node server on `127.0.0.1`, random port, per-session token in the opened URL.
-- Serves the same HTML template with a live bootstrap; CSP adds `connect-src 'self'` and nothing else.
+- Serves the same HTML template with a live bootstrap; CSP is the snapshot CSP plus `connect-src 'self'` and nothing else (D-158).
 - Page → `POST /api/panels/:id/data { from, to, source? }`. The server looks up the query **from the spec**,
   fetches via the connector, runs adapters + transforms + downsampling, returns the panel payload.
   It never accepts query text, URLs or credentials from the page.
@@ -417,7 +417,7 @@ Task breakdown, parallel schedule, ETAs and live status: [execution.md](executio
 ## 16. Security & safety
 
 - Data and text from files and backends are untrusted: escape all labels/messages in SVG and HTML; JSON embedded via `<script type="application/json">` with `<` escaped.
-- Snapshot HTML has no network access and no external references (CSP enforced). Live HTML may only call its own server (`connect-src 'self'`).
+- Snapshot HTML has no network access and no external references (CSP enforced; `base-uri` and `form-action` are `'none'`, D-158). Live HTML may only call its own server (`connect-src 'self'`).
 - Live server: binds 127.0.0.1 only, random port, per-session token required on every API call, Host header checked
   (DNS rebinding), only executes queries defined in the spec against configured sources (not an open proxy),
   timeouts, response size caps, per-source concurrency limit.

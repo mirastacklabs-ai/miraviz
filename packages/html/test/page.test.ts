@@ -32,10 +32,10 @@ function forGolden(html: string): string {
 describe("cspFor (§5.8)", () => {
   it("returns the exact strings", () => {
     expect(cspFor("snapshot")).toBe(
-      "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'",
+      "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'",
     );
     expect(cspFor("live")).toBe(
-      "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'",
+      "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; connect-src 'self'",
     );
     expect(cspFor("snapshot")).toBe(CSP_SNAPSHOT);
     expect(cspFor("live")).toBe(CSP_LIVE);
