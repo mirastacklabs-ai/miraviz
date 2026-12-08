@@ -9,7 +9,7 @@ data and never writes chart code.
 
 | Goal | Page | Time |
 | --- | --- | --- |
-| Build the CLI, or install it from npm or the marketplace after the 0.1.0 release | [Install](install.md) | a few min |
+| Build the CLI, or install it from npm or the marketplace | [Install](install.md) | a few min |
 | First chart from a file | [Quickstart: file](quickstart-file.md) | about 2 min after install |
 | First live chart from a backend | [Quickstart: live](quickstart-live.md) | about 5 min after install |
 

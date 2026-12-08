@@ -1,0 +1,25 @@
+{
+  "version": "1",
+  "title": "Service logs from Loki",
+  "ask": "How many log lines per level in the last 20 minutes, and what are the newest ones?",
+  "data": { "lines": { "file": "data/lines.snapshot.json" } },
+  "panels": [
+    {
+      "id": "volume",
+      "title": "Log volume by level",
+      "intent": "log-volume",
+      "data": "lines",
+      "transform": [{ "op": "group_by_level", "step": "1m" }],
+      "chart": "bar",
+      "rationale": "Lines per minute, stacked by level, to spot the minutes with errors."
+    },
+    {
+      "id": "lines",
+      "title": "Newest log lines",
+      "intent": "log-table",
+      "data": "lines",
+      "chart": "table",
+      "rationale": "The newest 1,100 lines, newest first, to read what the busy minutes said."
+    }
+  ]
+}

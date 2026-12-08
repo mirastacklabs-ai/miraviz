@@ -1,0 +1,16 @@
+{
+  "version": "1",
+  "title": "Slow traces",
+  "ask": "Which traces took the longest, and when?",
+  "data": { "traces": { "file": "data/traces.json" } },
+  "panels": [
+    {
+      "id": "traces",
+      "title": "Trace duration over time",
+      "intent": "trace-list",
+      "data": "traces",
+      "chart": "scatter",
+      "rationale": "One point per trace shows slow outliers against the time axis."
+    }
+  ]
+}

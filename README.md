@@ -8,16 +8,13 @@ See the [documentation](docs/site/README.md) to install and get started, and [do
 
 ## Install
 
-The first release (0.1.0) is pending. After it:
-
 ```
 npm install -g @mirastacklabs/miraviz               # the `miraviz` CLI (Node.js >= 22.12)
 /plugin marketplace add mirastacklabs-ai/miraviz    # inside Claude Code
 /plugin install miraviz@miraviz
 ```
 
-Until then, build from a clone (see [Install](docs/site/install.md)). Installing the plugin from git is not usable until the
-release commit, which includes the built `plugin/bin/miraviz.mjs`. Release steps: [docs/release.md](docs/release.md).
+Or build from a clone (see [Install](docs/site/install.md)). Release steps: [docs/release.md](docs/release.md).
 
 ## Development
 

@@ -129,9 +129,11 @@ describe("docs/site pages", () => {
     expect(links(readFileSync(join(ROOT, "README.md"), "utf8"))).toContain("docs/site/README.md");
   });
 
-  it("states that npm is not published yet", () => {
-    expect(text("install.md")).toMatch(/after the 0\.1\.0 release/i);
-    expect(text("install.md")).toMatch(/not published yet/i);
+  it("reads as released (no pre-release wording)", () => {
+    expect(text("install.md")).not.toMatch(
+      /after the 0\.1\.0 release|not published yet|Until the release|Not usable yet/i,
+    );
+    expect(text("install.md")).toContain("npm install -g @mirastacklabs/miraviz");
   });
 });
 

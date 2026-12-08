@@ -6,9 +6,9 @@
 - **To run the CLI:** Node.js 22.12 or newer on your machine. The launcher checks the version and says so if it is too old.
 - **For the Claude Code plugin:** Claude Code.
 
-## Build from source (works today)
+## Build from source (alternative)
 
-The 0.1.0 release has not been published, so the bundle is not in git. Build it from a clone:
+To work on miraviz itself, or to run an unreleased commit, build the bundle from a clone:
 
 ```bash
 git clone https://github.com/mirastacklabs-ai/miraviz.git
@@ -27,10 +27,9 @@ miraviz --version
 Without the `PATH` change, call the bundle directly: `node /path/to/miraviz/plugin/bin/miraviz.mjs <args>`. Every `miraviz ...` command in these pages
 works either way.
 
-## From npm (after the 0.1.0 release)
+## From npm
 
-The npm package `@mirastacklabs/miraviz` is not published yet. After the 0.1.0 release the CLI installs with (the command
-is `miraviz`):
+The CLI installs from the npm package `@mirastacklabs/miraviz` (the command is `miraviz`):
 
 ```bash
 npm install -g @mirastacklabs/miraviz
@@ -38,13 +37,12 @@ miraviz --version
 ```
 
 It needs Node.js 22.12 or newer. The package contains the CLI bundle, the launcher, the PNG assets (wasm and fonts) and the
-examples (`miraviz examples list`). Until the release this command does not work; use a source build. Each release is published with
+examples (`miraviz examples list`). Each release is published with
 npm provenance, so `npm audit signatures` can verify where it was built.
 
-## Claude Code plugin (after the 0.1.0 release)
+## Claude Code plugin
 
-Not usable yet: a plugin installed from git has no CLI until the release commit includes the built `plugin/bin/miraviz.mjs`.
-After the 0.1.0 release, install it from inside Claude Code:
+Install it from inside Claude Code:
 
 ```text
 /plugin marketplace add mirastacklabs-ai/miraviz
