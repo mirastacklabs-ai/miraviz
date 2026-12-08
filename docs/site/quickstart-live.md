@@ -2,7 +2,7 @@
 
 Goal: a first chart from a running backend, in about 5 minutes after [installing miraviz](install.md), including source setup.
 You need the URL of a backend (this example uses Prometheus). The steps assume `miraviz` is on your `PATH`
-(`export PATH="/path/to/miraviz/plugin/bin:$PATH"`) or that you call `node /path/to/miraviz/plugin/bin/miraviz.mjs` in its place.
+(`npm install -g @mirastacklabs/miraviz` does that; for a source build, add `plugin/bin` to `PATH` or call `node /path/to/miraviz/plugin/bin/miraviz.mjs`).
 
 ## 1. Describe the source
 
@@ -20,11 +20,13 @@ Create `miraviz.sources.json` in your working directory. It holds URLs and the n
 }
 ```
 
-A backend without authentication needs only `type` and `url`. All connectors and auth options are on the [sources page](sources.md).
+A backend without authentication needs only `type` and `url` (and then you can skip step 2, apart from the `.gitignore` lines). All connectors and auth options are on the [sources page](sources.md).
 
 ## 2. Put the secret in `.env.local`
 
-First make git ignore the secret file and the snapshot directory, and check it:
+First make git ignore the secret file and the snapshot directory. Do this even without authentication: `fetch` warns with
+`W_SNAPSHOTS_NOT_IGNORED` when `.miraviz/` is not ignored. In a directory that is not yet a git repository, run `git init` first
+(`git check-ignore` fails with exit 128 outside a repository):
 
 ```bash
 printf '.env.local\n.miraviz/\n' >> .gitignore

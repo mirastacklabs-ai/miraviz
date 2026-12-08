@@ -49,7 +49,8 @@ Install it from inside Claude Code:
 /plugin install miraviz@miraviz
 ```
 
-The plugin ships the `visualize` skill and the CLI bundle. If `miraviz` is not found on `PATH`, the skill falls back to
+From a shell, the same two steps are `claude plugin marketplace add mirastacklabs-ai/miraviz` and
+`claude plugin install miraviz@miraviz`. Neither needs a login; signing in is needed only to chat with Claude. The plugin ships the `visualize` skill and the CLI bundle. If `miraviz` is not found on `PATH`, the skill falls back to
 `node ${CLAUDE_PLUGIN_ROOT}/bin/miraviz.mjs <args>`. Then ask Claude, for example:
 `/miraviz:visualize "p95 latency per service over the last day" ./latency.json`.
 
