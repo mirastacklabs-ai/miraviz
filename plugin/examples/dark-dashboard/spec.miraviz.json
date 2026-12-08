@@ -1,0 +1,55 @@
+{
+  "version": "1",
+  "title": "Service health (dark)",
+  "ask": "Which service is slow, busy or failing, on a dark screen?",
+  "theme": "dark",
+  "layout": { "columns": 3 },
+  "data": {
+    "latency": { "file": "data/latency.json" },
+    "requests": { "file": "data/requests.json" },
+    "queue": { "file": "data/queue.json" }
+  },
+  "panels": [
+    {
+      "id": "p99",
+      "title": "p99 latency",
+      "intent": "single-value",
+      "data": "latency",
+      "transform": [{ "op": "histogram_quantile", "q": 0.99, "by": ["service"] }],
+      "chart": "stat",
+      "encoding": { "y": { "unit": "seconds" } },
+      "rationale": "The latest p99 per service as one tile each."
+    },
+    {
+      "id": "errors",
+      "title": "5xx responses per second",
+      "intent": "trend",
+      "data": "requests",
+      "transform": [
+        { "op": "filter", "label": "code", "operator": "=", "value": "500" },
+        { "op": "rate" },
+        { "op": "sum", "by": ["service"] }
+      ],
+      "chart": "line",
+      "encoding": { "color": "service" },
+      "rationale": "Counters become a per-second rate so error bursts are visible."
+    },
+    {
+      "id": "queue",
+      "title": "Queue depth",
+      "intent": "trend",
+      "data": "queue",
+      "chart": "area",
+      "encoding": { "color": "service" },
+      "rationale": "A gauge over time, one area per service."
+    },
+    {
+      "id": "spread",
+      "title": "Queue depth spread",
+      "intent": "distribution",
+      "data": "queue",
+      "chart": "boxplot",
+      "rationale": "A box per service shows the median, quartiles and extremes of its queue depth."
+    }
+  ]
+}

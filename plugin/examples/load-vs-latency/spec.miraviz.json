@@ -1,0 +1,30 @@
+{
+  "version": "1",
+  "title": "Load versus latency",
+  "ask": "Does latency climb with load?",
+  "layout": { "columns": 2 },
+  "data": {
+    "rate": { "file": "data/request-rate.json" },
+    "p99": { "file": "data/p99-latency.json" }
+  },
+  "panels": [
+    {
+      "id": "dual",
+      "title": "Request rate and p99 latency",
+      "intent": "correlation",
+      "data": ["rate", "p99"],
+      "chart": "line-dual-axis",
+      "encoding": { "y": { "unit": "requests/s" }, "y2": { "unit": "seconds" } },
+      "rationale": "Rate on the left axis and latency on the right axis share one time axis."
+    },
+    {
+      "id": "scatter",
+      "title": "Latency against load",
+      "intent": "correlation",
+      "data": ["rate", "p99"],
+      "chart": "scatter",
+      "encoding": { "x": { "unit": "requests/s" }, "y": { "unit": "seconds" }, "color": "service" },
+      "rationale": "Each point is one moment: rate on x, latency on y, coloured by service."
+    }
+  ]
+}

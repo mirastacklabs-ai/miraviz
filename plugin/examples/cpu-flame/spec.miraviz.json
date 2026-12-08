@@ -1,0 +1,16 @@
+{
+  "version": "1",
+  "title": "Where the CPU goes",
+  "ask": "Which functions use the most CPU?",
+  "data": { "cpu": { "file": "data/cpu-before.pprof" } },
+  "panels": [
+    {
+      "id": "cpu",
+      "title": "CPU flame graph",
+      "intent": "flame",
+      "data": "cpu",
+      "chart": "flamegraph",
+      "rationale": "A flame graph shows the share of samples per call path."
+    }
+  ]
+}
