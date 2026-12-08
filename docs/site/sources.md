@@ -111,3 +111,37 @@ miraviz sources test <name>
 `list` prints name, type, flavor, URL, auth type and the names of `headers` and `headersEnv` (never values or env-var
 names). `test` sends one probe request and exits 0 on success or 4 on an `F_*` failure (2 on a config error such as a
 disallowed env var).
+
+## Discover names
+
+Before writing a query, list the names the source really has:
+
+```bash
+miraviz sources discover prom-prod                                   # metric names (last hour)
+miraviz sources discover prom-prod --kind labels --match 'http_requests_total'
+miraviz sources discover prom-prod --kind label-values --label service
+miraviz sources discover traces --kind operations --service checkout
+```
+
+`discover` returns names only, never samples, log lines or spans, and writes no file. What each source type lists
+(`--kind`, the first is the default):
+
+| Type | Kinds | `--match` |
+| --- | --- | --- |
+| `prometheus` | `metrics`, `labels`, `label-values` | series selector, e.g. `{job="api"}` |
+| `loki` | `labels`, `label-values` | stream selector, e.g. `{service="api"}` |
+| `victorialogs` | `labels` (field names), `label-values` (field values), `logs` (streams) | LogsQL filter (default `*`) |
+| `elasticsearch` | `labels` (field names from the mapping), `logs` (indices, aliases, data streams) | index pattern (default `*`) |
+| `jaeger` | `services`, `operations` (needs `--service`) | not supported |
+| `tempo` | `services`, `operations` (`--service` optional), `labels` (tag names such as `span.http.method`), `label-values` | TraceQL |
+| `zipkin` | `services`, `operations` (span names, needs `--service`) | not supported |
+| `pyroscope` | `profile-types`, `labels`, `label-values` | label selector, e.g. `{service_name="api"}` |
+| `pprof-http` | `profile-types` (the fixed list `allocs`, `block`, `cpu`, `goroutine`, `heap`, `mutex`; no request) | not supported |
+
+`--label` names the label (field, attribute) for `label-values`. `--from`/`--to` (default `now-1h` to `now`) set the
+time range for backends that take one. Bounds: at most `--limit` names (default 500, max 1000), each name at most 256
+bytes (cut names end with `…`), at most 8 MiB read per request (or the source's `maxResponseBytes` when smaller),
+`timeoutMs` per request and twice that for the whole command; output stays under 16 KiB. `"truncated": true` says more
+names exist: narrow with `--match` or a shorter range. Names are sanitized (control characters, escape sequences and bidi
+marks removed) and any secret value of the source is replaced by `***`. Exit codes are those of `sources test`, plus 2
+for a kind or flag the source type does not support (`E_USAGE`).

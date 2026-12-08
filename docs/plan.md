@@ -46,7 +46,8 @@ Two output modes:
 ```
 /miraviz:visualize "5xx rate per service, last 6h" --source prom-prod
   1. miraviz sources list --json                 → configured sources (names, types; never secrets)
-  2. Claude writes spec: source + query per data entry, default time range
+     miraviz sources discover prom-prod --json   → real metric / label / service names, names only (D-168)
+  2. Claude writes spec: source + query per data entry (discovered names only), default time range
   3. miraviz fetch errors.miraviz.json           → snapshots in .miraviz/snapshots/ (or F_* backend errors)
   4. miraviz profile <snapshot>                  → shape summary
   5. validate → fix query or representation → re-fetch if a query changed
@@ -342,6 +343,7 @@ non-deterministic; a snapshot saved from it renders deterministically.
 ```
 miraviz profile <data-file|snapshot> [--json]
 miraviz sources list | test <name> [--json]            # reads miraviz.sources.json; never prints secrets
+miraviz sources discover <source> [--kind <k>] [--label <l>] [--service <s>] [--match <m>] [--from <t> --to <t>] [--limit <n>]   # names only (D-168)
 miraviz fetch <spec> [--data <id>] [--from <t> --to <t>] [--source <dataId>=<name>]   # writes .miraviz/snapshots/
 miraviz validate <spec> [--json]
 miraviz render <spec> [--html] [--svg] [--png] [--theme light|dark] [--out <dir>]     # no network
@@ -353,13 +355,13 @@ miraviz serve --live <spec> [--port <n>] [--no-open]   # live mode, 127.0.0.1 on
 
 Exit codes: 0 ok, 1 validation error, 2 input error, 3 internal, 4 backend error (fetch/serve).
 `--json` on every command for machine-readable output. All stdout capped (profile ≤ 4 KB, validate ≤ 50 diagnostics).
-Network access happens only in `fetch`, `sources test` and `serve --live`.
+Network access happens only in `fetch`, `sources test`, `sources discover` (D-168: bounded names only, never data, no file written) and `serve --live`.
 
 ## 12. Skills
 
 ### `visualize/SKILL.md`
 - Frontmatter `allowed-tools`: only `Bash(miraviz profile *)`, `Bash(miraviz validate *)`, `Bash(miraviz render *)`,
-  `Bash(miraviz init *)`, `Bash(miraviz examples *)`, `Bash(miraviz sources list *)`, `Bash(miraviz fetch *)`,
+  `Bash(miraviz init *)`, `Bash(miraviz examples *)`, `Bash(miraviz sources list *)`, `Bash(miraviz sources discover *)` (D-168), `Bash(miraviz fetch *)`,
   `Bash(miraviz serve *)`, plus `node ${CLAUDE_PLUGIN_ROOT}/bin/miraviz.mjs ...` equivalents, `Read(*.miraviz.json)`, `Read(~/.claude/plugins/cache/*/miraviz/*/skills/**)` (D-139: limits what is auto-approved to spec files and the skill's own references; any other Read needs explicit user approval, and the hard rules forbid asking for it),
   `Write(*.miraviz.json)`.
 - Hard rules: never Read raw data or snapshot files; never write HTML/SVG/JS; never put credentials in a spec;
@@ -425,6 +427,8 @@ Task breakdown, parallel schedule, ETAs and live status: [execution.md](executio
   only (D-140), never over plain http except to loopback;
   never logged, never sent to the page, never written to specs or snapshots.
 - Snapshots may contain sensitive data: written under `.miraviz/`, and `fetch` warns if that directory is not gitignored.
+- Network access only in `fetch`, `sources test`, `sources discover` and `serve --live` (D-168); `render`, `validate`, `profile` and
+  `init` never open a connection. `sources discover` returns bounded, sanitized, secret-scrubbed names only (contracts §5.2.4).
 - Path handling: CLI reads/writes only under the working directory unless `--out` is given.
 - Size limits on inputs, fetches, series counts and output files, with clear errors.
 

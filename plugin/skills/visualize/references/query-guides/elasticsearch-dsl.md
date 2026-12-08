@@ -4,6 +4,18 @@ For sources of type `elasticsearch` (flavors `elasticsearch` 8-9 and `opensearch
 the request). Signal guide: [logs](../signal-guides/logs.md). Elasticsearch yields log lines only: there are no
 aggregations in this connector.
 
+## Discover names first
+
+Never guess an index, `timeField` or field name. Before writing the query, list the real ones (names only):
+
+```text
+miraviz sources discover <source> --kind logs --json                    # indices, aliases, data streams
+miraviz sources discover <source> --kind labels --match 'logs-*' --json # field names of an index pattern
+```
+
+Pick `timeField` (usually `@timestamp`), `fields.message`, `fields.level` and `fields.labels` from `names`. Prefer the
+`.keyword` variant of a text field for `term` filters and labels.
+
 ## The `query` object
 
 ```json-fragment

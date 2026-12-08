@@ -2,6 +2,18 @@
 
 For sources of type `loki`. Signal guide: [logs](../signal-guides/logs.md).
 
+## Discover names first
+
+Never guess a stream label. Before writing `expr`, list the real labels and values (names only):
+
+```text
+miraviz sources discover <source> --kind labels --json
+miraviz sources discover <source> --kind label-values --label service --json
+miraviz sources discover <source> --kind label-values --label level --match '{service="checkout"}' --json
+```
+
+Pass the spec's range as `--from`/`--to` when it is not the last hour. Build the stream selector only from `names`.
+
 ## The `query` object
 
 ```json-fragment

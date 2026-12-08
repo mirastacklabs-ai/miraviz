@@ -43,7 +43,8 @@ export interface Deps {
 export const OUT_CAP = 16384;
 export const MAX_DIAGNOSTICS = 50;
 
-export const SOURCES_USAGE = "sources list | test <name> [--json]";
+export const SOURCES_USAGE =
+  "sources list | test <name> | discover <source> [--kind metrics|labels|label-values|logs|services|operations|profile-types] [--label <name>] [--service <name>] [--match <selector>] [--from <t> --to <t>] [--limit <n>] [--json]";
 
 export const bytes = (s: string): number => new TextEncoder().encode(s).length;
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -223,7 +224,9 @@ export async function sourcesCommand(
     return usage(
       io,
       json,
-      sub === undefined ? "sources needs list or test" : `unknown sources command '${sub}'`,
+      sub === undefined
+        ? "sources needs list, test or discover"
+        : `unknown sources command '${sanitizeText(sub, 64)}'`,
     );
   } catch (e) {
     return failFrom(e, io, json);

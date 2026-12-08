@@ -1,5 +1,7 @@
 // contracts §1.3, §2, §5.4, §5.8: shared constants.
+import type { DiscoverKind } from "./contracts/connectors.js";
 import type { FetchLimits } from "./contracts/model.js";
+import type { ConnectorType } from "./contracts/spec.js";
 
 /** Fetch limits (plan §5.3). */
 export const DEFAULT_LIMITS: Readonly<FetchLimits> = Object.freeze({
@@ -41,3 +43,26 @@ export const CSP_SNAPSHOT =
   "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'";
 /** The snapshot CSP plus `connect-src 'self'` and nothing else (plan §10.4, A2-Q07, D-158). */
 export const CSP_LIVE = `${CSP_SNAPSHOT}; connect-src 'self'` as const;
+
+/** `sources discover` (D-168, contracts §5.2.4): names returned per call by default, and the most `--limit` allows. */
+export const DISCOVER_DEFAULT_LIMIT = 500 as const;
+export const DISCOVER_MAX_LIMIT = 1000 as const;
+/** UTF-8 bytes per returned name; a longer name is cut (code-point safe) and ends with "…". */
+export const DISCOVER_NAME_MAX_BYTES = 256 as const;
+/** Per-request body ceiling for discovery (min with the source's maxResponseBytes). */
+export const DISCOVER_MAX_RESPONSE_BYTES = 8388608 as const;
+/** A discovery (at most two requests: Jaeger API detection + the list) must finish within this many timeoutMs. */
+export const DISCOVER_DEADLINE_FACTOR = 2 as const;
+/** Kinds each connector type can discover; the first is the default. */
+export const DISCOVER_KINDS: Readonly<Record<ConnectorType, readonly DiscoverKind[]>> =
+  Object.freeze({
+    prometheus: Object.freeze(["metrics", "labels", "label-values"]),
+    loki: Object.freeze(["labels", "label-values"]),
+    victorialogs: Object.freeze(["labels", "label-values", "logs"]),
+    elasticsearch: Object.freeze(["labels", "logs"]),
+    jaeger: Object.freeze(["services", "operations"]),
+    tempo: Object.freeze(["services", "operations", "labels", "label-values"]),
+    zipkin: Object.freeze(["services", "operations"]),
+    pyroscope: Object.freeze(["profile-types", "labels", "label-values"]),
+    "pprof-http": Object.freeze(["profile-types"]),
+  } satisfies Record<ConnectorType, readonly DiscoverKind[]>);

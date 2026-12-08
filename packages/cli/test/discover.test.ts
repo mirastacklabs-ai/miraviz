@@ -1,0 +1,361 @@
+// D2 (D-168, contracts §9): `miraviz sources discover <source>`: flags, exit codes, envelopes, caps, no files written.
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { run } from "../src/index.js";
+
+/** A minimal recorded-HTTP fake (the connectors harness is outside this package, §1.2): global fetch is replaced, each
+ *  call must match the next interaction exactly (path and query), and only *.test hosts are ever answered. */
+interface Interaction {
+  request: { method: "GET"; path: string; query: Record<string, string> };
+  response: { status?: number; bodyJson?: unknown; body?: string; networkError?: string };
+}
+function createFakeFetch({ interactions }: { interactions: Interaction[] }) {
+  const queue = [...interactions];
+  const mismatches: string[] = [];
+  const fetch = async (url: string, init: RequestInit): Promise<Response> => {
+    const u = new URL(url);
+    const want = queue.shift();
+    const query = Object.fromEntries([...u.searchParams.entries()].sort());
+    const wantQuery = Object.fromEntries(Object.entries(want?.request.query ?? {}).sort());
+    if (
+      !u.hostname.endsWith(".test") ||
+      want === undefined ||
+      want.request.method !== init.method ||
+      want.request.path !== u.pathname ||
+      !isDeepStrictEqual(query, wantQuery)
+    ) {
+      mismatches.push(`unexpected ${init.method} ${u.pathname}${u.search}`);
+      throw new TypeError("fetch failed", { cause: { code: "EUNEXPECTED" } });
+    }
+    if (init.redirect !== "manual") mismatches.push("redirects must not be followed");
+    const r = want.response;
+    if (r.networkError !== undefined) {
+      throw new TypeError("fetch failed", { cause: { code: r.networkError } });
+    }
+    const body = r.bodyJson !== undefined ? JSON.stringify(r.bodyJson) : (r.body ?? "");
+    return new Response(body, { status: r.status ?? 200 });
+  };
+  return {
+    fetch,
+    assertDone(): void {
+      expect(mismatches).toEqual([]);
+      expect(queue).toHaveLength(0);
+    },
+  };
+}
+
+const TOKEN = "fake-disc-token-9f1";
+const NOW = Date.UTC(2026, 0, 1, 12, 0, 0);
+const HOUR = { start: String(NOW / 1000 - 3600), end: String(NOW / 1000) };
+let cwd: string;
+
+beforeEach(() => {
+  cwd = mkdtempSync(join(tmpdir(), "miraviz-d2-"));
+  writeFileSync(
+    join(cwd, "miraviz.sources.json"),
+    JSON.stringify({
+      sources: {
+        prom: {
+          type: "prometheus",
+          url: "https://prom.test",
+          auth: { type: "bearer", tokenEnv: "MIRAVIZ_TOK" },
+        },
+        traces: { type: "jaeger", url: "https://jaeger.test" },
+      },
+    }),
+  );
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  rmSync(cwd, { recursive: true, force: true });
+});
+
+const ok = (data: unknown): Interaction["response"] => ({
+  status: 200,
+  bodyJson: { status: "success", data },
+});
+const get = (
+  path: string,
+  query: Record<string, string>,
+  response: Interaction["response"],
+): Interaction => ({ request: { method: "GET", path, query }, response });
+
+async function exec(argv: string[], interactions: Interaction[] = []) {
+  const fake = createFakeFetch({ interactions });
+  vi.stubGlobal("fetch", fake.fetch);
+  let out = "";
+  let err = "";
+  const code = await run(
+    argv,
+    { out: (s) => (out += s), err: (s) => (err += s) },
+    { cwd, env: { MIRAVIZ_TOK: TOKEN }, clock: { nowMs: () => NOW } },
+  );
+  return { code, out, err, fake };
+}
+
+describe("sources discover: success", () => {
+  it("defaults to the type's first kind and the last hour; --json is one document, nothing on stderr", async () => {
+    const r = await exec(
+      ["sources", "discover", "prom", "--json"],
+      [
+        get(
+          "/api/v1/label/__name__/values",
+          { ...HOUR, limit: "501" },
+          ok(["up", "http_requests_total"]),
+        ),
+      ],
+    );
+    r.fake.assertDone();
+    expect(r.code).toBe(0);
+    expect(r.err).toBe("");
+    expect(r.out).toBe(
+      '{"count":2,"kind":"metrics","names":["http_requests_total","up"],"ok":true,"source":"prom","truncated":false,"type":"prometheus"}\n',
+    );
+    expect(readdirSync(cwd)).toEqual(["miraviz.sources.json"]); // never writes a snapshot or any file
+  });
+
+  it("passes --kind, --label, --match, --from/--to and --limit (both flag forms)", async () => {
+    const r = await exec(
+      [
+        "sources",
+        "discover",
+        "prom",
+        "--kind=label-values",
+        "--label",
+        "service",
+        "--match",
+        '{__name__="up"}',
+        "--from",
+        "2026-01-01T00:00:00Z",
+        "--to=2026-01-01T06:00:00Z",
+        "--limit",
+        "2",
+        "--json",
+      ],
+      [
+        get(
+          "/api/v1/label/service/values",
+          {
+            start: "1767225600",
+            end: "1767247200",
+            limit: "3",
+            "match[]": '{__name__="up"}',
+          },
+          ok(["c", "a", "b"]),
+        ),
+      ],
+    );
+    r.fake.assertDone();
+    expect(r.code).toBe(0);
+    expect(JSON.parse(r.out)).toEqual({
+      ok: true,
+      source: "prom",
+      type: "prometheus",
+      kind: "label-values",
+      label: "service",
+      names: ["a", "b"],
+      count: 2,
+      truncated: true,
+    });
+  });
+
+  it("human output: one sanitized name per line, then truncated: true", async () => {
+    const r = await exec(
+      ["sources", "discover", "prom", "--limit", "2"],
+      [get("/api/v1/label/__name__/values", { ...HOUR, limit: "3" }, ok(["b\x1b[31m", "a‮", "c"]))],
+    );
+    expect(r.code).toBe(0);
+    expect(r.out).toBe("a\nb\ntruncated: true\n");
+  });
+
+  it("jaeger operations with --service", async () => {
+    const r = await exec(
+      ["sources", "discover", "traces", "--kind", "operations", "--service", "svc-00", "--json"],
+      [
+        get("/api/v3/services", {}, { status: 200, bodyJson: { services: ["svc-00"] } }),
+        get(
+          "/api/v3/operations",
+          { service: "svc-00" },
+          { status: 200, bodyJson: { operations: [{ name: "GET /checkout" }] } },
+        ),
+      ],
+    );
+    expect(r.code).toBe(0);
+    expect(JSON.parse(r.out)).toMatchObject({
+      kind: "operations",
+      service: "svc-00",
+      names: ["GET /checkout"],
+    });
+  });
+
+  it("stdout stays within 16 KiB: names are cut from the end and truncated is set", async () => {
+    const names = Array.from(
+      { length: 1000 },
+      (_, i) => `${String(i).padStart(4, "0")}${"n".repeat(200)}`,
+    );
+    const resp = [get("/api/v1/label/__name__/values", { ...HOUR, limit: "1001" }, ok(names))];
+    const j = await exec(["sources", "discover", "prom", "--limit", "1000", "--json"], resp);
+    expect(j.code).toBe(0);
+    expect(new TextEncoder().encode(j.out).length).toBeLessThanOrEqual(16384);
+    const doc = JSON.parse(j.out) as { names: string[]; count: number; truncated: boolean };
+    expect(doc.truncated).toBe(true);
+    expect(doc.count).toBe(doc.names.length);
+    expect(doc.names.length).toBeGreaterThan(60);
+    expect(doc.names[0]?.startsWith("0000")).toBe(true);
+    const h = await exec(["sources", "discover", "prom", "--limit", "1000"], resp);
+    expect(new TextEncoder().encode(h.out).length).toBeLessThanOrEqual(16384);
+    expect(h.out.endsWith("truncated: true\n")).toBe(true);
+  });
+});
+
+describe("sources discover: failures", () => {
+  const usage = async (argv: string[], detail: RegExp) => {
+    const r = await exec([...argv, "--json"]);
+    expect(r.code).toBe(2);
+    const doc = JSON.parse(r.out) as {
+      ok: boolean;
+      diagnostics: Array<{ code: string; message: string }>;
+    };
+    expect(doc.ok).toBe(false);
+    expect(doc.diagnostics[0]?.code).toBe("E_USAGE");
+    expect(doc.diagnostics[0]?.message).toMatch(detail);
+    r.fake.assertDone(); // nothing was sent
+  };
+
+  it("usage errors are E_USAGE (exit 2) before any request", async () => {
+    await usage(["sources", "discover"], /needs a source name/);
+    await usage(["sources", "discover", "a", "b"], /exactly one source name/);
+    await usage(["sources", "discover", "prom", "--bogus", "1"], /unknown flag '--bogus'/);
+    await usage(["sources", "discover", "prom", "--kind"], /--kind needs a value/);
+    await usage(["sources", "discover", "prom", "--kind", "spans"], /--kind must be one of/);
+    await usage(["sources", "discover", "prom", "--kind", "services"], /cannot discover services/);
+    await usage(
+      ["sources", "discover", "prom", "--limit", "0"],
+      /--limit must be an integer from 1 to 1000/,
+    );
+    await usage(["sources", "discover", "prom", "--limit", "1001"], /--limit/);
+    await usage(["sources", "discover", "prom", "--limit", "-3"], /--limit needs a value|--limit/);
+    await usage(["sources", "discover", "prom", "--limit", "x"], /--limit/);
+    await usage(["sources", "discover", "prom", "--from", "now-1h"], /together/);
+    await usage(
+      ["sources", "discover", "prom", "--from", "yesterday", "--to", "now"],
+      /--from yesterday/,
+    );
+    await usage(["sources", "discover", "prom", "--from", "now", "--to", "now-1h"], /before --to/);
+    await usage(
+      ["sources", "discover", "prom", "--label", "x"],
+      /only used with --kind label-values/,
+    );
+    await usage(["sources", "discover", "prom", "--kind", "label-values"], /needs --label/);
+    await usage(["sources", "discover", "traces", "--kind", "operations"], /needs --service/);
+    await usage(["sources", "discover", "traces", "--match", "x"], /not supported for jaeger/);
+    await usage(["sources", "discover", "prom", "--match", "a", "--match", "b"], /given twice/);
+    await usage(["sources", "discover", "prom", "--match", "a\u0007b"], /control characters/);
+  });
+
+  it("--help prints the usage and exits 0", async () => {
+    const r = await exec(["sources", "discover", "--help"]);
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("discover <source>");
+    const j = await exec(["sources", "discover", "--help", "--json"]);
+    expect(JSON.parse(j.out).usage[0]).toContain("discover <source>");
+  });
+
+  it("an unknown source is E_SOURCE_UNKNOWN (exit 1) with did-you-mean", async () => {
+    const r = await exec(["sources", "discover", "prm", "--json"]);
+    expect(r.code).toBe(1);
+    expect(JSON.parse(r.out).diagnostics[0]).toMatchObject({
+      code: "E_SOURCE_UNKNOWN",
+      suggestion: expect.stringContaining("prom"),
+    });
+  });
+
+  it("config errors are E_SOURCES_CONFIG (exit 2): missing file, credentials over plain http", async () => {
+    writeFileSync(
+      join(cwd, "miraviz.sources.json"),
+      JSON.stringify({
+        sources: {
+          plain: {
+            type: "prometheus",
+            url: "http://prom.test",
+            auth: { type: "bearer", tokenEnv: "MIRAVIZ_TOK" },
+          },
+        },
+      }),
+    );
+    const p = await exec(["sources", "discover", "plain", "--json"]);
+    expect(p.code).toBe(2);
+    expect(JSON.parse(p.out).diagnostics[0]).toMatchObject({
+      code: "E_SOURCES_CONFIG",
+      pointer: "/sources/plain/url",
+    });
+    rmSync(join(cwd, "miraviz.sources.json"));
+    const m = await exec(["sources", "discover", "prom", "--json"]);
+    expect(m.code).toBe(2);
+    expect(JSON.parse(m.out).diagnostics[0].code).toBe("E_SOURCES_CONFIG");
+  });
+
+  it("backend errors are F_* (exit 4) with discovery advice; the secret never reaches stdout or stderr", async () => {
+    const interactions = [
+      get(
+        "/api/v1/label/__name__/values",
+        { ...HOUR, limit: "501" },
+        { status: 400, body: `bad token ${TOKEN}` },
+      ),
+      get(
+        "/api/v1/label/__name__/values",
+        { ...HOUR, limit: "501" },
+        { status: 200, bodyJson: { status: "error", error: "response too large" } },
+      ),
+      get("/api/v1/label/__name__/values", { ...HOUR, limit: "501" }, { status: 401, body: "" }),
+    ];
+    const fake = createFakeFetch({ interactions });
+    vi.stubGlobal("fetch", fake.fetch);
+    const outs: string[] = [];
+    const codes: number[] = [];
+    for (const json of [true, false, true]) {
+      let out = "";
+      let err = "";
+      codes.push(
+        await run(
+          ["sources", "discover", "prom", ...(json ? ["--json"] : [])],
+          { out: (s) => (out += s), err: (s) => (err += s) },
+          { cwd, env: { MIRAVIZ_TOK: TOKEN }, clock: { nowMs: () => NOW } },
+        ),
+      );
+      outs.push(out + err);
+    }
+    expect(codes).toEqual([4, 4, 4]);
+    expect(outs.join("")).not.toContain(TOKEN);
+    expect(JSON.parse(outs[0] as string).diagnostics[0]).toMatchObject({
+      code: "F_QUERY",
+      message: "prom: query failed: bad token ***",
+      suggestion: "check --match, --label and --service for this source type (see the query guide)",
+    });
+    expect(outs[1]).toMatch(/^error F_LIMIT #: prom: response exceeds backend limit/);
+    expect(outs[1]).toContain("narrow the list with --match or a shorter --from/--to");
+    expect(JSON.parse(outs[2] as string).diagnostics[0].code).toBe("F_AUTH");
+    fake.assertDone();
+  });
+
+  it("an unreachable backend suggests sources test", async () => {
+    const r = await exec(
+      ["sources", "discover", "prom", "--json"],
+      [
+        get(
+          "/api/v1/label/__name__/values",
+          { ...HOUR, limit: "501" },
+          { networkError: "ECONNREFUSED" },
+        ),
+      ],
+    );
+    expect(r.code).toBe(4);
+    expect(JSON.parse(r.out).diagnostics[0]).toMatchObject({
+      code: "F_UNREACHABLE",
+      suggestion: "check the url and that the backend is running; miraviz sources test prom",
+    });
+  });
+});

@@ -48,7 +48,7 @@ All packages are `@miraviz/<dir>` under `packages/<dir>`. TypeScript ESM, built 
 | `@miraviz/adapters` | Format detection and streaming parsers → normalized model, metric type and unit inference. Re-exports the model types from core, so the plan §5.1 import location holds | `ADAPTERS`, `detectFormat`, `parseFile`, `parseStream`, `inferMetricType`, model types |
 | `@miraviz/transform` | The closed set of transform ops (plan §8), LTTB downsampling | `TRANSFORMS`, `applyTransforms`, `shapeOf`, `downsample`, `lttb` |
 | `@miraviz/profile` | Shape summaries (≤ 4 KB) for all four kinds; message templates | `summarize`, `messageTemplate` |
-| `@miraviz/connectors` | Shared HTTP client (auth, timeouts, byte caps, `F_*` mapping), `.env.local` loading, secret resolution, one connector per protocol (plan §5.3), source probes | `CONNECTORS`, `createConnectorRuntime`, `loadEnv`, `resolveSource` |
+| `@miraviz/connectors` | Shared HTTP client (auth, timeouts, byte caps, `F_*` mapping), `.env.local` loading, secret resolution, one connector per protocol (plan §5.3), source probes, name discovery (§5.2.4, D-168) | `CONNECTORS`, `createConnectorRuntime`, `loadEnv`, `resolveSource`, `discoverSource`, `checkDiscoverRequest` |
 | `@miraviz/render-echarts` | Panel + data → ECharts option (JSON only); ECharts SSR → SVG string; the build script for the single prebuilt ECharts browser bundle (D-14) | `ECHARTS_CHARTS`, `buildOption`, `renderOptionSvg`, `ECHARTS_BUNDLE_JS` |
 | `@miraviz/render-flame` | Flame graph and diff flame graph: tree build, `SvgNode` render, HTML widget data and widget script | `buildFlameTree`, `flameWidgetData`, `renderFlameSvg`, `FLAME_WIDGET_JS` |
 | `@miraviz/render-trace` | Trace waterfall (critical path is visual only) and trace list: widget data, `SvgNode` render, widget script, trace-list table and scatter option | `buildWaterfall`, `renderWaterfallSvg`, `WATERFALL_WIDGET_JS`, `traceList`, `traceListTable`, `traceListScatterOption` |
@@ -1119,6 +1119,68 @@ Prometheus notes (D-45, D-46, D-47): an empty/non-string `expr`, a missing range
 `to <= from` or `step < 1 ms` give `F_QUERY` before any request; all params go in the form body; `flavor` changes no
 behaviour; a 200 body with `status:"error"` is `F_QUERY` (`F_LIMIT` on a size refusal).
 
+#### 5.2.4 Discovery (`miraviz sources discover`, D-168, D2)
+
+Before writing a live query, the skill lists the real names a source knows. Discovery returns **names only** (metric
+names, label keys and values, log fields and streams, index names, trace services, operations and tag names, profile
+types), never samples, log lines or spans, and never writes a file. It is a network command next to `fetch`,
+`sources test` and `serve --live`, and it reuses their source handling: `resolveSource` (D-140 env allowlist and
+plain-http rule, D-141 `headersEnv`, D-144 limits), the shared HTTP client (auth headers, `redirect: 'manual'`,
+timeouts, byte caps, `F_*` mapping, the secret scrubber) and the error mapping of §5.2.2.
+
+```ts
+// @miraviz/core (contracts/connectors.ts)
+export type DiscoverKind = 'metrics' | 'labels' | 'label-values' | 'logs' | 'services' | 'operations' | 'profile-types';
+export interface DiscoverRequest {
+  kind: DiscoverKind;
+  label?: string;                        // label-values only (required there)
+  service?: string;                      // operations only (required except for tempo)
+  match?: string;                        // backend-side filter, per type below; ≤ 4096 chars, no control characters
+  range: { fromMs: number; toMs: number };   // ignored by endpoints that take no time range
+  limit: number;                         // 1..DISCOVER_MAX_LIMIT
+}
+export interface DiscoverResult { names: string[]; truncated: boolean }
+// @miraviz/core constants
+export const DISCOVER_DEFAULT_LIMIT = 500, DISCOVER_MAX_LIMIT = 1000, DISCOVER_NAME_MAX_BYTES = 256,
+  DISCOVER_MAX_RESPONSE_BYTES = 8 MiB, DISCOVER_DEADLINE_FACTOR = 2;
+export declare const DISCOVER_KINDS: Readonly<Record<ConnectorType, readonly DiscoverKind[]>>;  // first = default kind
+// @miraviz/connectors
+/** The usage problem with `req` for `type` (kind not offered, missing/extra --label/--service, bad --match), or undefined. */
+export declare function checkDiscoverRequest(type: ConnectorType, req: DiscoverRequest): string | undefined;
+/** Resolves `name` and runs one discovery. Throws FetchError F_*, or MiravizError E_SOURCES_CONFIG from resolveSource. */
+export declare function discoverSource(opts: { config: SourcesConfig; env: Record<string, string> },
+  name: string, req: DiscoverRequest, signal: AbortSignal): Promise<DiscoverResult>;
+```
+
+| Type | Kinds (first = default) | Requests (time params from `range`) | `--match` |
+|---|---|---|---|
+| `prometheus` (all flavors) | `metrics`, `labels`, `label-values` | `GET /api/v1/label/__name__/values`, `GET /api/v1/labels`, `GET /api/v1/label/<label>/values`; `start`,`end` (s), `limit` = limit + 1; a `warnings` entry mentioning truncation also flags `truncated` | series selector (`match[]`) |
+| `loki` | `labels`, `label-values` | `GET /loki/api/v1/labels`, `GET /loki/api/v1/label/<label>/values`; `start`,`end` (ns) | stream selector (`query`) |
+| `victorialogs` | `labels` (field names), `label-values` (field values), `logs` (streams) | `GET /select/logsql/field_names`, `.../field_values` (`field`, `limit` + 1), `.../streams` (`limit` + 1); `start`,`end` (RFC 3339); `hits` are dropped | LogsQL filter (`query`, default `*`) |
+| `elasticsearch` (both flavors) | `labels` (field names), `logs` (indices, aliases, data streams) | `GET /<pattern>/_field_caps?fields=*&ignore_unavailable=true&allow_no_indices=true` (metadata fields, names or types starting with `_`, and `object`/`nested` parents are skipped); `GET /_resolve/index/<pattern>?expand_wildcards=open`; no time range | index pattern (§3.5 `index` rule, default `*`) |
+| `jaeger` (incl. VictoriaTraces) | `services`, `operations` | API picked as for fetch (D-16, D-77). v3: `GET /api/v3/services`, `GET /api/v3/operations?service=`. Legacy: `GET /api/services`, `GET /api/services/<service>/operations`; no time range | not supported |
+| `tempo` | `services`, `operations`, `labels` (scoped tag names), `label-values` | `GET /api/v2/search/tag/resource.service.name/values`, `GET /api/v2/search/tag/name/values` (`q={resource.service.name="<service>"}` with `--service`), `GET /api/v2/search/tags` (names as `resource.x`, `span.x`, intrinsics bare), `GET /api/v2/search/tag/<label>/values`; `start`,`end` (s), `limit` = limit + 1 | TraceQL (`q`) |
+| `zipkin` | `services`, `operations` (span names) | `GET /api/v2/services`, `GET /api/v2/spans?serviceName=`; no time range | not supported |
+| `pyroscope` | `profile-types`, `labels`, `label-values` | Connect unary, `application/proto`: `ProfileTypes` {1 start, 2 end} → `ProfileType.ID`s; `LabelNames` {1 matchers, 2 start, 3 end}; `LabelValues` {1 name, 2 matchers, 3 start, 4 end} (ms); responses: repeated field 1 | label selector (`matchers`) |
+| `pprof-http` | `profile-types` | none: the fixed list `allocs, block, cpu, goroutine, heap, mutex` | not supported |
+
+Rules:
+- **Validation before any request.** `--label` is a label name `^[A-Za-z_][A-Za-z0-9_]{0,255}$` (prometheus, loki,
+  pyroscope), a TraceQL attribute `^[A-Za-z_.][A-Za-z0-9_.:-]{0,255}$` (tempo) or any 1–256 characters without controls
+  (victorialogs); `--service` 1–256 characters without controls (jaeger: no `/ ? # \`); `--service` and `--match` are
+  exclusive. A violation is `E_USAGE` in the CLI and `F_QUERY` from `discoverSource` for direct callers.
+- **Bounds, applied before names are kept or printed.** Each request reads at most
+  `min(DISCOVER_MAX_RESPONSE_BYTES, maxResponseBytes)` decoded bytes (`F_LIMIT` past it) within `timeoutMs`
+  (`F_TIMEOUT`); the whole discovery (Jaeger API detection plus the list) has a total deadline of
+  `DISCOVER_DEADLINE_FACTOR × timeoutMs` (`F_TIMEOUT`). Backends that can cut their own list are asked for `limit + 1`
+  names, so `truncated` is exact.
+- **Names are untrusted.** Non-string entries are skipped. Each name is scrubbed of every secret of the source (and its
+  encoded forms), sanitized (§11: no controls, escape sequences, bidi or invisible characters, whitespace collapsed),
+  scrubbed again, then cut to `DISCOVER_NAME_MAX_BYTES` UTF-8 bytes, never inside a code point, ending in `…` when cut.
+  Empty names are dropped. The set is deduplicated, sorted by UTF-16 code units, and cut to `limit`;
+  `truncated` = more names existed (or the backend said so).
+- No snapshot, no cache, no file write. The CLI command and its outputs are in §9.
+
 ### 5.3 Transforms (`@miraviz/transform`)
 
 ```ts
@@ -2077,7 +2139,7 @@ General:
   exit code comes from `exitCodeFor`.
 - **Stdout caps:** `profile` ≤ 4096 bytes; `validate` ≤ 50 diagnostics; every other command ≤ 16 KiB, where lists are
   cut and `"truncated": true` is added. Human output obeys the same caps.
-- Network only in `fetch`, `sources test` and `serve --live`. User-supplied paths must be under cwd (`E_PATH`), except
+- Network only in `fetch`, `sources test`, `sources discover` (D-168) and `serve --live`. User-supplied paths must be under cwd (`E_PATH`), except
   the `--out` directory.
 
 | Command | Args / flags | `--json` success output | Exit |
@@ -2085,6 +2147,7 @@ General:
 | `profile <data-file\|snapshot>` | `--json` | `ShapeSummary` (§5.4), no envelope; human output is the same summary as `key: value` lines, per kind including `profile.sampleCount`, `.unit`, `.total`, `.maxDepth`, `profile.topSelf[i]: <frame> self=<n> selfPct=<p>` (D-138) | 0; 2 input errors |
 | `sources list` | `--json` | `{ ok: true, file: "miraviz.sources.json", sources: Array<{ name, type, flavor?, url, auth: Auth['type'], headers: string[] /* names only */ }> }` (sorted by name) | 0; 2 `E_SOURCES_CONFIG` |
 | `sources test <name>` | `--json` | `{ ok: boolean, result: ProbeResult }` | 0 ok; 4 probe failed; 1 `E_SOURCE_UNKNOWN`; 2 config |
+| `sources discover <source>` (D2, D-168) | `--kind <DiscoverKind>` (default: the type's first kind, §5.2.4), `--label <name>`, `--service <name>`, `--match <selector>`, `--from <TimeExpr> --to <TimeExpr>` (both or neither; default `now-1h` to `now`), `--limit <n>` (1–1000, default 500), `--json` | `{ ok: true, source, type, kind, label?, service?, names: string[], count, truncated }`; names only (§5.2.4); cut to the 16 KiB stdout cap from the end (`truncated: true`). Human output: one name per line, then `truncated: true` when cut. Never writes a file | 0; 1 `E_SOURCE_UNKNOWN`; 2 `E_USAGE` (flags, kind not offered by the type), `E_SOURCES_CONFIG`; 4 `F_*` with discovery advice (`F_TIMEOUT`: narrow `--from/--to` or `--match`, or raise `limits.timeoutMs`; `F_QUERY`: check `--match`, `--label`, `--service`; `F_LIMIT`: narrow with `--match` or a shorter range; `F_AUTH`, `F_UNREACHABLE` as for fetch) |
 | `fetch <spec>` | `--data <id>` (repeatable; source entries only, a file entry → `E_USAGE`), `--from <TimeExpr> --to <TimeExpr>` (both or neither), `--source <dataId>=<name>` (repeatable; same connector type, else `E_SOURCE_TYPE`), `--json` | `{ ok: boolean, entries: FetchEntryResult[], diagnostics: Diagnostic[] }` (`ok` = no errors) | 0; 1 spec errors (nothing fetched); 2; 4 any `F_*` (successful entries are still written) |
 | `validate <spec>` | `--json` | `{ ok: boolean /* = valid */, valid, errorCount, warningCount, diagnostics, truncated }` | 0 valid (warnings allowed); 1; 2 |
 | `render <spec>` | `--html` `--svg` `--png` (any mix; none → HTML only, D-03), `--theme light\|dark`, `--out <dir>` (created if missing), `--json` | `{ ok: true, outputs: Array<{ format, file, bytes }>, diagnostics /* warnings */ }` | 0; 1; 2 |
@@ -2504,3 +2567,11 @@ it was chosen; it is named below.
   never on win32; Q02 `.env.local` O_NOFOLLOW plus a post-open check; Q03 `readSnapshot` reads at most
   `MAX_FILE_BYTES` + 1 bytes from its descriptor; Q04 bearer/apikey values must be valid header values (`F_AUTH`);
   Q05 the `MIRAVIZ_*` residual is documented (D-140).
+
+### D2 additions (D-168; D-171 to D-174)
+
+- **§5.2.4 (new):** `sources discover` types (`DiscoverKind`, `DiscoverRequest`, `DiscoverResult`), constants
+  (`DISCOVER_*`, `DISCOVER_KINDS`), connector exports `discoverSource` and `checkDiscoverRequest`, per-type endpoints,
+  validation, bounds and the name pipeline (D-171, D-172). §1.1 lists the two new connector exports.
+- **§9:** the `sources discover` row; "network only in" now names `sources discover` (plan §11, §12, §16 amended).
+- No new error code (D-173): `E_USAGE`, `E_SOURCE_UNKNOWN`, `E_SOURCES_CONFIG` and the `F_*` codes cover every case.

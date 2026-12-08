@@ -10,6 +10,7 @@ export const ExitCode = {
   BACKEND: 4,
 } as const;
 
+import { discoverCommand } from "./discover-cmd.js";
 import { examplesCommand } from "./examples-cmd.js";
 import { initCommand } from "./init-cmd.js";
 import { fetchCommand } from "./fetch-cmd.js";
@@ -24,7 +25,8 @@ export type { Io, Deps } from "./sources-cmd.js";
 
 const COMMANDS: Record<string, string> = {
   profile: "profile <data-file|snapshot> [--json]",
-  sources: "sources list | test <name> [--json]",
+  sources:
+    "sources list | test <name> | discover <source> [--kind <kind>] [--label <name>] [--service <name>] [--match <selector>] [--from <t> --to <t>] [--limit <n>] [--json]",
   fetch: "fetch <spec> [--data <id>] [--from <t> --to <t>] [--source <dataId>=<name>]",
   validate: "validate <spec> [--json]",
   render: "render <spec> [--html] [--svg] [--png] [--theme light|dark] [--out <dir>]",
@@ -89,7 +91,11 @@ export async function run(argv: string[], io: Io, deps: Deps = {}): Promise<numb
     ]);
   }
   if (first === "profile") return profileCommand(args.slice(1), json, io, deps);
-  if (first === "sources") return sourcesCommand(args.slice(1), json, io, deps);
+  if (first === "sources") {
+    // D-168: `sources discover` is a network command with its own flags (contracts §9).
+    if (args[1] === "discover" && !wantsHelp) return discoverCommand(args.slice(2), json, io, deps);
+    return sourcesCommand(args.slice(1), json, io, deps);
+  }
   if (first === "fetch") return fetchCommand(args.slice(1), json, io, deps);
   if (first === "serve") return serveCommand(args.slice(1), json, io, deps);
   if (first === "render") return renderCommand(args.slice(1), json, io, deps);

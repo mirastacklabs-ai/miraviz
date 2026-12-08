@@ -854,9 +854,9 @@ var require_codegen = __commonJS({
       forOf(nameOrPrefix, iterable, forBody, varKind = scope_1.varKinds.const) {
         const name = this._scope.toName(nameOrPrefix);
         if (this.opts.es5) {
-          const arr2 = iterable instanceof code_1.Name ? iterable : this.var("_arr", iterable);
-          return this.forRange("_i", 0, (0, code_1._)`${arr2}.length`, (i) => {
-            this.var(name, (0, code_1._)`${arr2}[${i}]`);
+          const arr3 = iterable instanceof code_1.Name ? iterable : this.var("_arr", iterable);
+          return this.forRange("_i", 0, (0, code_1._)`${arr3}.length`, (i) => {
+            this.var(name, (0, code_1._)`${arr3}[${i}]`);
             forBody(name);
           });
         }
@@ -1055,9 +1055,9 @@ var require_util = __commonJS({
     exports.checkStrictMode = exports.getErrorPath = exports.Type = exports.useFunc = exports.setEvaluated = exports.evaluatedPropsToName = exports.mergeEvaluated = exports.eachItem = exports.unescapeJsonPointer = exports.escapeJsonPointer = exports.escapeFragment = exports.unescapeFragment = exports.schemaRefOrVal = exports.schemaHasRulesButRef = exports.schemaHasRules = exports.checkUnknownRules = exports.alwaysValidSchema = exports.toHash = void 0;
     var codegen_1 = require_codegen();
     var code_1 = require_code();
-    function toHash(arr2) {
+    function toHash(arr3) {
       const hash = {};
-      for (const item of arr2)
+      for (const item of arr3)
         hash[item] = true;
       return hash;
     }
@@ -7536,12 +7536,6 @@ var package_default = {
   }
 };
 
-// src/examples-cmd.ts
-import { existsSync } from "fs";
-import { lstat as lstat7, mkdir as mkdir4, open as open7, readFile, readdir, rm as rm2 } from "fs/promises";
-import { basename as basename5, dirname as dirname7, join as join8, resolve as resolve13 } from "path";
-import { fileURLToPath } from "url";
-
 // ../core/src/constants.ts
 var DEFAULT_LIMITS = Object.freeze({
   maxSeries: 500,
@@ -7567,6 +7561,22 @@ var SNAPSHOT_LOG_TABLE_MAX_PAGE_BYTES = 2621440;
 var LIVE_LOG_TABLE_MAX_BYTES = 16777216;
 var CSP_SNAPSHOT = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'";
 var CSP_LIVE = `${CSP_SNAPSHOT}; connect-src 'self'`;
+var DISCOVER_DEFAULT_LIMIT = 500;
+var DISCOVER_MAX_LIMIT = 1e3;
+var DISCOVER_NAME_MAX_BYTES = 256;
+var DISCOVER_MAX_RESPONSE_BYTES = 8388608;
+var DISCOVER_DEADLINE_FACTOR = 2;
+var DISCOVER_KINDS = Object.freeze({
+  prometheus: Object.freeze(["metrics", "labels", "label-values"]),
+  loki: Object.freeze(["labels", "label-values"]),
+  victorialogs: Object.freeze(["labels", "label-values", "logs"]),
+  elasticsearch: Object.freeze(["labels", "logs"]),
+  jaeger: Object.freeze(["services", "operations"]),
+  tempo: Object.freeze(["services", "operations", "labels", "label-values"]),
+  zipkin: Object.freeze(["services", "operations"]),
+  pyroscope: Object.freeze(["profile-types", "labels", "label-values"]),
+  "pprof-http": Object.freeze(["profile-types"])
+});
 
 // ../core/src/registry.ts
 function err(code, exit, http, message, suggestion) {
@@ -8297,14 +8307,14 @@ function protoReader(buf) {
       const wireType = Number(key & 7n);
       const fieldBig = key >> 3n;
       if (fieldBig < 1n || fieldBig > 536870911n) throw bad("field number out of range");
-      const field = Number(fieldBig);
+      const field2 = Number(fieldBig);
       switch (wireType) {
         case 0:
-          return { field, wireType: 0, value: varint() };
+          return { field: field2, wireType: 0, value: varint() };
         case 1:
-          return { field, wireType: 1, value: fixed(8) };
+          return { field: field2, wireType: 1, value: fixed(8) };
         case 5:
-          return { field, wireType: 5, value: fixed(4) };
+          return { field: field2, wireType: 5, value: fixed(4) };
         case 2: {
           const len2 = varint();
           if (len2 > BigInt(buf.length - pos))
@@ -8312,7 +8322,7 @@ function protoReader(buf) {
           const n = Number(len2);
           const value = buf.subarray(pos, pos + n);
           pos += n;
-          return { field, wireType: 2, value };
+          return { field: field2, wireType: 2, value };
         }
         default:
           throw bad(`unsupported wire type ${wireType}`);
@@ -8331,19 +8341,19 @@ function pushVarint(out2, value) {
 function protoWrite(fields) {
   const out2 = [];
   const enc = new TextEncoder();
-  for (const { field, value } of fields) {
-    if (!Number.isInteger(field) || field < 1 || field > 536870911) {
-      throw new RangeError(`protoWrite: invalid field number ${field}`);
+  for (const { field: field2, value } of fields) {
+    if (!Number.isInteger(field2) || field2 < 1 || field2 > 536870911) {
+      throw new RangeError(`protoWrite: invalid field number ${field2}`);
     }
     if (typeof value === "bigint") {
       if (value > 0xffffffffffffffffn || value < -(1n << 63n)) {
         throw new RangeError(`protoWrite: value does not fit in 64 bits: ${value}`);
       }
-      pushVarint(out2, BigInt(field) << 3n);
+      pushVarint(out2, BigInt(field2) << 3n);
       pushVarint(out2, value);
     } else {
       const bytes2 = typeof value === "string" ? enc.encode(value) : value;
-      pushVarint(out2, BigInt(field) << 3n | 2n);
+      pushVarint(out2, BigInt(field2) << 3n | 2n);
       pushVarint(out2, BigInt(bytes2.byteLength));
       for (let i = 0; i < bytes2.byteLength; i++) out2.push(bytes2[i]);
     }
@@ -9303,14 +9313,14 @@ function parseJsonStrict(text) {
     }
     if (ch === "[") {
       i++;
-      const arr2 = [];
+      const arr3 = [];
       skipWs2();
       if (text.charAt(i) === "]") {
         i++;
-        return arr2;
+        return arr3;
       }
       for (; ; ) {
-        arr2.push(parseValue(depth + 1));
+        arr3.push(parseValue(depth + 1));
         skipWs2();
         const sep9 = text.charAt(i);
         if (sep9 === ",") {
@@ -9319,7 +9329,7 @@ function parseJsonStrict(text) {
         }
         if (sep9 === "]") {
           i++;
-          return arr2;
+          return arr3;
         }
         throw new SyntaxFail(describe(), i);
       }
@@ -10831,13 +10841,13 @@ function crossFieldIssues(value) {
     const def2 = raw;
     const src = `/sources/${escapeToken3(name)}`;
     const inMap = /* @__PURE__ */ new Map();
-    for (const field of ["headers", "headersEnv"]) {
-      const headers = def2[field];
+    for (const field2 of ["headers", "headersEnv"]) {
+      const headers = def2[field2];
       const seenLower = /* @__PURE__ */ new Set();
-      inMap.set(field, seenLower);
+      inMap.set(field2, seenLower);
       if (headers === null || typeof headers !== "object" || Array.isArray(headers)) continue;
       for (const h of Object.keys(headers)) {
-        const pointer = `${src}/${field}/${escapeToken3(h)}`;
+        const pointer = `${src}/${field2}/${escapeToken3(h)}`;
         const lower = h.toLowerCase();
         if (seenLower.has(lower)) {
           out2.push({
@@ -10856,7 +10866,7 @@ function crossFieldIssues(value) {
             suggestion: "credentials go through auth; the client owns transport headers"
           });
         }
-        if (field === "headersEnv" && inMap.get("headers")?.has(lower) === true) {
+        if (field2 === "headersEnv" && inMap.get("headers")?.has(lower) === true) {
           out2.push({
             kind: "schema",
             pointer,
@@ -11317,7 +11327,7 @@ var dataRef = {
     const ids = Object.keys(ctx.spec.data).sort();
     const known = new Set(ids);
     const out2 = [];
-    const bad12 = (pointer, id) => {
+    const bad13 = (pointer, id) => {
       out2.push(
         makeDiagnostic(
           ctx,
@@ -11331,14 +11341,14 @@ var dataRef = {
     ctx.spec.panels.forEach((p, i) => {
       if (Array.isArray(p.data)) {
         p.data.forEach((id, k) => {
-          if (!known.has(id)) bad12(ptr("panels", i, "data", k), id);
+          if (!known.has(id)) bad13(ptr("panels", i, "data", k), id);
         });
       } else if (!known.has(p.data)) {
-        bad12(ptr("panels", i, "data"), p.data);
+        bad13(ptr("panels", i, "data"), p.data);
       }
       (p.transform ?? []).forEach((t, j) => {
         if (t.op === "diff" && !known.has(t.baseline)) {
-          bad12(ptr("panels", i, "transform", j, "baseline"), t.baseline);
+          bad13(ptr("panels", i, "transform", j, "baseline"), t.baseline);
         }
       });
     });
@@ -11906,14 +11916,14 @@ var signalChart = {
       }
       if (p.intent === "log-volume") {
         const ids = panelDataIds(p.data);
-        const bad12 = ids.some((id) => {
+        const bad13 = ids.some((id) => {
           const e2 = Object.hasOwn(ctx.entries, id) ? ctx.entries[id] : void 0;
           if (e2?.status !== "loaded") return false;
           if (e2.kind === "log") return false;
           const type = volumeConnectorOf(ctx, id);
           return !(type === "loki" || type === "victorialogs");
         });
-        if (bad12) {
+        if (bad13) {
           mismatch(
             `chart "${p.chart}" cannot show metric data that is not a log volume`,
             "use log data with group_by_level, or a LogQL/LogsQL metric query"
@@ -12924,15 +12934,15 @@ function rawSvgProblem(svg) {
       if (q !== '"' && q !== "'") return `unquoted attribute ${attr}`;
       const end2 = svg.indexOf(q, i + 1);
       if (end2 === -1) return "unterminated attribute value";
-      const bad12 = valueProblem(attr, svg.slice(i + 1, end2));
-      if (bad12 !== null) return bad12;
+      const bad13 = valueProblem(attr, svg.slice(i + 1, end2));
+      if (bad13 !== null) return bad13;
       i = end2 + 1;
     }
     if (name === "style" && !selfClosing) {
       const close = svg.indexOf("</style", i);
       if (close === -1) return "unterminated <style>";
-      const bad12 = styleProblem(svg.slice(i, close));
-      if (bad12 !== null) return bad12;
+      const bad13 = styleProblem(svg.slice(i, close));
+      if (bad13 !== null) return bad13;
       i = close;
     }
   }
@@ -14444,9 +14454,9 @@ function plain(v) {
   if (typeof v["doubleValue"] === "number" && Number.isFinite(v["doubleValue"]))
     return v["doubleValue"];
   if (typeof v["bytesValue"] === "string") return v["bytesValue"];
-  const arr2 = v["arrayValue"];
-  if (isObject2(arr2) && Array.isArray(arr2["values"])) {
-    return arr2["values"].map((x) => plain(x) ?? null);
+  const arr3 = v["arrayValue"];
+  if (isObject2(arr3) && Array.isArray(arr3["values"])) {
+    return arr3["values"].map((x) => plain(x) ?? null);
   }
   const kv = v["kvlistValue"];
   if (isObject2(kv) && Array.isArray(kv["values"])) {
@@ -16460,9 +16470,9 @@ function anyValue(v, depth = 0) {
   if ("doubleValue" in v) return v["doubleValue"];
   if ("boolValue" in v) return v["boolValue"];
   if ("bytesValue" in v) return v["bytesValue"];
-  const arr2 = v["arrayValue"];
-  if (isObject2(arr2) && Array.isArray(arr2["values"]))
-    return arr2["values"].map((x) => anyValue(x, depth + 1));
+  const arr3 = v["arrayValue"];
+  if (isObject2(arr3) && Array.isArray(arr3["values"]))
+    return arr3["values"].map((x) => anyValue(x, depth + 1));
   const kv = v["kvlistValue"];
   if (isObject2(kv) && Array.isArray(kv["values"])) return kvToObject(kv["values"], depth + 1);
   return "";
@@ -16665,7 +16675,7 @@ async function* readCsvRows(input, opts) {
   let line = 1;
   let rowLine = 1;
   let cells = [];
-  let field = "";
+  let field2 = "";
   let rowChars = 0;
   let inQuotes = false;
   let quoted = false;
@@ -16680,11 +16690,11 @@ async function* readCsvRows(input, opts) {
     }
   };
   function* endRow() {
-    cells.push(field);
+    cells.push(field2);
     const blank = cells.length === 1 && cells[0] === "" && !quoted;
     if (!blank) yield { line: rowLine, cells };
     cells = [];
-    field = "";
+    field2 = "";
     quoted = false;
     rowChars = 0;
   }
@@ -16702,7 +16712,7 @@ async function* readCsvRows(input, opts) {
         const end2 = j2 < 0 ? n : j2;
         const seg = text.slice(i, end2);
         for (let k = 0; k < seg.length; k++) if (seg.charCodeAt(k) === 10) line++;
-        field += seg;
+        field2 += seg;
         rowChars += seg.length;
         if (rowChars > MAX_ROW_CHARS)
           throw new MiravizError("E_PARSE", "row is longer than 16 MiB");
@@ -16716,7 +16726,7 @@ async function* readCsvRows(input, opts) {
           break;
         }
         if (text.charCodeAt(j2 + 1) === 34) {
-          field += '"';
+          field2 += '"';
           i = j2 + 2;
         } else {
           inQuotes = false;
@@ -16730,7 +16740,7 @@ async function* readCsvRows(input, opts) {
         if (c2 === 44 || c2 === 10 || c2 === 13 || c2 === 34) break;
       }
       if (j > i) {
-        field += text.slice(i, j);
+        field2 += text.slice(i, j);
         rowChars += j - i;
         if (rowChars > MAX_ROW_CHARS)
           throw new MiravizError("E_PARSE", "row is longer than 16 MiB");
@@ -16739,14 +16749,14 @@ async function* readCsvRows(input, opts) {
       const c = text.charCodeAt(j);
       i = j + 1;
       if (c === 44) {
-        cells.push(field);
-        field = "";
+        cells.push(field2);
+        field2 = "";
         quoted = false;
       } else if (c === 34) {
-        if (field === "" && !quoted) {
+        if (field2 === "" && !quoted) {
           inQuotes = true;
           quoted = true;
-        } else field += '"';
+        } else field2 += '"';
       } else {
         line++;
         yield* endRow();
@@ -16763,7 +16773,7 @@ async function* readCsvRows(input, opts) {
         return;
       }
       if (text.charCodeAt(0) === 34) {
-        field += '"';
+        field2 += '"';
         text = text.slice(1);
       } else inQuotes = false;
     }
@@ -16787,7 +16797,7 @@ async function* readCsvRows(input, opts) {
   yield* run2(decode2());
   if (inQuotes && !pendingQuote)
     throw new MiravizError("E_PARSE", `unterminated quote in the row at line ${rowLine}`);
-  if (field !== "" || cells.length > 0 || quoted) yield* endRow();
+  if (field2 !== "" || cells.length > 0 || quoted) yield* endRow();
 }
 
 // ../adapters/src/infer.ts
@@ -17986,8 +17996,8 @@ function anyToJson(v) {
   if (v["doubleValue"] !== void 0) return Number(v["doubleValue"]);
   if (v["boolValue"] !== void 0) return v["boolValue"] === true;
   if (typeof v["bytesValue"] === "string") return v["bytesValue"];
-  const arr2 = v["arrayValue"];
-  if (isObject2(arr2) && Array.isArray(arr2["values"])) return arr2["values"].map(anyToJson);
+  const arr3 = v["arrayValue"];
+  if (isObject2(arr3) && Array.isArray(arr3["values"])) return arr3["values"].map(anyToJson);
   const kv = v["kvlistValue"];
   if (isObject2(kv) && Array.isArray(kv["values"])) {
     const out2 = [];
@@ -18947,10 +18957,10 @@ function pagingDeadline(signal, timeoutMs) {
     }
   };
 }
-async function nextPage(source, send, first, budgetLeft, deadline) {
+async function nextPage(source, send2, first, budgetLeft, deadline) {
   if (!first && (deadline.expired() || budgetLeft <= 0)) return null;
   try {
-    return await send(first ? void 0 : budgetLeft, deadline.signal);
+    return await send2(first ? void 0 : budgetLeft, deadline.signal);
   } catch (e2) {
     if (deadline.expired()) {
       if (!first) return null;
@@ -18980,13 +18990,13 @@ function traceIdOf(source, label2, query) {
   }
   return id;
 }
-function requireField(source, label2, query, field) {
-  const v = isObj3(query) ? query[field] : void 0;
+function requireField(source, label2, query, field2) {
+  const v = isObj3(query) ? query[field2] : void 0;
   if (typeof v !== "string" || v === "") {
     throw fetchError(
       source,
       "F_QUERY",
-      `${source.name}: ${label2} query needs a non-empty ${field}`
+      `${source.name}: ${label2} query needs a non-empty ${field2}`
     );
   }
   return v;
@@ -19871,17 +19881,17 @@ var prometheusConnector = {
 var SERVICE = "querier.v1.QuerierService";
 var MAX_QUERY_CHARS = 4096;
 function splitQuery(source, query) {
-  const bad12 = (why) => fetchError(source, "F_QUERY", `${source.name}: pyroscope query ${why}`);
-  if (!isObj3(query)) throw bad12("must be an object");
+  const bad13 = (why) => fetchError(source, "F_QUERY", `${source.name}: pyroscope query ${why}`);
+  if (!isObj3(query)) throw bad13("must be an object");
   const q = query["query"];
-  if (typeof q !== "string" || q.trim() === "") throw bad12("needs a non-empty query");
-  if (q.length > MAX_QUERY_CHARS) throw bad12(`is longer than ${MAX_QUERY_CHARS} characters`);
+  if (typeof q !== "string" || q.trim() === "") throw bad13("needs a non-empty query");
+  if (q.length > MAX_QUERY_CHARS) throw bad13(`is longer than ${MAX_QUERY_CHARS} characters`);
   const i = q.indexOf("{");
   const type = (i < 0 ? q : q.slice(0, i)).trim();
-  if (type === "") throw bad12("needs a profile type before the label selector");
+  if (type === "") throw bad13("needs a profile type before the label selector");
   if (i < 0) return { type, selector: "{}" };
   const selector = q.slice(i).trim();
-  if (!selector.endsWith("}")) throw bad12("has an unterminated label selector");
+  if (!selector.endsWith("}")) throw bad13("has an unterminated label selector");
   return { type, selector };
 }
 function unitOfType(type) {
@@ -20624,6 +20634,395 @@ function createConnectorRuntime(opts) {
   };
 }
 
+// ../connectors/src/discover.ts
+var PROM_LABEL = /^[A-Za-z_][A-Za-z0-9_]{0,255}$/;
+var TEMPO_ATTR = /^[A-Za-z_.][A-Za-z0-9_.:-]{0,255}$/;
+var INDEX_RE2 = /^(?!_)[A-Za-z0-9.*,:+-]{1,256}$/;
+var CONTROL = /[\x00-\x1f\x7f-\x9f]/;
+var MATCH_MAX = 4096;
+var TEXT_MAX = 256;
+var PPROF_PROFILES = ["allocs", "block", "cpu", "goroutine", "heap", "mutex"];
+var MAX_TIMER_MS4 = 2147483647;
+var MATCH_OK = {
+  prometheus: true,
+  // series selector (match[])
+  loki: true,
+  // stream selector (query)
+  victorialogs: true,
+  // LogsQL filter (query, default *)
+  elasticsearch: true,
+  // index pattern (default *)
+  jaeger: false,
+  tempo: true,
+  // TraceQL (q)
+  zipkin: false,
+  pyroscope: true,
+  // label selector (matchers)
+  "pprof-http": false
+};
+function checkDiscoverRequest(type, req) {
+  const kinds = DISCOVER_KINDS[type];
+  if (!kinds.includes(req.kind)) {
+    return `${type} sources cannot discover ${req.kind}; kinds: ${kinds.join(", ")}`;
+  }
+  if (!Number.isInteger(req.limit) || req.limit < 1 || req.limit > DISCOVER_MAX_LIMIT) {
+    return `--limit must be an integer from 1 to ${DISCOVER_MAX_LIMIT}`;
+  }
+  const { fromMs, toMs } = req.range;
+  if (!Number.isFinite(fromMs) || !Number.isFinite(toMs) || fromMs < 0 || toMs <= fromMs) {
+    return "--from must be before --to";
+  }
+  for (const [flag, v, max3] of [
+    ["--label", req.label, TEXT_MAX],
+    ["--service", req.service, TEXT_MAX],
+    ["--match", req.match, MATCH_MAX]
+  ]) {
+    if (v === void 0) continue;
+    if (v === "" || v.length > max3 || CONTROL.test(v)) {
+      return `${flag} must be 1 to ${max3} characters without control characters`;
+    }
+  }
+  if (req.kind === "label-values") {
+    if (req.label === void 0) return "--kind label-values needs --label <name>";
+    const re = type === "tempo" ? TEMPO_ATTR : type === "victorialogs" ? void 0 : PROM_LABEL;
+    if (re !== void 0 && !re.test(req.label)) {
+      return type === "tempo" ? "--label must be a TraceQL attribute such as resource.service.name or span.http.method" : "--label must be a label name ([A-Za-z_][A-Za-z0-9_]*)";
+    }
+  } else if (req.label !== void 0) {
+    return "--label is only used with --kind label-values";
+  }
+  if (req.kind === "operations") {
+    if (req.service === void 0 && type !== "tempo") {
+      return "--kind operations needs --service <name>";
+    }
+    if (req.service !== void 0 && /[/?#\\]/.test(req.service) && type === "jaeger") {
+      return "--service must not contain / ? # or \\";
+    }
+    if (req.service !== void 0 && req.match !== void 0) {
+      return "use --service or --match, not both";
+    }
+  } else if (req.service !== void 0) {
+    return "--service is only used with --kind operations";
+  }
+  if (req.match !== void 0) {
+    if (!MATCH_OK[type]) return `--match is not supported for ${type} sources`;
+    if (type === "elasticsearch" && !INDEX_RE2.test(req.match)) {
+      return "--match must be an index pattern such as logs-* (letters, digits, . * , : + -)";
+    }
+  }
+  return void 0;
+}
+var cmp5 = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+var utf8 = new TextEncoder();
+function cutUtf8(s, max3) {
+  if (utf8.encode(s).length <= max3) return s;
+  const budget = max3 - 3;
+  let used = 0;
+  let out2 = "";
+  for (const cp of s) {
+    const n = utf8.encode(cp).length;
+    if (used + n > budget) break;
+    used += n;
+    out2 += cp;
+  }
+  return `${out2}\u2026`;
+}
+function cleanName(scrub, raw) {
+  const s = scrub(raw);
+  return cutUtf8(scrub(sanitizeText(s, s.length)), DISCOVER_NAME_MAX_BYTES);
+}
+function finishNames(source, raw, limit) {
+  const { scrub } = sourceInternals(source);
+  const seen = /* @__PURE__ */ new Set();
+  for (const r of raw.names) {
+    if (typeof r !== "string") continue;
+    const name = cleanName(scrub, r);
+    if (name !== "") seen.add(name);
+  }
+  const sorted2 = [...seen].sort(cmp5);
+  return { names: sorted2.slice(0, limit), truncated: raw.more || sorted2.length > limit };
+}
+function bad12(source, detail) {
+  return fetchError(source, "F_QUERY", `unexpected response from ${source.name}: ${detail}`);
+}
+function send(ctx, req) {
+  return ctx.http.request({ ...req, maxBytes: DISCOVER_MAX_RESPONSE_BYTES }, ctx.signal);
+}
+async function getJson(ctx, path2, params) {
+  const res = await send(ctx, {
+    method: "GET",
+    path: path2,
+    ...params !== void 0 ? { params } : {},
+    headers: { accept: "application/json" }
+  });
+  try {
+    return JSON.parse(new TextDecoder().decode(res.body));
+  } catch {
+    throw bad12(ctx.source, "not JSON");
+  }
+}
+var plusOne = (ctx) => String(ctx.req.limit + 1);
+var arr2 = (v) => Array.isArray(v) ? v : [];
+var field = (key) => (v) => isObj3(v) ? v[key] : void 0;
+function promData(ctx, doc) {
+  if (!isObj3(doc)) throw bad12(ctx.source, "not a JSON object");
+  if (doc["status"] === "error") {
+    const msg = backendMessage(JSON.stringify(doc));
+    throw backendError(ctx.source, msg === "" ? "backend returned status error" : msg);
+  }
+  if (doc["status"] !== "success") throw bad12(ctx.source, "no status");
+  const data2 = doc["data"];
+  if (data2 !== void 0 && data2 !== null && !Array.isArray(data2))
+    throw bad12(ctx.source, "data is not a list");
+  const more = arr2(doc["warnings"]).some((w) => typeof w === "string" && /truncat/i.test(w));
+  return { names: arr2(data2), more };
+}
+var prometheus = async (ctx) => {
+  const { req } = ctx;
+  const params = {
+    start: formatSeconds(req.range.fromMs),
+    end: formatSeconds(req.range.toMs),
+    limit: plusOne(ctx)
+  };
+  if (req.match !== void 0) params["match[]"] = req.match;
+  const path2 = req.kind === "labels" ? ["api", "v1", "labels"] : [
+    "api",
+    "v1",
+    "label",
+    req.kind === "metrics" ? "__name__" : req.label,
+    "values"
+  ];
+  return promData(ctx, await getJson(ctx, path2, params));
+};
+var loki = async (ctx) => {
+  const { req } = ctx;
+  const params = {
+    start: msToNs(req.range.fromMs),
+    end: msToNs(req.range.toMs)
+  };
+  if (req.match !== void 0) params["query"] = req.match;
+  const path2 = req.kind === "labels" ? ["loki", "api", "v1", "labels"] : ["loki", "api", "v1", "label", req.label, "values"];
+  return promData(ctx, await getJson(ctx, path2, params));
+};
+var victorialogs = async (ctx) => {
+  const { req } = ctx;
+  const params = {
+    query: req.match ?? "*",
+    start: new Date(req.range.fromMs).toISOString(),
+    end: new Date(req.range.toMs).toISOString()
+  };
+  let path2;
+  if (req.kind === "labels") path2 = ["select", "logsql", "field_names"];
+  else if (req.kind === "label-values") {
+    path2 = ["select", "logsql", "field_values"];
+    params["field"] = req.label;
+    params["limit"] = plusOne(ctx);
+  } else {
+    path2 = ["select", "logsql", "streams"];
+    params["limit"] = plusOne(ctx);
+  }
+  const doc = await getJson(ctx, path2, params);
+  if (!isObj3(doc) || !Array.isArray(doc["values"])) throw bad12(ctx.source, "no values list");
+  return { names: doc["values"].map(field("value")), more: false };
+};
+var elasticsearch = async (ctx) => {
+  const pattern = ctx.req.match ?? "*";
+  if (ctx.req.kind === "logs") {
+    const doc2 = await getJson(ctx, ["_resolve", "index", pattern], { expand_wildcards: "open" });
+    if (!isObj3(doc2)) throw bad12(ctx.source, "not a JSON object");
+    const names3 = [...arr2(doc2["indices"]), ...arr2(doc2["aliases"]), ...arr2(doc2["data_streams"])].map(
+      field("name")
+    );
+    return { names: names3, more: false };
+  }
+  const doc = await getJson(ctx, [pattern, "_field_caps"], {
+    fields: "*",
+    ignore_unavailable: "true",
+    allow_no_indices: "true"
+  });
+  const fields = isObj3(doc) ? doc["fields"] : void 0;
+  if (!isObj3(fields)) throw bad12(ctx.source, "no fields object");
+  const names2 = [];
+  for (const name of Object.keys(fields)) {
+    const types = fields[name];
+    if (!isObj3(types) || name.startsWith("_")) continue;
+    const leaf = Object.values(types).some((t) => {
+      if (!isObj3(t) || t["metadata_field"] === true) return false;
+      const ty = t["type"];
+      return typeof ty === "string" && !ty.startsWith("_") && ty !== "object" && ty !== "nested";
+    });
+    if (leaf) names2.push(name);
+  }
+  return { names: names2, more: false };
+};
+function jaegerData(ctx, doc) {
+  if (!isObj3(doc)) throw bad12(ctx.source, "not a JSON object");
+  const data2 = doc["data"];
+  if ((data2 === null || data2 === void 0) && Array.isArray(doc["errors"]) && doc["errors"].length > 0) {
+    throw backendError(ctx.source, backendMessage(JSON.stringify(doc)));
+  }
+  return arr2(data2);
+}
+var jaeger2 = async (ctx) => {
+  const api = await detectApi(ctx.source, ctx.http, ctx.signal);
+  if (ctx.req.kind === "services") {
+    if (api === "v3") {
+      const doc = await getJson(ctx, ["api", "v3", "services"]);
+      if (!isObj3(doc) || !Array.isArray(doc["services"])) throw bad12(ctx.source, "no services list");
+      return { names: doc["services"], more: false };
+    }
+    return { names: jaegerData(ctx, await getJson(ctx, ["api", "services"])), more: false };
+  }
+  const service = ctx.req.service;
+  if (api === "v3") {
+    const doc = await getJson(ctx, ["api", "v3", "operations"], { service });
+    if (!isObj3(doc)) throw bad12(ctx.source, "not a JSON object");
+    return { names: arr2(doc["operations"]).map(field("name")), more: false };
+  }
+  const data2 = jaegerData(ctx, await getJson(ctx, ["api", "services", service, "operations"]));
+  return { names: data2.map((d) => isObj3(d) ? d["name"] : d), more: false };
+};
+var traceqlString = (s) => `"${s.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;
+var tempo = async (ctx) => {
+  const { req } = ctx;
+  const { start: start2, end: end2 } = rangeSeconds({ ...req.range, stepMs: 1 });
+  const params = { start: start2, end: end2, limit: plusOne(ctx) };
+  if (req.match !== void 0) params["q"] = req.match;
+  if (req.kind === "labels") {
+    const doc2 = await getJson(ctx, ["api", "v2", "search", "tags"], params);
+    if (!isObj3(doc2) || !Array.isArray(doc2["scopes"])) throw bad12(ctx.source, "no scopes list");
+    const names2 = [];
+    let more = false;
+    for (const scope of doc2["scopes"]) {
+      if (!isObj3(scope) || typeof scope["name"] !== "string") continue;
+      const tags = arr2(scope["tags"]);
+      if (tags.length > req.limit) more = true;
+      const prefix = scope["name"] === "intrinsic" ? "" : `${scope["name"]}.`;
+      for (const t of tags) if (typeof t === "string") names2.push(`${prefix}${t}`);
+    }
+    return { names: names2, more };
+  }
+  let tag;
+  if (req.kind === "services") tag = "resource.service.name";
+  else if (req.kind === "operations") {
+    tag = "name";
+    if (req.service !== void 0)
+      params["q"] = `{resource.service.name=${traceqlString(req.service)}}`;
+  } else tag = req.label;
+  const doc = await getJson(ctx, ["api", "v2", "search", "tag", tag, "values"], params);
+  if (!isObj3(doc) || !Array.isArray(doc["tagValues"])) throw bad12(ctx.source, "no tagValues list");
+  return { names: doc["tagValues"].map(field("value")), more: false };
+};
+var zipkin = async (ctx) => {
+  const doc = ctx.req.kind === "services" ? await getJson(ctx, ["api", "v2", "services"]) : await getJson(ctx, ["api", "v2", "spans"], { serviceName: ctx.req.service });
+  if (!Array.isArray(doc)) throw bad12(ctx.source, "not a JSON list");
+  return { names: doc, more: false };
+};
+var PYRO = "querier.v1.QuerierService";
+function protoField1(body) {
+  const out2 = [];
+  const r = protoReader(body);
+  for (let f2 = r.next(); f2 !== null; f2 = r.next()) {
+    if (f2.field === 1 && f2.value instanceof Uint8Array) out2.push(f2.value);
+  }
+  return out2;
+}
+var pyroscope = async (ctx) => {
+  const { req } = ctx;
+  const start2 = BigInt(Math.round(req.range.fromMs));
+  const end2 = BigInt(Math.round(req.range.toMs));
+  const matchers = req.match !== void 0 ? [req.match] : [];
+  let method;
+  let fields;
+  if (req.kind === "profile-types") {
+    method = "ProfileTypes";
+    fields = [
+      { field: 1, value: start2 },
+      { field: 2, value: end2 }
+    ];
+  } else if (req.kind === "labels") {
+    method = "LabelNames";
+    fields = [
+      ...matchers.map((m2) => ({ field: 1, value: m2 })),
+      { field: 2, value: start2 },
+      { field: 3, value: end2 }
+    ];
+  } else {
+    method = "LabelValues";
+    fields = [
+      { field: 1, value: req.label },
+      ...matchers.map((m2) => ({ field: 2, value: m2 })),
+      { field: 3, value: start2 },
+      { field: 4, value: end2 }
+    ];
+  }
+  const res = await send(ctx, {
+    method: "POST",
+    path: [PYRO, method],
+    body: protoWrite(fields),
+    headers: { accept: "application/proto", "content-type": "application/proto" }
+  });
+  const dec = new TextDecoder("utf-8");
+  const entries2 = protoField1(res.body);
+  if (req.kind !== "profile-types")
+    return { names: entries2.map((b) => dec.decode(b)), more: false };
+  const names2 = [];
+  for (const msg of entries2) names2.push(protoField1(msg).map((b) => dec.decode(b))[0]);
+  return { names: names2, more: false };
+};
+var pprofHttp = () => Promise.resolve({ names: PPROF_PROFILES, more: false });
+var DISCOVERERS = {
+  prometheus,
+  loki,
+  victorialogs,
+  elasticsearch,
+  jaeger: jaeger2,
+  tempo,
+  zipkin,
+  pyroscope,
+  "pprof-http": pprofHttp
+};
+async function discover(source, http, req, signal) {
+  const problem2 = checkDiscoverRequest(source.type, req);
+  if (problem2 !== void 0) throw fetchError(source, "F_QUERY", `${source.name}: ${problem2}`);
+  const timeoutMs = source.limits.timeoutMs * DISCOVER_DEADLINE_FACTOR;
+  const ac = new AbortController();
+  let expired = false;
+  const timer = setTimeout(
+    () => {
+      expired = true;
+      ac.abort();
+    },
+    Math.min(timeoutMs, MAX_TIMER_MS4)
+  );
+  const onAbort = () => ac.abort();
+  signal.addEventListener("abort", onAbort, { once: true });
+  if (signal.aborted) ac.abort();
+  try {
+    const raw = await DISCOVERERS[source.type]({ source, http, req, signal: ac.signal });
+    return finishNames(source, raw, req.limit);
+  } catch (e2) {
+    if (expired && !(isFetchError(e2) && e2.code === "F_TIMEOUT")) {
+      throw fetchError(
+        source,
+        "F_TIMEOUT",
+        `${source.name}: discovery did not finish within ${timeoutMs} ms`
+      );
+    }
+    throw isFetchError(e2) ? rescrub(source, e2) : wrapAdapterError(source, e2);
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener("abort", onAbort);
+  }
+}
+async function discoverSource(opts, name, req, signal) {
+  const def2 = Object.hasOwn(opts.config.sources, name) ? opts.config.sources[name] : void 0;
+  if (def2 === void 0) throw preSourceError("F_QUERY", `unknown source "${name}"`);
+  const source = resolveSource(name, def2, opts.env);
+  const shared = opts.http ?? createSharedHttp();
+  return discover(source, shared.client(source), req, signal);
+}
+
 // src/sources-config.ts
 import { closeSync as closeSync2, constants as constants9, fstatSync as fstatSync2, openSync as openSync2, readSync as readSync2, realpathSync as realpathSync3 } from "fs";
 import { join as join7, relative as relative9, isAbsolute as isAbsolute8 } from "path";
@@ -20697,9 +21096,9 @@ function loadSourcesConfig(cwd, opts) {
 // src/sources-cmd.ts
 var OUT_CAP = 16384;
 var MAX_DIAGNOSTICS2 = 50;
-var SOURCES_USAGE = "sources list | test <name> [--json]";
+var SOURCES_USAGE = "sources list | test <name> | discover <source> [--kind metrics|labels|label-values|logs|services|operations|profile-types] [--label <name>] [--service <name>] [--match <selector>] [--from <t> --to <t>] [--limit <n>] [--json]";
 var bytes = (s) => new TextEncoder().encode(s).length;
-var cmp5 = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+var cmp6 = (a, b) => a < b ? -1 : a > b ? 1 : 0;
 function diagLine(d) {
   const where = `${sanitizeText(d.file ?? "", 128)}#${sanitizeText(d.pointer, 300)}`;
   const hint = d.suggestion ? ` (${sanitizeText(d.suggestion, 300)})` : "";
@@ -20751,7 +21150,7 @@ function rowOf(name, def2) {
     // U3: names of literal and env headers alike; never a value or an env-var name.
     headers: [
       .../* @__PURE__ */ new Set([...Object.keys(def2.headers ?? {}), ...Object.keys(def2.headersEnv ?? {})])
-    ].sort(cmp5)
+    ].sort(cmp6)
   };
 }
 function humanRow(r) {
@@ -20763,7 +21162,7 @@ function humanRow(r) {
 function list(io, json, cwd) {
   const { config, diagnostics } = loadSourcesConfig(cwd, { required: true });
   if (config === null) return fail3(io, json, diagnostics);
-  const rows = Object.keys(config.sources).sort(cmp5).map((n) => rowOf(n, config.sources[n]));
+  const rows = Object.keys(config.sources).sort(cmp6).map((n) => rowOf(n, config.sources[n]));
   if (json) {
     const doc = (rs, truncated) => `${canonicalJson({ ok: true, file: SOURCES_FILE, sources: rs, ...truncated ? { truncated: true } : {} })}
 `;
@@ -20845,14 +21244,203 @@ async function sourcesCommand(args, json, io, deps) {
     return usage2(
       io,
       json,
-      sub2 === void 0 ? "sources needs list or test" : `unknown sources command '${sub2}'`
+      sub2 === void 0 ? "sources needs list, test or discover" : `unknown sources command '${sanitizeText(sub2, 64)}'`
     );
   } catch (e2) {
     return failFrom(e2, io, json);
   }
 }
 
+// src/discover-cmd.ts
+var KINDS3 = [
+  "metrics",
+  "labels",
+  "label-values",
+  "logs",
+  "services",
+  "operations",
+  "profile-types"
+];
+var FLAGS = ["--kind", "--label", "--service", "--match", "--from", "--to", "--limit"];
+var DEFAULT_FROM = "now-1h";
+var SUGGESTION = {
+  F_AUTH: "check auth in miraviz.sources.json and the env var in .env.local",
+  F_TIMEOUT: "narrow --from/--to or --match, or raise limits.timeoutMs",
+  F_QUERY: "check --match, --label and --service for this source type (see the query guide)",
+  F_UNREACHABLE: "check the url and that the backend is running; miraviz sources test {source}",
+  F_LIMIT: "narrow the list with --match or a shorter --from/--to"
+};
+var usageError = (detail) => new MiravizError("E_USAGE", sanitizeText(detail, 300), {
+  suggestion: "run miraviz sources --help"
+});
+function parseArgs(args) {
+  let source;
+  const flags = {};
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (!a.startsWith("-")) {
+      if (source !== void 0) throw usageError("sources discover takes exactly one source name");
+      source = a;
+      continue;
+    }
+    const eq = a.indexOf("=");
+    const name = eq === -1 ? a : a.slice(0, eq);
+    if (!FLAGS.includes(name)) {
+      throw usageError(`unknown flag '${sanitizeText(name, 64)}'`);
+    }
+    let value;
+    if (eq !== -1) value = a.slice(eq + 1);
+    else {
+      value = args[i + 1];
+      i++;
+    }
+    if (value === void 0 || value === "" || eq === -1 && value.startsWith("--")) {
+      throw usageError(`${name} needs a value`);
+    }
+    if (flags[name] !== void 0) throw usageError(`${name} given twice`);
+    flags[name] = value;
+  }
+  if (source === void 0) throw usageError("sources discover needs a source name");
+  return { source, flags };
+}
+function timeOf(flag, value, now) {
+  try {
+    return parseTimeExpr(value, now);
+  } catch (e2) {
+    const m2 = e2 instanceof MiravizError ? e2.message : "invalid time";
+    throw usageError(`${flag} ${sanitizeText(value, 64)}: ${m2}`);
+  }
+}
+function buildRequest(type, flags, now) {
+  const kind = flags["--kind"] ?? DISCOVER_KINDS[type][0];
+  if (!KINDS3.includes(kind)) {
+    throw usageError(`--kind must be one of: ${KINDS3.join(", ")}`);
+  }
+  let limit = DISCOVER_DEFAULT_LIMIT;
+  const rawLimit = flags["--limit"];
+  if (rawLimit !== void 0) {
+    if (!/^[0-9]{1,7}$/.test(rawLimit)) {
+      throw usageError(`--limit must be an integer from 1 to ${DISCOVER_MAX_LIMIT}`);
+    }
+    limit = Number(rawLimit);
+  }
+  const from = flags["--from"];
+  const to = flags["--to"];
+  if (from === void 0 !== (to === void 0)) {
+    throw usageError("--from and --to must be given together");
+  }
+  const range2 = {
+    fromMs: timeOf("--from", from ?? DEFAULT_FROM, now),
+    toMs: timeOf("--to", to ?? "now", now)
+  };
+  const req = { kind, range: range2, limit };
+  if (flags["--label"] !== void 0) req.label = flags["--label"];
+  if (flags["--service"] !== void 0) req.service = flags["--service"];
+  if (flags["--match"] !== void 0) req.match = flags["--match"];
+  const problem2 = checkDiscoverRequest(type, req);
+  if (problem2 !== void 0) throw usageError(problem2);
+  return req;
+}
+function fitDoc(base3, r) {
+  const render3 = (n) => {
+    const names2 = r.names.slice(0, n);
+    return `${canonicalJson({ ...base3, names: names2, count: names2.length, truncated: r.truncated || n < r.names.length })}
+`;
+  };
+  const all = render3(r.names.length);
+  if (bytes(all) <= OUT_CAP) return all;
+  let lo = 0;
+  let hi = r.names.length - 1;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (bytes(render3(mid)) <= OUT_CAP) lo = mid;
+    else hi = mid - 1;
+  }
+  return render3(lo);
+}
+function humanText(r) {
+  let text = "";
+  let used = 0;
+  for (const n of r.names) {
+    const line = `${n}
+`;
+    if (bytes(text) + bytes(line) > OUT_CAP - 32) break;
+    text += line;
+    used++;
+  }
+  if (r.truncated || used < r.names.length) text += "truncated: true\n";
+  return text;
+}
+async function discoverCommand(args, json, io, deps) {
+  try {
+    const { source, flags } = parseArgs(args);
+    const cwd = deps.cwd ?? process.cwd();
+    const { config, diagnostics } = loadSourcesConfig(cwd, { required: true });
+    if (config === null) return fail3(io, json, diagnostics);
+    if (!Object.hasOwn(config.sources, source)) {
+      const near = didYouMean(source, Object.keys(config.sources));
+      return fail3(io, json, [
+        {
+          code: "E_SOURCE_UNKNOWN",
+          severity: "error",
+          pointer: "",
+          message: sanitizeText(`source "${source}" is not in ${SOURCES_FILE}`, 300),
+          suggestion: near.length > 0 ? didYouMeanText(near) : "run miraviz sources list"
+        }
+      ]);
+    }
+    const def2 = config.sources[source];
+    const now = deps.clock?.nowMs() ?? Date.now();
+    const req = buildRequest(def2.type, flags, now);
+    const env2 = deps.env ?? loadEnv(cwd);
+    let result;
+    try {
+      result = await discoverSource(
+        { config, env: env2, ...deps.runtime?.http !== void 0 ? { http: deps.runtime.http } : {} },
+        source,
+        req,
+        new AbortController().signal
+      );
+    } catch (e2) {
+      if (!isFetchError(e2)) throw e2;
+      return fail3(io, json, [
+        {
+          code: e2.code,
+          severity: "error",
+          pointer: "",
+          message: e2.message,
+          suggestion: SUGGESTION[e2.code].replace("{source}", sanitizeText(source, 48))
+        }
+      ]);
+    }
+    if (json) {
+      io.out(
+        fitDoc(
+          {
+            ok: true,
+            source,
+            type: def2.type,
+            kind: req.kind,
+            ...req.label !== void 0 ? { label: req.label } : {},
+            ...req.service !== void 0 ? { service: req.service } : {}
+          },
+          result
+        )
+      );
+    } else {
+      io.out(humanText(result));
+    }
+    return 0;
+  } catch (e2) {
+    return failFrom(e2, io, json);
+  }
+}
+
 // src/examples-cmd.ts
+import { existsSync } from "fs";
+import { lstat as lstat7, mkdir as mkdir4, open as open7, readFile, readdir, rm as rm2 } from "fs/promises";
+import { basename as basename5, dirname as dirname7, join as join8, resolve as resolve13 } from "path";
+import { fileURLToPath } from "url";
 var EXAMPLES_USAGE = "examples list | show <name> | copy <name> [--json]";
 var ID_RE = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
 var SPEC_NAME = "spec.miraviz.json";
@@ -20866,7 +21454,7 @@ function defaultExamplesDir() {
   const src = resolve13(here, "../../../examples");
   return fromSource && existsSync(src) ? src : resolve13(here, "../examples");
 }
-var cmp6 = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+var cmp7 = (a, b) => a < b ? -1 : a > b ? 1 : 0;
 var kindOf2 = (intent) => intent.startsWith("log-") ? "log" : intent.startsWith("trace-") ? "trace" : intent.startsWith("flame") ? "profile" : "metric";
 var internal2 = (detail) => new MiravizError("E_INTERNAL", `bundled examples: ${detail}`);
 async function readSpec(dir, name) {
@@ -20888,18 +21476,18 @@ async function names(dir) {
       suggestion: "rebuild the plugin: scripts/dev.sh build"
     });
   }
-  return entries2.filter((e2) => e2.isDirectory() && ID_RE.test(e2.name) && e2.name.length <= 48).map((e2) => e2.name).sort(cmp6);
+  return entries2.filter((e2) => e2.isDirectory() && ID_RE.test(e2.name) && e2.name.length <= 48).map((e2) => e2.name).sort(cmp7);
 }
 async function filesOf(dir, rel = "", depth = 0) {
   const out2 = [];
   const entries2 = await readdir(join8(dir, rel), { withFileTypes: true });
-  for (const e2 of entries2.sort((a, b) => cmp6(a.name, b.name))) {
+  for (const e2 of entries2.sort((a, b) => cmp7(a.name, b.name))) {
     const r = rel === "" ? e2.name : `${rel}/${e2.name}`;
     if (e2.isFile()) out2.push(r);
     else if (e2.isDirectory() && depth < MAX_DEPTH4) out2.push(...await filesOf(dir, r, depth + 1));
     if (out2.length > MAX_FILES) throw internal2("too many files in an example");
   }
-  return out2.sort(cmp6);
+  return out2.sort(cmp7);
 }
 async function lookup(dir, name) {
   if (!ID_RE.test(name) || name.length > 48) {
@@ -21720,7 +22308,7 @@ function buildCartesian(input) {
 
 // ../render-echarts/src/option/correlation.ts
 var NONE2 = "(none)";
-var cmp7 = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+var cmp8 = (a, b) => a < b ? -1 : a > b ? 1 : 0;
 function withoutName(labels) {
   const rest = {};
   for (const [k, v] of Object.entries(labels)) if (k !== "__name__") rest[k] = v;
@@ -21757,7 +22345,7 @@ function buildScatter(input) {
     }
   }
   const keys2 = color === void 0 ? [""] : [
-    ...[...groups.keys()].filter((k) => k !== null).sort(cmp7),
+    ...[...groups.keys()].filter((k) => k !== null).sort(cmp8),
     ...groups.has(null) ? [null] : []
   ];
   const fallback = metricName(xd) !== void 0 && metricName(yd) !== void 0 ? `${metricName(yd)} vs ${metricName(xd)}` : "points";
@@ -21906,7 +22494,7 @@ function parseLe(le) {
   const n = Number(le);
   return Number.isFinite(n) ? n : null;
 }
-var cmp8 = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+var cmp9 = (a, b) => a < b ? -1 : a > b ? 1 : 0;
 function bucketGrid(inputs) {
   const totals = /* @__PURE__ */ new Map();
   const texts = /* @__PURE__ */ new Map();
@@ -21933,10 +22521,10 @@ function bucketGrid(inputs) {
     }
     for (const key of [...groups.keys()].sort()) {
       const byBound = groups.get(key);
-      const bounds2 = [...byBound.keys()].sort(cmp8);
+      const bounds2 = [...byBound.keys()].sort(cmp9);
       const times2 = /* @__PURE__ */ new Set();
       for (const m2 of byBound.values()) for (const ts2 of m2.keys()) times2.add(ts2);
-      for (const ts2 of [...times2].sort(cmp8)) {
+      for (const ts2 of [...times2].sort(cmp9)) {
         let prev = 0;
         for (const b of bounds2) {
           const v = byBound.get(b).get(ts2) ?? null;
@@ -21951,8 +22539,8 @@ function bucketGrid(inputs) {
       }
     }
   });
-  const times = [...allTimes].sort(cmp8);
-  let bounds = [...totals.keys()].sort(cmp8);
+  const times = [...allTimes].sort(cmp9);
+  let bounds = [...totals.keys()].sort(cmp9);
   const inf = totals.get(Infinity);
   if (inf !== void 0 && ![...inf.values()].some((v) => v !== null && v > 0)) {
     bounds = bounds.filter((b) => b !== Infinity);
@@ -22565,64 +23153,64 @@ function isArrayLike(data2) {
   }
   return typeof data2.length === "number";
 }
-function each(arr2, cb, context) {
-  if (!(arr2 && cb)) {
+function each(arr3, cb, context) {
+  if (!(arr3 && cb)) {
     return;
   }
-  if (arr2.forEach && arr2.forEach === nativeForEach) {
-    arr2.forEach(cb, context);
-  } else if (arr2.length === +arr2.length) {
-    for (var i = 0, len2 = arr2.length; i < len2; i++) {
-      cb.call(context, arr2[i], i, arr2);
+  if (arr3.forEach && arr3.forEach === nativeForEach) {
+    arr3.forEach(cb, context);
+  } else if (arr3.length === +arr3.length) {
+    for (var i = 0, len2 = arr3.length; i < len2; i++) {
+      cb.call(context, arr3[i], i, arr3);
     }
   } else {
-    for (var key in arr2) {
-      if (arr2.hasOwnProperty(key)) {
-        cb.call(context, arr2[key], key, arr2);
+    for (var key in arr3) {
+      if (arr3.hasOwnProperty(key)) {
+        cb.call(context, arr3[key], key, arr3);
       }
     }
   }
 }
-function map(arr2, cb, context) {
-  if (!arr2) {
+function map(arr3, cb, context) {
+  if (!arr3) {
     return [];
   }
   if (!cb) {
-    return slice(arr2);
+    return slice(arr3);
   }
-  if (arr2.map && arr2.map === nativeMap) {
-    return arr2.map(cb, context);
+  if (arr3.map && arr3.map === nativeMap) {
+    return arr3.map(cb, context);
   } else {
     var result = [];
-    for (var i = 0, len2 = arr2.length; i < len2; i++) {
-      result.push(cb.call(context, arr2[i], i, arr2));
+    for (var i = 0, len2 = arr3.length; i < len2; i++) {
+      result.push(cb.call(context, arr3[i], i, arr3));
     }
     return result;
   }
 }
-function reduce(arr2, cb, memo, context) {
-  if (!(arr2 && cb)) {
+function reduce(arr3, cb, memo, context) {
+  if (!(arr3 && cb)) {
     return;
   }
-  for (var i = 0, len2 = arr2.length; i < len2; i++) {
-    memo = cb.call(context, memo, arr2[i], i, arr2);
+  for (var i = 0, len2 = arr3.length; i < len2; i++) {
+    memo = cb.call(context, memo, arr3[i], i, arr3);
   }
   return memo;
 }
-function filter(arr2, cb, context) {
-  if (!arr2) {
+function filter(arr3, cb, context) {
+  if (!arr3) {
     return [];
   }
   if (!cb) {
-    return slice(arr2);
+    return slice(arr3);
   }
-  if (arr2.filter && arr2.filter === nativeFilter) {
-    return arr2.filter(cb, context);
+  if (arr3.filter && arr3.filter === nativeFilter) {
+    return arr3.filter(cb, context);
   } else {
     var result = [];
-    for (var i = 0, len2 = arr2.length; i < len2; i++) {
-      if (cb.call(context, arr2[i], i, arr2)) {
-        result.push(arr2[i]);
+    for (var i = 0, len2 = arr3.length; i < len2; i++) {
+      if (cb.call(context, arr3[i], i, arr3)) {
+        result.push(arr3[i]);
       }
     }
     return result;
@@ -22719,12 +23307,12 @@ function retrieve2(value0, value1) {
 function retrieve3(value0, value1, value2) {
   return value0 != null ? value0 : value1 != null ? value1 : value2;
 }
-function slice(arr2) {
+function slice(arr3) {
   var args = [];
   for (var _i = 1; _i < arguments.length; _i++) {
     args[_i - 1] = arguments[_i];
   }
-  return nativeSlice.apply(arr2, args);
+  return nativeSlice.apply(arr3, args);
 }
 function normalizeCssArray(val) {
   if (typeof val === "number") {
@@ -26005,8 +26593,8 @@ function stringify3(arrColor, type) {
   return type + "(" + colorStr + ")";
 }
 function lum(color, backgroundLum) {
-  var arr2 = parse8(color);
-  return arr2 ? (0.299 * arr2[0] + 0.587 * arr2[1] + 0.114 * arr2[2]) * arr2[3] / 255 + (1 - arr2[3]) * backgroundLum : 0;
+  var arr3 = parse8(color);
+  return arr3 ? (0.299 * arr3[0] + 0.587 * arr3[1] + 0.114 * arr3[2]) * arr3[3] / 255 + (1 - arr3[3]) * backgroundLum : 0;
 }
 var liftedColorCache = new LRU_default(100);
 function liftColor(color) {
@@ -26037,10 +26625,10 @@ function normalizeColor(color) {
   if (!color || color === "transparent") {
     color = "none";
   } else if (typeof color === "string" && color.indexOf("rgba") > -1) {
-    var arr2 = parse8(color);
-    if (arr2) {
-      color = "rgb(" + arr2[0] + "," + arr2[1] + "," + arr2[2] + ")";
-      opacity = arr2[3];
+    var arr3 = parse8(color);
+    if (arr3) {
+      color = "rgb(" + arr3[0] + "," + arr3[1] + "," + arr3[2] + ")";
+      opacity = arr3[3];
     }
   }
   return {
@@ -27315,21 +27903,21 @@ var Transformable = (function() {
   Transformable2.prototype.getLocalTransform = function(m2) {
     return Transformable2.getLocalTransform(this, m2);
   };
-  Transformable2.prototype.setPosition = function(arr2) {
-    this.x = arr2[0];
-    this.y = arr2[1];
+  Transformable2.prototype.setPosition = function(arr3) {
+    this.x = arr3[0];
+    this.y = arr3[1];
   };
-  Transformable2.prototype.setScale = function(arr2) {
-    this.scaleX = arr2[0];
-    this.scaleY = arr2[1];
+  Transformable2.prototype.setScale = function(arr3) {
+    this.scaleX = arr3[0];
+    this.scaleY = arr3[1];
   };
-  Transformable2.prototype.setSkew = function(arr2) {
-    this.skewX = arr2[0];
-    this.skewY = arr2[1];
+  Transformable2.prototype.setSkew = function(arr3) {
+    this.skewX = arr3[0];
+    this.skewY = arr3[1];
   };
-  Transformable2.prototype.setOrigin = function(arr2) {
-    this.originX = arr2[0];
-    this.originY = arr2[1];
+  Transformable2.prototype.setOrigin = function(arr3) {
+    this.originX = arr3[0];
+    this.originY = arr3[1];
   };
   Transformable2.prototype.needLocalTransform = function() {
     return isNotAroundZero2(this.rotation) || isNotAroundZero2(this.x) || isNotAroundZero2(this.y) || isNotAroundZero2(this.scaleX - 1) || isNotAroundZero2(this.scaleY - 1) || isNotAroundZero2(this.skewX) || isNotAroundZero2(this.skewY);
@@ -29220,11 +29808,11 @@ function round(x, precision, returnStr) {
   x = (+x).toFixed(precision);
   return returnStr ? x : +x;
 }
-function asc(arr2) {
-  arr2.sort(function(a, b) {
+function asc(arr3) {
+  arr3.sort(function(a, b) {
     return a - b;
   });
-  return arr2;
+  return arr3;
 }
 function getPrecision(val) {
   val = +val;
@@ -34405,25 +34993,25 @@ function computeCornerTangents(x0, y0, x1, y1, radius, cr, clockwise) {
   };
 }
 function normalizeCornerRadius(cr) {
-  var arr2;
+  var arr3;
   if (isArray(cr)) {
     var len2 = cr.length;
     if (!len2) {
       return cr;
     }
     if (len2 === 1) {
-      arr2 = [cr[0], cr[0], 0, 0];
+      arr3 = [cr[0], cr[0], 0, 0];
     } else if (len2 === 2) {
-      arr2 = [cr[0], cr[0], cr[1], cr[1]];
+      arr3 = [cr[0], cr[0], cr[1], cr[1]];
     } else if (len2 === 3) {
-      arr2 = cr.concat(cr[2]);
+      arr3 = cr.concat(cr[2]);
     } else {
-      arr2 = cr;
+      arr3 = cr;
     }
   } else {
-    arr2 = [cr, cr, cr, cr];
+    arr3 = [cr, cr, cr, cr];
   }
-  return arr2;
+  return arr3;
 }
 function buildPath2(ctx, shape) {
   var _a2;
@@ -39296,10 +39884,10 @@ var DefaultDataProvider = (
           var min3 = dimExtent[0] == null ? Infinity : dimExtent[0];
           var max3 = dimExtent[1] == null ? -Infinity : dimExtent[1];
           var count = end2 - start2;
-          var arr2 = storage[dim];
+          var arr3 = storage[dim];
           for (var i = 0; i < count; i++) {
             var val = data2[i * dimSize + dim];
-            arr2[start2 + i] = val;
+            arr3[start2 + i] = val;
             val < min3 && (min3 = val);
             val > max3 && (max3 = val);
           }
@@ -46124,10 +46712,10 @@ var DataDiffer = (
         newDataIndexMap[newKey] = null;
       }
     };
-    DataDiffer2.prototype._initIndexMap = function(arr2, map3, keyArr, keyGetterName) {
+    DataDiffer2.prototype._initIndexMap = function(arr3, map3, keyArr, keyGetterName) {
       var cbModeMultiple = this._diffModeMultiple;
-      for (var i = 0; i < arr2.length; i++) {
-        var key = "_ec_" + this[keyGetterName](arr2[i], i);
+      for (var i = 0; i < arr3.length; i++) {
+        var key = "_ec_" + this[keyGetterName](arr3[i], i);
         if (!cbModeMultiple) {
           keyArr[i] = key;
         }
@@ -47576,12 +48164,12 @@ function isNeedCompleteOrdinalData(source) {
     return !isArray(getDataItemValue(sampleItem));
   }
 }
-function firstDataNotNull(arr2) {
+function firstDataNotNull(arr3) {
   var i = 0;
-  while (i < arr2.length && arr2[i] == null) {
+  while (i < arr3.length && arr3[i] == null) {
     i++;
   }
-  return arr2[i];
+  return arr3[i];
 }
 var createSeriesData_default = createSeriesData;
 
@@ -55285,8 +55873,8 @@ function makeAxisPointerModel(axis, baseTooltipModel, globalAxisPointerModel, ec
   var tooltipAxisPointerModel = baseTooltipModel.getModel("axisPointer");
   var fields = ["type", "snap", "lineStyle", "shadowStyle", "label", "animation", "animationDurationUpdate", "animationEasingUpdate", "z"];
   var volatileOption = {};
-  each(fields, function(field) {
-    volatileOption[field] = clone(tooltipAxisPointerModel.get(field));
+  each(fields, function(field2) {
+    volatileOption[field2] = clone(tooltipAxisPointerModel.get(field2));
   });
   volatileOption.snap = axis.type !== "category" && !!triggerTooltip;
   if (tooltipAxisPointerModel.get("type") === "cross") {
@@ -63999,16 +64587,16 @@ function cut(s, max3) {
 function isoMs(ms) {
   return Number.isFinite(ms) && Math.abs(ms) <= 864e13 ? new Date(ms).toISOString() : (/* @__PURE__ */ new Date(0)).toISOString();
 }
-var cmp9 = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+var cmp10 = (a, b) => a < b ? -1 : a > b ? 1 : 0;
 var cmpBig2 = (a, b) => a < b ? -1 : a > b ? 1 : 0;
 function bySpanStart(a, b) {
-  return cmpBig2(a.startNs, b.startNs) || cmp9(a.spanId, b.spanId);
+  return cmpBig2(a.startNs, b.startNs) || cmp10(a.spanId, b.spanId);
 }
 var attrsKey = (a) => JSON.stringify(
-  Object.keys(a).sort(cmp9).map((k) => [k, a[k]])
+  Object.keys(a).sort(cmp10).map((k) => [k, a[k]])
 );
 function totalOrder(a, b) {
-  return cmp9(a.traceId, b.traceId) || cmp9(a.spanId, b.spanId) || cmpBig2(a.startNs, b.startNs) || cmpBig2(a.endNs, b.endNs) || cmp9(a.name, b.name) || cmp9(a.service, b.service) || cmp9(attrsKey(a.attrs), attrsKey(b.attrs));
+  return cmp10(a.traceId, b.traceId) || cmp10(a.spanId, b.spanId) || cmpBig2(a.startNs, b.startNs) || cmpBig2(a.endNs, b.endNs) || cmp10(a.name, b.name) || cmp10(a.service, b.service) || cmp10(attrsKey(a.attrs), attrsKey(b.attrs));
 }
 function groupTraces(d) {
   const capped2 = d.spans.map((s) => {
@@ -64045,7 +64633,7 @@ function groupTraces(d) {
       if (end2 > t.endNs) t.endNs = end2;
     }
   }
-  return [...by.values()].sort((a, b) => cmp9(a.traceId, b.traceId));
+  return [...by.values()].sort((a, b) => cmp10(a.traceId, b.traceId));
 }
 function buildTree(t) {
   const ids = new Set(t.spans.map((s) => s.spanId));
@@ -64088,7 +64676,7 @@ function rootOf(t) {
 var MAX_ATTRS = 32;
 var DERIVED_ATTRS = /* @__PURE__ */ new Set(["otel.scope.name", "otel.scope.version", "span.kind"]);
 var MAX_ATTR_VALUE = 256;
-var cmp10 = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+var cmp11 = (a, b) => a < b ? -1 : a > b ? 1 : 0;
 function us3(ns2) {
   return Number((Number(ns2) / 1e3).toFixed(3));
 }
@@ -64130,7 +64718,7 @@ function buildWaterfall(d) {
   }
   const { roots: roots2, children } = buildTree(pick3);
   const critical = criticalPath(roots2[0], children);
-  const services = [...new Set(pick3.spans.map((s) => s.service))].sort(cmp10);
+  const services = [...new Set(pick3.spans.map((s) => s.service))].sort(cmp11);
   const serviceIdx = new Map(services.map((s, i) => [s, i]));
   const spans2 = [];
   const stack = [];
@@ -64142,7 +64730,7 @@ function buildWaterfall(d) {
     if (visited.has(s.spanId)) continue;
     visited.add(s.spanId);
     const idx = spans2.length;
-    const keys2 = Object.keys(s.attrs).sort(cmp10);
+    const keys2 = Object.keys(s.attrs).sort(cmp11);
     const attrs3 = [
       ...keys2.filter((k) => !DERIVED_ATTRS.has(k)).slice(0, MAX_ATTRS),
       ...keys2.filter((k) => DERIVED_ATTRS.has(k))
@@ -64313,7 +64901,7 @@ function waterfallBody(w, theme2, width) {
 }
 
 // ../render-trace/src/list.ts
-var cmp11 = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+var cmp12 = (a, b) => a < b ? -1 : a > b ? 1 : 0;
 function traceList(d) {
   const rows = groupTraces(d).map((t) => {
     const root = rootOf(t);
@@ -64327,7 +64915,7 @@ function traceList(d) {
       errorCount: t.spans.filter((s) => s.status === "error").length
     };
   });
-  return rows.sort((a, b) => b.startMs - a.startMs || cmp11(a.traceId, b.traceId));
+  return rows.sort((a, b) => b.startMs - a.startMs || cmp12(a.traceId, b.traceId));
 }
 function traceListTable(rows) {
   return {
@@ -64354,7 +64942,7 @@ function traceListTable(rows) {
   };
 }
 function traceListScatterOption(rows, theme2, target) {
-  const services = [...new Set(rows.map((r) => r.rootService))].sort(cmp11);
+  const services = [...new Set(rows.map((r) => r.rootService))].sort(cmp12);
   const name = (s) => s === "" ? "(unknown)" : s;
   const text = {
     color: theme2.color.textMuted,
@@ -65627,7 +66215,7 @@ function fit3(build) {
 }
 
 // ../profile/src/metric.ts
-var cmp12 = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+var cmp13 = (a, b) => a < b ? -1 : a > b ? 1 : 0;
 var round1 = (n) => Number(formatNumber(n, 1));
 var MAX_MS4 = 864e13;
 var iso2 = (ms) => {
@@ -65691,9 +66279,9 @@ function stats(d) {
     }
     gapsPct = exp > 0 ? round1(100 * missing / exp) : 0;
   }
-  const labels = [...values.keys()].sort(cmp12).map((k) => {
+  const labels = [...values.keys()].sort(cmp13).map((k) => {
     const set2 = values.get(k);
-    const sample2 = set2.size > 50 ? [] : [...set2].filter((v) => v !== "").sort(cmp12).slice(0, 3);
+    const sample2 = set2.size > 50 ? [] : [...set2].filter((v) => v !== "").sort(cmp13).slice(0, 3);
     const role = k === "le" ? "bucket" : k === "quantile" ? "quantile" : void 0;
     return {
       name: k,
@@ -65754,7 +66342,7 @@ function metricBuilder(d, source) {
     if (st.empty) hints.push("no data points");
     if (type === "counter") hints.push("counter: use rate");
     if (type === "histogram") hints.push("histogram: use percentile or heatmap");
-    [...st.labels].filter((l) => l.cardinality > 50).sort((a, b) => b.cardinality - a.cardinality || cmp12(a.name, b.name)).forEach((l) => hints.push(`${label2(l.name)} is high-cardinality: group or top-k`));
+    [...st.labels].filter((l) => l.cardinality > 50).sort((a, b) => b.cardinality - a.cardinality || cmp13(a.name, b.name)).forEach((l) => hints.push(`${label2(l.name)} is high-cardinality: group or top-k`));
     if (d.series.length > 20) hints.push(`${d.series.length} series: use topk or sum by`);
     if (st.spanOrders > 3) {
       hints.push(`values span ${st.spanOrders} orders of magnitude: consider log scale`);
@@ -65808,7 +66396,7 @@ function messageTemplate(message) {
 }
 
 // ../profile/src/log.ts
-var cmp13 = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+var cmp14 = (a, b) => a < b ? -1 : a > b ? 1 : 0;
 var MAX_MS5 = 864e13;
 var iso3 = (ms) => {
   if (!Number.isFinite(ms) || Math.abs(ms) > MAX_MS5) {
@@ -65848,7 +66436,7 @@ function stats2(d) {
   }
   return {
     count: d.entries.length,
-    levels: [...levelCounts.entries()].map(([level, count]) => ({ level, count })).sort((a, b) => b.count - a.count || cmp13(a.level, b.level)),
+    levels: [...levelCounts.entries()].map(([level, count]) => ({ level, count })).sort((a, b) => b.count - a.count || cmp14(a.level, b.level)),
     labels,
     templates,
     startMs: empty2 ? 0 : startMs,
@@ -65884,7 +66472,7 @@ function logBuilder(d, source) {
       if (cut3 === "") continue;
       tmap.set(cut3, (tmap.get(cut3) ?? 0) + c);
     }
-    t = [...tmap.entries()].map(([template, count]) => ({ template, count })).sort((x, y) => y.count - x.count || cmp13(x.template, y.template));
+    t = [...tmap.entries()].map(([template, count]) => ({ template, count })).sort((x, y) => y.count - x.count || cmp14(x.template, y.template));
     templatesByCap.set(cap, t);
     return t;
   };
@@ -65892,7 +66480,7 @@ function logBuilder(d, source) {
   return (caps) => {
     const merged = mergedLabels(caps.labelName);
     let names2 = namesByCap.get(caps.labelName);
-    if (names2 === void 0) namesByCap.set(caps.labelName, names2 = [...merged.keys()].sort(cmp13));
+    if (names2 === void 0) namesByCap.set(caps.labelName, names2 = [...merged.keys()].sort(cmp14));
     const labels = names2.slice(0, caps.labels).map((n) => {
       const values = merged.get(n);
       const out2 = { name: n, cardinality: values.size };
@@ -65903,14 +66491,14 @@ function logBuilder(d, source) {
           const c = sanitizeText(v, caps.sampleChars);
           if (c !== "") cut3.add(c);
         }
-        out2.sample = [...cut3].sort(cmp13).slice(0, caps.sampleItems);
+        out2.sample = [...cut3].sort(cmp14).slice(0, caps.sampleItems);
       }
       return out2;
     });
     const templates = sortedTemplates(caps.templateChars).slice(0, caps.templates);
     const hints = [];
     if (empty2) hints.push("no log lines");
-    [...merged.entries()].filter(([, v]) => v.size > HIGH_CARDINALITY).sort((a, b) => b[1].size - a[1].size || cmp13(a[0], b[0])).forEach(([n]) => hints.push(`${n} is high-cardinality: group or top-k`));
+    [...merged.entries()].filter(([, v]) => v.size > HIGH_CARDINALITY).sort((a, b) => b[1].size - a[1].size || cmp14(a[0], b[0])).forEach(([n]) => hints.push(`${n} is high-cardinality: group or top-k`));
     const trunc = d.truncation.hits.map((h) => `truncated at ${h.limit}=${h.max}`);
     const room = Math.max(0, caps.hints - (trunc.length > 0 ? 1 : 0));
     const picked = [...hints.slice(0, room), ...trunc].slice(0, caps.hints);
@@ -65937,7 +66525,7 @@ function logBuilder(d, source) {
 }
 
 // ../profile/src/profile.ts
-var cmp14 = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+var cmp15 = (a, b) => a < b ? -1 : a > b ? 1 : 0;
 var round12 = (n) => Number(formatNumber(n, 1));
 var FRAME_CAP = 120;
 var NOT_FINITE = "profile values are not finite";
@@ -65972,12 +66560,12 @@ function profileBuilder(d, source) {
       const k = caps.frameChars >= FRAME_CAP ? f2.frame : sanitizeText(f2.frame, caps.frameChars);
       cut3.set(k, (cut3.get(k) ?? 0) + f2.self);
     }
-    const top = [...cut3.entries()].map(([frame, self2]) => ({ frame, self: roundSig(self2, 12) })).sort((a, b) => b.self - a.self || cmp14(a.frame, b.frame)).slice(0, caps.topSelf);
+    const top = [...cut3.entries()].map(([frame, self2]) => ({ frame, self: roundSig(self2, 12) })).sort((a, b) => b.self - a.self || cmp15(a.frame, b.frame)).slice(0, caps.topSelf);
     const hints = [
       ...new Set(
         d.truncation.hits.map((h) => sanitizeText(`truncated at ${h.limit}=${h.max}`, 120))
       )
-    ].sort(cmp14).slice(0, caps.hints);
+    ].sort(cmp15).slice(0, caps.hints);
     return {
       kind: "profile",
       source: sourceOf(source, caps),
@@ -65999,7 +66587,7 @@ function profileBuilder(d, source) {
 }
 
 // ../profile/src/trace.ts
-var cmp15 = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+var cmp16 = (a, b) => a < b ? -1 : a > b ? 1 : 0;
 var NAME_CAP3 = 64;
 var MAX_MS6 = 864e13;
 var NOT_FINITE2 = "trace durations are not finite";
@@ -66057,7 +66645,7 @@ function traceBuilder(d, source) {
   let maxDepth = 0;
   for (const spans2 of parentOf2.values()) {
     const depth = /* @__PURE__ */ new Map();
-    for (const k of [...spans2.keys()].sort(cmp15)) {
+    for (const k of [...spans2.keys()].sort(cmp16)) {
       if (depth.has(k)) continue;
       const path2 = [];
       const onPath = /* @__PURE__ */ new Set();
@@ -66105,12 +66693,12 @@ function traceBuilder(d, source) {
       const k = caps.labelName >= NAME_CAP3 ? s.name : sanitizeText(s.name, caps.labelName);
       cut3.set(k, (cut3.get(k) ?? 0) + s.spans);
     }
-    const all = [...cut3.entries()].map(([name, spans2]) => ({ name, spans: spans2 })).sort((a, b) => b.spans - a.spans || cmp15(a.name, b.name));
+    const all = [...cut3.entries()].map(([name, spans2]) => ({ name, spans: spans2 })).sort((a, b) => b.spans - a.spans || cmp16(a.name, b.name));
     const hints = [
       ...new Set(
         d.truncation.hits.map((h) => sanitizeText(`truncated at ${h.limit}=${h.max}`, 120))
       )
-    ].sort(cmp15).slice(0, caps.hints);
+    ].sort(cmp16).slice(0, caps.hints);
     const omitted = Math.max(0, all.length - caps.services);
     return {
       kind: "trace",
@@ -66153,7 +66741,7 @@ function lab(labels, name) {
 function pick2(labels, names2) {
   return nullProtoRecord(names2.map((n) => [n, lab(labels, n)]));
 }
-function cmp16(a, b) {
+function cmp17(a, b) {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 function kindError(op, kind) {
@@ -66213,7 +66801,7 @@ function groupSeries(series, keyOf, keyString) {
     }
     g.members.push(s);
   }
-  return [...map3.entries()].sort((a, b) => cmp16(a[0], b[0])).map((e2) => e2[1]);
+  return [...map3.entries()].sort((a, b) => cmp17(a[0], b[0])).map((e2) => e2[1]);
 }
 function pointsOf(map3) {
   return [...map3.entries()].sort((a, b) => a[0] - b[0]).map(([t, v]) => [t, v]);
@@ -66359,9 +66947,9 @@ function percentile(d, p) {
         for (const [t, v] of s.points) {
           if (v === null) continue;
           const b = bucketStart(t, stepMs);
-          const arr2 = buckets.get(b);
-          if (arr2 === void 0) buckets.set(b, [v]);
-          else arr2.push(v);
+          const arr3 = buckets.get(b);
+          if (arr3 === void 0) buckets.set(b, [v]);
+          else arr3.push(v);
         }
       for (const [b, vals] of [...buckets.entries()].sort((x, y) => x[0] - y[0])) {
         vals.sort((x, y) => x - y);
@@ -66387,7 +66975,7 @@ function topk(d, p) {
   const ranked = scored.filter((x) => x.score !== null);
   ranked.sort((a, b) => {
     if (a.score !== b.score) return top ? b.score - a.score : a.score - b.score;
-    return cmp16(a.key, b.key);
+    return cmp17(a.key, b.key);
   });
   return metric(
     ranked.slice(0, p.k).map((x) => x.s),
@@ -66430,13 +67018,13 @@ function bucketize(d, p) {
   const perTs = /* @__PURE__ */ new Map();
   for (const s of d.series)
     for (const [t, v] of s.points) {
-      let arr2 = perTs.get(t);
-      if (arr2 === void 0) {
-        arr2 = [];
-        perTs.set(t, arr2);
+      let arr3 = perTs.get(t);
+      if (arr3 === void 0) {
+        arr3 = [];
+        perTs.set(t, arr3);
       }
       if (v === null || !Number.isFinite(v)) continue;
-      arr2.push(v);
+      arr3.push(v);
       if (v < min3) min3 = v;
       if (v > max3) max3 = v;
     }
@@ -66624,7 +67212,7 @@ function countOverTime(d, by, stepText, ctx) {
   const buckets = lo <= hi ? (last - first) / stepMs + 1 : 0;
   const limit = DEFAULT_LIMITS.maxPointsPerSeries;
   const fill = lo <= hi && Number.isSafeInteger(first) && Number.isSafeInteger(last) && buckets <= limit && groups.size * buckets <= MAX_FILL_CELLS;
-  const series = [...groups.entries()].sort((a, b) => cmp16(a[0], b[0])).map(([, g]) => {
+  const series = [...groups.entries()].sort((a, b) => cmp17(a[0], b[0])).map(([, g]) => {
     const points2 = [];
     if (fill)
       for (let i = 0; i < buckets; i++) {
@@ -66646,7 +67234,7 @@ function frameTime(d, self2) {
     const frames = self2 ? [s.stack[s.stack.length - 1]] : new Set(s.stack);
     for (const f2 of frames) sums.set(f2, (sums.get(f2) ?? 0) + s.value);
   }
-  const series = [...sums.entries()].sort((a, b) => cmp16(a[0], b[0])).map(([frame, v]) => ({ labels: { frame }, points: [[0, roundSig(v, 12)]] }));
+  const series = [...sums.entries()].sort((a, b) => cmp17(a[0], b[0])).map(([frame, v]) => ({ labels: { frame }, points: [[0, roundSig(v, 12)]] }));
   return metric(series, { type: "gauge", unit: PROFILE_UNIT[d.unit] }, d.truncation);
 }
 function mergeTruncation2(a, b) {
@@ -66655,7 +67243,7 @@ function mergeTruncation2(a, b) {
     hits.set(h.limit, Math.max(hits.get(h.limit) ?? 0, h.max));
   return {
     truncated: a.truncated || b.truncated,
-    hits: [...hits.entries()].sort((x, y) => cmp16(x[0], y[0])).map(([limit, max3]) => ({ limit, max: max3 }))
+    hits: [...hits.entries()].sort((x, y) => cmp17(x[0], y[0])).map(([limit, max3]) => ({ limit, max: max3 }))
   };
 }
 function diff(d, p, ctx) {
@@ -67048,28 +67636,28 @@ function createDeps(cwd, deps) {
 
 // src/init-cmd.ts
 var INIT_USAGE = "init <spec> [--from <data-file|source>] [--json]";
-function parseArgs(args) {
+function parseArgs2(args) {
   let spec2;
   let from;
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
     if (a === "--from" || a.startsWith("--from=")) {
-      if (from !== void 0) throw usageError("--from given twice");
+      if (from !== void 0) throw usageError2("--from given twice");
       const v = a === "--from" ? args[++i] : a.slice("--from=".length);
       if (v === void 0 || v === "" || a === "--from" && v.startsWith("--")) {
-        throw usageError("--from needs a data file or source name");
+        throw usageError2("--from needs a data file or source name");
       }
       from = v;
       continue;
     }
-    if (a.startsWith("-")) throw usageError(`unknown flag '${sanitizeText(a, 64)}'`);
-    if (spec2 !== void 0) throw usageError("init takes exactly one spec path");
+    if (a.startsWith("-")) throw usageError2(`unknown flag '${sanitizeText(a, 64)}'`);
+    if (spec2 !== void 0) throw usageError2("init takes exactly one spec path");
     spec2 = a;
   }
-  if (spec2 === void 0) throw usageError("init needs a spec path");
+  if (spec2 === void 0) throw usageError2("init needs a spec path");
   return { spec: spec2, ...from !== void 0 ? { from } : {} };
 }
-var usageError = (detail) => new MiravizError("E_USAGE", detail, { suggestion: "run miraviz init --help" });
+var usageError2 = (detail) => new MiravizError("E_USAGE", detail, { suggestion: "run miraviz init --help" });
 async function initCommand(args, json, io, deps) {
   try {
     if (args.includes("--help") || args.includes("-h")) {
@@ -67079,7 +67667,7 @@ async function initCommand(args, json, io, deps) {
     }
     let parsed;
     try {
-      parsed = parseArgs(args);
+      parsed = parseArgs2(args);
     } catch (e2) {
       if (e2 instanceof MiravizError) return usage2(io, json, e2.message, "init");
       throw e2;
@@ -67105,8 +67693,8 @@ async function initCommand(args, json, io, deps) {
 // src/fetch-cmd.ts
 var FETCH_USAGE = "fetch <spec> [--data <id>]... [--from <t> --to <t>] [--source <dataId>=<name>]... [--json]";
 var SYNTAX_NOW = 2e12;
-var usageError2 = (detail) => new MiravizError("E_USAGE", detail, { suggestion: "run miraviz fetch --help" });
-function parseArgs2(args) {
+var usageError3 = (detail) => new MiravizError("E_USAGE", detail, { suggestion: "run miraviz fetch --help" });
+function parseArgs3(args) {
   let spec2;
   const dataIds = [];
   const overrides = /* @__PURE__ */ Object.create(null);
@@ -67115,14 +67703,14 @@ function parseArgs2(args) {
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
     if (!a.startsWith("--")) {
-      if (spec2 !== void 0) throw usageError2("fetch takes exactly one spec path");
+      if (spec2 !== void 0) throw usageError3("fetch takes exactly one spec path");
       spec2 = a;
       continue;
     }
     const eq = a.indexOf("=");
     const name = eq === -1 ? a : a.slice(0, eq);
     if (!["--data", "--from", "--to", "--source"].includes(name)) {
-      throw usageError2(`unknown flag '${sanitizeText(name, 64)}'`);
+      throw usageError3(`unknown flag '${sanitizeText(name, 64)}'`);
     }
     let value;
     if (eq !== -1) value = a.slice(eq + 1);
@@ -67131,34 +67719,34 @@ function parseArgs2(args) {
       i++;
     }
     if (value === void 0 || value === "" || eq === -1 && value.startsWith("--")) {
-      throw usageError2(`${sanitizeText(name, 16)} needs a value`);
+      throw usageError3(`${sanitizeText(name, 16)} needs a value`);
     }
     if (name === "--data") dataIds.push(value);
     else if (name === "--from" || name === "--to") {
       if ((name === "--from" ? from : to) !== void 0)
-        throw usageError2(`${sanitizeText(name, 16)} given twice`);
+        throw usageError3(`${sanitizeText(name, 16)} given twice`);
       try {
         parseTimeExpr(value, SYNTAX_NOW);
       } catch (e2) {
         const m2 = e2 instanceof MiravizError ? e2.message : "invalid time";
-        throw usageError2(`${sanitizeText(name, 16)} ${sanitizeText(value, 64)}: ${m2}`);
+        throw usageError3(`${sanitizeText(name, 16)} ${sanitizeText(value, 64)}: ${m2}`);
       }
       if (name === "--from") from = value;
       else to = value;
     } else {
       const at2 = value.indexOf("=");
       if (at2 < 1 || at2 === value.length - 1) {
-        throw usageError2("--source needs <dataId>=<name>");
+        throw usageError3("--source needs <dataId>=<name>");
       }
       const id = value.slice(0, at2);
       if (Object.hasOwn(overrides, id))
-        throw usageError2(`--source given twice for "${sanitizeText(id, 48)}"`);
+        throw usageError3(`--source given twice for "${sanitizeText(id, 48)}"`);
       overrides[id] = value.slice(at2 + 1);
     }
   }
-  if (spec2 === void 0) throw usageError2("fetch needs a spec path");
+  if (spec2 === void 0) throw usageError3("fetch needs a spec path");
   if (from === void 0 !== (to === void 0)) {
-    throw usageError2("--from and --to must be given together");
+    throw usageError3("--from and --to must be given together");
   }
   return {
     spec: spec2,
@@ -67189,7 +67777,7 @@ async function fetchCommand(args, json, io, deps) {
 `);
       return 0;
     }
-    const { spec: spec2, opts } = parseArgs2(args);
+    const { spec: spec2, opts } = parseArgs3(args);
     const cwd = deps.cwd ?? process.cwd();
     const result = await createPipeline(createDeps(cwd, deps)).fetch(spec2, opts);
     const errors = errorsOf(result);
@@ -67328,7 +67916,7 @@ function humanLines(s) {
   }
   return lines;
 }
-function humanText(s) {
+function humanText2(s) {
   const lines = humanLines(s);
   const full = lines.map((l) => `${l}
 `).join("");
@@ -67365,7 +67953,7 @@ async function profileCommand(args, json, io, deps) {
       args[0]
     );
     io.out(json ? `${canonicalJson(summary)}
-` : humanText(summary));
+` : humanText2(summary));
     return 0;
   } catch (e2) {
     return failFrom(e2, io, json);
@@ -67485,7 +68073,7 @@ var startLiveServer = async (opts) => {
   const tokenOk = (given) => given !== void 0 && given !== "" && timingSafeEqual(sha256(given), tokenHash);
   const allowedHosts = () => /* @__PURE__ */ new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
   const allowedOrigins = () => /* @__PURE__ */ new Set([`http://127.0.0.1:${port}`, `http://localhost:${port}`]);
-  function send(res, status, body, headers) {
+  function send2(res, status, body, headers) {
     if (res.headersSent) {
       res.destroy();
       return;
@@ -67497,7 +68085,7 @@ var startLiveServer = async (opts) => {
     });
     res.end(body);
   }
-  const sendJson = (res, status, body, extra = {}) => send(res, status, body, {
+  const sendJson = (res, status, body, extra = {}) => send2(res, status, body, {
     "Content-Type": "application/json; charset=utf-8",
     "Content-Security-Policy": "default-src 'none'",
     ...extra
@@ -67589,7 +68177,7 @@ var startLiveServer = async (opts) => {
     if (!tokenOk(given)) throw fail5(401, "E_TOKEN", "missing or invalid session token");
     if (path2 === "/") {
       if (method !== "GET") throw methodNotAllowed("GET");
-      send(res, 200, session.liveHtml(), {
+      send2(res, 200, session.liveHtml(), {
         "Content-Type": "text/html; charset=utf-8",
         "Content-Security-Policy": CSP_LIVE
       });
@@ -67698,8 +68286,8 @@ var startLiveServer = async (opts) => {
 
 // src/serve-cmd.ts
 var SERVE_USAGE = "serve <file.html> | serve --live <spec> [--port <n>] [--no-open] [--json]";
-var usageError3 = (detail) => new MiravizError("E_USAGE", detail, { suggestion: "run miraviz serve --help" });
-function parseArgs3(args) {
+var usageError4 = (detail) => new MiravizError("E_USAGE", detail, { suggestion: "run miraviz serve --help" });
+function parseArgs4(args) {
   let live2 = false;
   let open8 = true;
   let port;
@@ -67715,22 +68303,22 @@ function parseArgs3(args) {
       continue;
     }
     if (a === "--port" || a.startsWith("--port=")) {
-      if (port !== void 0) throw usageError3("--port given twice");
+      if (port !== void 0) throw usageError4("--port given twice");
       const v = a === "--port" ? args[++i] : a.slice("--port=".length);
       if (v === void 0 || !/^[0-9]{1,5}$/.test(v) || Number(v) < 1024 || Number(v) > 65535) {
-        throw usageError3("--port needs an integer 1024..65535");
+        throw usageError4("--port needs an integer 1024..65535");
       }
       port = Number(v);
       continue;
     }
-    if (a.startsWith("-")) throw usageError3(`unknown flag '${sanitizeText(a, 64)}'`);
-    if (target !== void 0) throw usageError3("serve takes exactly one path");
+    if (a.startsWith("-")) throw usageError4(`unknown flag '${sanitizeText(a, 64)}'`);
+    if (target !== void 0) throw usageError4("serve takes exactly one path");
     target = a;
   }
   if (target === void 0)
-    throw usageError3(live2 ? "serve --live needs a spec path" : "serve needs a path");
+    throw usageError4(live2 ? "serve --live needs a spec path" : "serve needs a path");
   if (!live2 && (port !== void 0 || !open8)) {
-    throw usageError3("--port and --no-open apply to serve --live only");
+    throw usageError4("--port and --no-open apply to serve --live only");
   }
   return { live: live2, target, open: open8, ...port !== void 0 ? { port } : {} };
 }
@@ -67809,7 +68397,7 @@ async function serveCommand(args, json, io, deps) {
 `);
       return 0;
     }
-    const parsed = parseArgs3(args);
+    const parsed = parseArgs4(args);
     if (!parsed.live) return await serveFile(parsed.target, json, io, deps);
     const cwd = deps.cwd ?? process.cwd();
     const session = await createPipeline(createDeps(cwd, deps)).live(parsed.target);
@@ -67836,8 +68424,8 @@ Press Ctrl+C to stop.
 
 // src/render-cmd.ts
 var RENDER_USAGE = "render <spec> [--html] [--svg] [--png] [--theme light|dark] [--out <dir>] [--json]";
-var usageError4 = (detail) => new MiravizError("E_USAGE", detail, { suggestion: "run miraviz render --help" });
-function parseArgs4(args) {
+var usageError5 = (detail) => new MiravizError("E_USAGE", detail, { suggestion: "run miraviz render --help" });
+function parseArgs5(args) {
   let spec2;
   const formats = /* @__PURE__ */ new Set();
   let theme2;
@@ -67850,20 +68438,20 @@ function parseArgs4(args) {
       continue;
     }
     if (!a.startsWith("-")) {
-      if (spec2 !== void 0) throw usageError4("render takes exactly one spec path");
+      if (spec2 !== void 0) throw usageError5("render takes exactly one spec path");
       spec2 = a;
       continue;
     }
-    if (!a.startsWith("--")) throw usageError4(`unknown flag '${sanitizeText(a, 64)}'`);
+    if (!a.startsWith("--")) throw usageError5(`unknown flag '${sanitizeText(a, 64)}'`);
     const eq = a.indexOf("=");
     const name = eq === -1 ? a : a.slice(0, eq);
     if (name === "--html" || name === "--svg" || name === "--png") {
-      if (eq !== -1) throw usageError4(`${name} takes no value`);
+      if (eq !== -1) throw usageError5(`${name} takes no value`);
       formats.add(name.slice(2));
       continue;
     }
     if (name !== "--theme" && name !== "--out") {
-      throw usageError4(`unknown flag '${sanitizeText(name, 64)}'`);
+      throw usageError5(`unknown flag '${sanitizeText(name, 64)}'`);
     }
     let value;
     if (eq !== -1) value = a.slice(eq + 1);
@@ -67872,21 +68460,21 @@ function parseArgs4(args) {
       i++;
     }
     if (value === void 0 || value === "" || eq === -1 && value.startsWith("--")) {
-      throw usageError4(`${name} needs a value`);
+      throw usageError5(`${name} needs a value`);
     }
     if (name === "--theme") {
       if (value !== "light" && value !== "dark") {
-        throw usageError4(`--theme must be light or dark, not '${sanitizeText(value, 32)}'`);
+        throw usageError5(`--theme must be light or dark, not '${sanitizeText(value, 32)}'`);
       }
-      if (theme2 !== void 0) throw usageError4("--theme given twice");
+      if (theme2 !== void 0) throw usageError5("--theme given twice");
       theme2 = value;
     } else {
-      if (outDir !== void 0) throw usageError4("--out given twice");
+      if (outDir !== void 0) throw usageError5("--out given twice");
       outDir = value;
     }
   }
   if (help) return { help, spec: "", opts: { formats: [] } };
-  if (spec2 === void 0) throw usageError4("render needs a spec path");
+  if (spec2 === void 0) throw usageError5("render needs a spec path");
   return {
     help,
     spec: spec2,
@@ -67904,7 +68492,7 @@ function jsonDoc(r, diagnostics, cut3) {
 }
 async function renderCommand(args, json, io, deps) {
   try {
-    const { help, spec: spec2, opts } = parseArgs4(args);
+    const { help, spec: spec2, opts } = parseArgs5(args);
     if (help) {
       io.out(`Usage: miraviz ${RENDER_USAGE}
 `);
@@ -67992,7 +68580,7 @@ var ExitCode = {
 };
 var COMMANDS = {
   profile: "profile <data-file|snapshot> [--json]",
-  sources: "sources list | test <name> [--json]",
+  sources: "sources list | test <name> | discover <source> [--kind <kind>] [--label <name>] [--service <name>] [--match <selector>] [--from <t> --to <t>] [--limit <n>] [--json]",
   fetch: "fetch <spec> [--data <id>] [--from <t> --to <t>] [--source <dataId>=<name>]",
   validate: "validate <spec> [--json]",
   render: "render <spec> [--html] [--svg] [--png] [--theme light|dark] [--out <dir>]",
@@ -68055,7 +68643,10 @@ async function run(argv, io, deps = {}) {
     ]);
   }
   if (first === "profile") return profileCommand(args.slice(1), json, io, deps);
-  if (first === "sources") return sourcesCommand(args.slice(1), json, io, deps);
+  if (first === "sources") {
+    if (args[1] === "discover" && !wantsHelp) return discoverCommand(args.slice(2), json, io, deps);
+    return sourcesCommand(args.slice(1), json, io, deps);
+  }
   if (first === "fetch") return fetchCommand(args.slice(1), json, io, deps);
   if (first === "serve") return serveCommand(args.slice(1), json, io, deps);
   if (first === "render") return renderCommand(args.slice(1), json, io, deps);

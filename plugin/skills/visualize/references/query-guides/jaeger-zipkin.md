@@ -4,6 +4,17 @@ For sources of type `jaeger` (Jaeger, and VictoriaTraces: a `jaeger` source whos
 prefix) and `zipkin`. Signal guide: [traces](../signal-guides/traces.md). Neither has a query language: the `query`
 object is a set of search fields. Each takes exactly one of two shapes, never a mix (`E_QUERY_SHAPE`).
 
+## Discover names first
+
+Never guess a service or operation. Before writing the search, list the real ones (names only):
+
+```text
+miraviz sources discover <source> --json                                         # services
+miraviz sources discover <source> --kind operations --service checkout --json    # operations (Zipkin: span names)
+```
+
+Use only names from `names` for `service` / `serviceName` and `operation` / `spanName`.
+
 ## Jaeger
 
 ```json-fragment

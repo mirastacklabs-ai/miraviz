@@ -2,7 +2,7 @@
 
 ```text
 miraviz profile <data-file|snapshot> [--json]
-miraviz sources list | test <name> [--json]
+miraviz sources list | test <name> | discover <source> [--kind <kind>] [--label <name>] [--service <name>] [--match <selector>] [--from <t> --to <t>] [--limit <n>] [--json]
 miraviz fetch <spec> [--data <id>] [--from <t> --to <t>] [--source <dataId>=<name>]
 miraviz validate <spec> [--json]
 miraviz render <spec> [--html] [--svg] [--png] [--theme light|dark] [--out <dir>]
@@ -16,7 +16,7 @@ miraviz serve <file.html> | serve --live <spec> [--port <n>] [--no-open]
 ## Rules for every command
 
 - All user paths must resolve under the working directory (`E_PATH`), except the `--out` directory.
-- Only `fetch`, `sources test` and `serve --live` use the network.
+- Only `fetch`, `sources test`, `sources discover` and `serve --live` use the network.
 - Output is capped: `profile` at 4096 bytes, `validate` at 50 diagnostics, everything else at 16 KiB (lists are cut and `"truncated": true` is added).
 - All text from data and backends is sanitized before it reaches the terminal.
 
@@ -27,6 +27,7 @@ miraviz serve <file.html> | serve --live <spec> [--port <n>] [--no-open]
 | `profile <data-file\|snapshot>` | Prints a shape summary (kind, labels, ranges, hints) of a data file or snapshot, at most 4 KB. |
 | `sources list` | Lists the sources in `miraviz.sources.json`. Never prints secrets. |
 | `sources test <name>` | Probes one source. Exit 0 if reachable, 4 if not. |
+| `sources discover <source>` | Lists names a source knows (metric names, labels and label values, log fields and streams, indices, trace services and operations, profile types) so queries use real names. Names only, never data; writes no file. See [sources](sources.md#discover-names). |
 | `fetch <spec>` | Runs the spec's source queries and writes snapshots to `.miraviz/snapshots/`. |
 | `validate <spec>` | Checks the spec against the schema and the representation rules. |
 | `render <spec>` | Writes `<specName>.html` (default), `.svg` or `.png` next to the spec. No network. |
@@ -47,6 +48,12 @@ miraviz serve <file.html> | serve --live <spec> [--port <n>] [--no-open]
 | `--theme light\|dark` | `render` | Overrides the spec's theme. |
 | `--out <dir>` | `render` | Write outputs here (created if missing). |
 | `--from <data-file\|source>` | `init` | Base the starter on a data file or a configured source's type. |
+| `--kind <kind>` | `sources discover` | What to list: `metrics`, `labels`, `label-values`, `logs`, `services`, `operations` or `profile-types` (the kinds depend on the source type; default: the type's first). |
+| `--label <name>` | `sources discover` | With `--kind label-values`: the label, field or attribute whose values are listed. |
+| `--service <name>` | `sources discover` | With `--kind operations`: the service. |
+| `--match <selector>` | `sources discover` | A backend-side filter: series selector, stream selector, LogsQL filter, index pattern, TraceQL or Pyroscope selector. |
+| `--from <t> --to <t>` | `sources discover` | Time range to look in (default `now-1h` to `now`). Both or neither. |
+| `--limit <n>` | `sources discover` | Names to return, 1-1000 (default 500). |
 | `--port <n>` | `serve --live` | Port 1024-65535 (default: random). |
 | `--no-open` | `serve --live` | Do not open the browser; print the URL only. |
 
@@ -58,7 +65,7 @@ miraviz serve <file.html> | serve --live <spec> [--port <n>] [--no-open]
 | 1 | Validation error in the spec. |
 | 2 | Input error: usage, path, file, config. |
 | 3 | Internal error. |
-| 4 | Backend error (`F_*`) from `fetch`, `sources test` or `serve --live`. |
+| 4 | Backend error (`F_*`) from `fetch`, `sources test`, `sources discover` or `serve --live`. |
 
 When several apply, the highest-priority one wins in the order 3, 2, 4, 1.
 
@@ -77,6 +84,7 @@ with at most 50 diagnostics and the exit code from the table above. Successful o
 | `profile` | the shape summary, without an envelope |
 | `sources list` | `{ ok, file, sources: [{ name, type, flavor?, url, auth, headers }] }` |
 | `sources test` | `{ ok, result: { name, type, ok, latencyMs, error? } }` |
+| `sources discover` | `{ ok, source, type, kind, label?, service?, names, count, truncated }` |
 | `fetch` | `{ ok, entries: [...], diagnostics }` |
 | `validate` | `{ ok, valid, errorCount, warningCount, diagnostics, truncated }` |
 | `render` | `{ ok, outputs: [{ format, file, bytes }], diagnostics }` |

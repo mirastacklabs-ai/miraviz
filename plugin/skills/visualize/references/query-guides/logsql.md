@@ -2,6 +2,19 @@
 
 For sources of type `victorialogs`. Signal guide: [logs](../signal-guides/logs.md).
 
+## Discover names first
+
+Never guess a field or stream. Before writing `expr`, list the real ones (names only):
+
+```text
+miraviz sources discover <source> --kind labels --json                       # field names
+miraviz sources discover <source> --kind label-values --label service --json # values of one field
+miraviz sources discover <source> --kind logs --json                         # streams, e.g. {service="checkout"}
+```
+
+`--match` takes a LogsQL filter (default `*`). Pass the spec's range as `--from`/`--to` when it is not the last hour.
+Use only names from `names`.
+
 ## The `query` object
 
 ```json-fragment
