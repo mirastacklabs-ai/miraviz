@@ -81,6 +81,8 @@ packages/
   raster/        # SVG → PNG via @resvg/resvg-wasm
   themes/        # light, dark (JSON tokens)
   cli/           # commands, arg parsing, output
+  cli/scripts/skills.mjs       # skills installer (plain Node): npm postinstall + `miraviz skills` (D-168, D-177)
+  cli/scripts/postinstall.mjs  # npm postinstall entry: copies the skills to <claude-config>/skills/miraviz-*
 schema/v1.json          # spec JSON Schema (source of truth; TS types generated from it)
 schema/sources-v1.json  # sources config JSON Schema
 examples/        # sample data + specs + rendered outputs (gallery)
@@ -349,6 +351,7 @@ miraviz init <spec> [--from <data-file|source>]       # starter spec from profil
 miraviz examples list | show <name> | copy <name>
 miraviz serve <file.html>                              # open a static page in the default browser
 miraviz serve --live <spec> [--port <n>] [--no-open]   # live mode, 127.0.0.1 only
+miraviz skills install | uninstall | status            # personal Claude Code skills (D-168); no network
 ```
 
 Exit codes: 0 ok, 1 validation error, 2 input error, 3 internal, 4 backend error (fetch/serve).
@@ -359,8 +362,8 @@ Network access happens only in `fetch`, `sources test` and `serve --live`.
 
 ### `visualize/SKILL.md`
 - Frontmatter `allowed-tools`: only `Bash(miraviz profile *)`, `Bash(miraviz validate *)`, `Bash(miraviz render *)`,
-  `Bash(miraviz init *)`, `Bash(miraviz examples *)`, `Bash(miraviz sources list *)`, `Bash(miraviz fetch *)`,
-  `Bash(miraviz serve *)`, plus `node ${CLAUDE_PLUGIN_ROOT}/bin/miraviz.mjs ...` equivalents, `Read(*.miraviz.json)`, `Read(~/.claude/plugins/cache/*/miraviz/*/skills/**)` (D-139: limits what is auto-approved to spec files and the skill's own references; any other Read needs explicit user approval, and the hard rules forbid asking for it),
+  `Bash(miraviz init *)`, `Bash(miraviz examples *)`, `Bash(miraviz sources list *)`, `Bash(miraviz sources discover *)`, `Bash(miraviz fetch *)`,
+  `Bash(miraviz serve *)`, plus `node ${CLAUDE_PLUGIN_ROOT}/bin/miraviz.mjs ...` equivalents, `Read(*.miraviz.json)`, `Read(~/.claude/plugins/cache/*/miraviz/*/skills/**)`, `Read(~/.claude/skills/miraviz-*/**)` (D-139, D-179: limits what is auto-approved to spec files and the skill's own references; any other Read needs explicit user approval, and the hard rules forbid asking for it),
   `Write(*.miraviz.json)`.
 - Hard rules: never Read raw data or snapshot files; never write HTML/SVG/JS; never put credentials in a spec;
   always (fetch →) profile → spec → validate → fix → render; every panel needs intent + rationale; prefer 1–4 panels;
@@ -372,6 +375,18 @@ Network access happens only in `fetch`, `sources test` and `serve --live`.
 
 ### `export/SKILL.md`
 Re-render an existing spec to other formats or themes.
+
+### Install routes (D-168, D-176..D-179)
+- **Plugin:** skills load as `/miraviz:visualize` and `/miraviz:export`; the plugin's `bin/` is on the Bash `PATH`.
+- **npm:** `npm install -g @mirastacklabs/miraviz` runs a `postinstall` that copies both skills into Claude Code's personal
+  skills directory, `<claude-config>/skills/miraviz-visualize` and `miraviz-export` (`<claude-config>` is
+  `$CLAUDE_CONFIG_DIR`, else `~/.claude`), as `/miraviz-visualize` and `/miraviz-export`. Global installs only; skipped
+  under `CI`, with `MIRAVIZ_SKIP_SKILLS=1`, and when the plugin is installed (user scope). It never fails the install.
+  `miraviz skills install | uninstall | status` is the fallback (`--ignore-scripts`) and the only removal path.
+- Both skills are the same files on both routes (the copy only prefixes the `name` and the sibling-skill link). The CLI
+  order is `miraviz` on `PATH`, then (plugin only) `node ${CLAUDE_PLUGIN_ROOT}/bin/miraviz.mjs`, else ask the user to
+  install the npm package. `allowed-tools` adds `Read(~/.claude/skills/miraviz-*/**)` for the npm copies' own references
+  (D-179, consistent with D-139) and, for visualize, the `sources discover` forms (D2).
 
 ## 13. Milestones (each = PR(s) with green CI; acceptance criteria in bold)
 

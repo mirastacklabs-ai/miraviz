@@ -36,9 +36,46 @@ npm install -g @mirastacklabs/miraviz
 miraviz --version
 ```
 
-It needs Node.js 22.12 or newer. The package contains the CLI bundle, the launcher, the PNG assets (wasm and fonts) and the
-examples (`miraviz examples list`). Each release is published with
+It needs Node.js 22.12 or newer. The package contains the CLI bundle, the launcher, the PNG assets (wasm and fonts), the
+examples (`miraviz examples list`) and the Claude Code skills. Each release is published with
 npm provenance, so `npm audit signatures` can verify where it was built.
+
+### Claude Code skills from npm
+
+A global install also installs the skills: its `postinstall` copies them into Claude Code's personal skills directory as
+`~/.claude/skills/miraviz-visualize` and `~/.claude/skills/miraviz-export` (under `$CLAUDE_CONFIG_DIR/skills` when that
+is set). In Claude Code they are `/miraviz-visualize` and `/miraviz-export`, in every project:
+
+```text
+/miraviz-visualize "p95 latency per service over the last day" ./latency.json
+```
+
+npm hides install-script output, so check the result with `miraviz skills status`. The `postinstall` never fails the
+install. It does nothing for a local (non-global) install, when `CI` is set, when `MIRAVIZ_SKIP_SKILLS=1`, or when the
+miraviz plugin is already installed. It refuses to replace a `miraviz-*` directory it did not create and never writes
+through a symlink. In all of those cases, and after `npm install -g --ignore-scripts`, run:
+
+```bash
+miraviz skills install
+```
+
+Re-running it updates the copies; `npm install -g` of a newer version does the same. npm does not run scripts on
+uninstall, so remove the skills **before** removing the package:
+
+```bash
+miraviz skills uninstall
+npm uninstall -g @mirastacklabs/miraviz
+```
+
+`miraviz skills uninstall` removes only the directories miraviz installed (they hold a `.miraviz-managed.json` marker).
+
+### Plugin and npm together
+
+The plugin's skills are `/miraviz:visualize` and `/miraviz:export`; the npm copies are `/miraviz-visualize` and
+`/miraviz-export`. To avoid two copies of the same skill, the npm `postinstall` skips the copy when the plugin is installed.
+If you install the plugin after the npm package, run `miraviz skills uninstall` to keep only the plugin's skills. Both
+routes run the same CLI: `miraviz` on `PATH` first (the plugin adds its own `bin/` to Claude's `PATH`), then, in the
+plugin, its bundled `miraviz.mjs`.
 
 ## Claude Code plugin
 
@@ -50,7 +87,8 @@ Install it from inside Claude Code:
 ```
 
 From a shell, the same two steps are `claude plugin marketplace add mirastacklabs-ai/miraviz` and
-`claude plugin install miraviz@miraviz`. Neither needs a login; signing in is needed only to chat with Claude. The plugin ships the `visualize` skill and the CLI bundle. If `miraviz` is not found on `PATH`, the skill falls back to
+`claude plugin install miraviz@miraviz`. Neither needs a login; signing in is needed only to chat with Claude. The plugin ships the `visualize` and `export` skills and the CLI bundle; while it is enabled, its `bin/` (with `miraviz`) is on
+the `PATH` of Claude's Bash tool. If `miraviz` is still not found, the skill falls back to
 `node ${CLAUDE_PLUGIN_ROOT}/bin/miraviz.mjs <args>`. Then ask Claude, for example:
 `/miraviz:visualize "p95 latency per service over the last day" ./latency.json`.
 

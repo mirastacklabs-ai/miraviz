@@ -17,6 +17,7 @@ const EXPECTED_TOOLS = [
   ...SUBCOMMANDS.map((s) => `Bash(node \${CLAUDE_PLUGIN_ROOT}/bin/miraviz.mjs ${s} *)`),
   "Read(*.miraviz.json)",
   "Read(~/.claude/plugins/cache/*/miraviz/*/skills/**)",
+  "Read(~/.claude/skills/miraviz-*/**)",
 ];
 
 /** Long flags (`--svg`, `--out`, ...) in a text. */
@@ -39,6 +40,21 @@ describe("export SKILL.md", () => {
 
   it("allowed-tools equals exactly the plan §12 list (read-only, no Write)", () => {
     expect(splitTools(fm["allowed-tools"]!)).toEqual(EXPECTED_TOOLS);
+  });
+
+  it("names the CLI invocation order for the plugin and npm routes (D-179)", () => {
+    const i = SKILL.indexOf("**Running the CLI**");
+    expect(i).toBeGreaterThan(0);
+    const para = SKILL.slice(i, SKILL.indexOf("\n\n", i));
+    const order = [
+      "(1) `miraviz <args>`",
+      "(2) ",
+      "node ${CLAUDE_PLUGIN_ROOT}/bin/miraviz.mjs <args>",
+      "(3) ",
+    ];
+    const at = order.map((s) => para.indexOf(s));
+    expect(at).not.toContain(-1);
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
   });
 
   it("states the hard rules", () => {
