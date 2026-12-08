@@ -38,7 +38,12 @@
   },
   "splitLine": {
    "show": false
-  }
+  },
+  "mvTimes": [
+   1767225600000,
+   1767225660000,
+   1767225720000
+  ]
  },
  "yAxis": {
   "type": "category",
@@ -167,5 +172,13 @@
    "fontFamily": "Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif",
    "fontSize": 11
   }
- }
+ },
+ "dataZoom": [
+  {
+   "type": "inside",
+   "id": "mv-heatmap-x",
+   "xAxisIndex": 0,
+   "filterMode": "none"
+  }
+ ]
 }

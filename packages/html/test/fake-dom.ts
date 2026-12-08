@@ -111,6 +111,10 @@ export class FakeChart implements EchartsInstance {
   getOption(): unknown {
     return this.zoomOption;
   }
+  dispatched: Array<{ payload: Record<string, unknown>; opts: unknown }> = [];
+  dispatchAction(payload: Record<string, unknown>, opts?: { silent?: boolean }): void {
+    this.dispatched.push({ payload, opts });
+  }
   emit(e: string, p: unknown): void {
     for (const h of this.handlers[e] ?? []) h(p);
   }
