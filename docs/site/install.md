@@ -92,6 +92,17 @@ the `PATH` of Claude's Bash tool. If `miraviz` is still not found, the skill fal
 `node ${CLAUDE_PLUGIN_ROOT}/bin/miraviz.mjs <args>`. Then ask Claude, for example:
 `/miraviz:visualize "p95 latency per service over the last day" ./latency.json`.
 
+## First use in Claude Code
+
+The first time Claude uses a miraviz skill, Claude Code asks you to allow it (`Skill(miraviz:visualize)` for the plugin,
+`Skill(miraviz-visualize)` for the npm skills; the same for `export`). Choose **Yes, and don't ask again**. After that the
+skill's own commands and reference files are pre-approved; Claude still asks before it writes the spec file.
+
+Headless runs (`claude -p`) cannot answer that prompt, so allow the skills up front, for example
+`claude -p "..." --allowedTools "Skill(miraviz:visualize)" "Skill(miraviz:export)"` (npm skills:
+`"Skill(miraviz-visualize)" "Skill(miraviz-export)"`). Without it the skill is not loaded, and Claude works without
+miraviz's rules.
+
 ## Next
 
 - [Quickstart: file](quickstart-file.md)

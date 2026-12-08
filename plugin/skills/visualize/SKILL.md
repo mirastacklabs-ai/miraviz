@@ -19,6 +19,7 @@ Request: $ARGUMENTS
    `miraviz profile` is the only way you look at data. You may Read only `*.miraviz.json` specs and this skill's own
    references; never data files, snapshots, `.env*` or `miraviz.sources.json` (use `miraviz sources list`).
 2. **Never write HTML, SVG or JS.** The only file you write is a `*.miraviz.json` spec, in the user's working directory.
+   Write it with the Write tool, never through Bash (`cat <<EOF`, `echo >`): Claude Code rejects those commands.
 3. **Never put credentials in a spec** (no tokens, passwords, keys, URLs with userinfo). A spec names a `source`
    from `miraviz.sources.json`; secrets live in a gitignored `.env.local` or `MIRAVIZ_*` env vars, which you never read.
 4. **Always (fetch ->) profile -> spec -> validate -> fix -> render.** Never skip validate, never render a spec that
