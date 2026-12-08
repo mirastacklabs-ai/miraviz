@@ -1,5 +1,6 @@
-// C5 (D-159): one release version. The npm package `miraviz` (root package.json, bumped by changesets) is the source of
-// truth; the CLI package (its `--version`), the plugin manifest and the marketplace entry must carry the same string.
+// C5 (D-159, D-166): one release version. The npm package `@mirastacklabs/miraviz` (root package.json, bumped by
+// changesets) is the source of truth; the CLI package (its `--version`), the plugin manifest and the marketplace entry
+// must carry the same string.
 // `node scripts/version-sync.mjs` checks (exit 1 on a mismatch); `--write` copies the root version to the others, replacing
 // only the version string so the files keep their formatting. When the built bundle `plugin/bin/miraviz.mjs` is tracked
 // (the marketplace release commit, D-162), its `--version` must match too.

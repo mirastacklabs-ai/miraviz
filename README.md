@@ -11,7 +11,7 @@ See the [documentation](docs/site/README.md) to install and get started, and [do
 The first release (0.1.0) is pending. After it:
 
 ```
-npm install -g miraviz                              # the CLI (Node.js >= 22.12)
+npm install -g @mirastacklabs/miraviz               # the `miraviz` CLI (Node.js >= 22.12)
 /plugin marketplace add mirastacklabs-ai/miraviz    # inside Claude Code
 /plugin install miraviz@miraviz
 ```

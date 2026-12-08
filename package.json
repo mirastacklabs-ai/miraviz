@@ -1,5 +1,5 @@
 {
-  "name": "miraviz",
+  "name": "@mirastacklabs/miraviz",
   "version": "0.1.0",
   "description": "Deterministic CLI that turns observability data (metrics, logs, traces, profiles) into interactive HTML, SVG and PNG.",
   "keywords": [

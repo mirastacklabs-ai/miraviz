@@ -1,9 +1,13 @@
-# C5 (D-157, D-159, D-160, D-164): manual release. Nothing runs automatically; the `release` environment needs a required
-# reviewer and is restricted to `main` (docs/release.md). Publishing uses npm trusted publishing (GitHub OIDC): there is no
-# long-lived npm token or other npm secret.
+# C5 (D-157, D-159, D-160, D-164, D-166): manual release. Nothing runs automatically; the `release` environment needs a
+# required reviewer and is restricted to `main` (docs/release.md). The package is `@mirastacklabs/miraviz` (command
+# `miraviz`). npm only stages it (`npm stage publish`, with provenance): the maintainer approves the staged version on
+# npmjs.com with 2FA, so nothing goes live from this workflow alone.
 #   build:   no OIDC, no environment, no credentials kept: the CI steps, a clean tree, `npm pack`, artifact + sha256.
-#   publish: environment `release`, OIDC: verifies the artifact, refuses a version already on npm, publishes the tarball.
-#   wiki:    after publish: mirrors docs/site into the wiki; only its push step holds the token.
+#   publish: environment `release`, OIDC: verifies the artifact, refuses a version already on npm, stages the tarball.
+#   wiki:    after publish: mirrors docs/site into the wiki's default branch; only its push step holds the token.
+# NPM_TOKEN (optional, `release` environment secret, first publish only) is a stage-only granular token ("Read and write
+# (stage only)"), no 2FA bypass, used by the stage step alone. Before the package exists no trusted publisher can be set;
+# once it is set (allowed action `npm stage publish`), delete the secret and OIDC trusted publishing is used.
 name: release
 on:
   workflow_dispatch:
@@ -21,7 +25,9 @@ jobs:
     permissions:
       contents: read
     outputs:
+      name: ${{ steps.pack.outputs.name }}
       version: ${{ steps.pack.outputs.version }}
+      tarball: ${{ steps.pack.outputs.tarball }}
       sha256: ${{ steps.pack.outputs.sha256 }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -49,20 +55,32 @@ jobs:
         run: |
           dirty=$(git status --porcelain)
           if [ -n "$dirty" ]; then echo "FAIL the build changed tracked files or left untracked ones:"; echo "$dirty"; exit 1; fi
-      # Trusted publishing needs npm >= 11.5.1; Node 22 ships npm 10. The same npm packs here and publishes below.
+      # `npm stage publish` needs npm >= 11.15.0 (trusted publishing >= 11.5.1); Node 22 ships npm 10. The same npm packs
+      # here and stages below.
       - run: npm install --global npm@11.19.1
       - name: Pack the tarball
         id: pack
         run: |
+          name=$(node -p "require('./package.json').name")
           v=$(node -p "require('./package.json').version")
           mkdir "$RUNNER_TEMP/dist"
-          npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP/dist"
+          # The file name comes from npm (a scoped package packs as <scope>-<name>-<v>.tgz), not from a guess.
+          tgz=$(npm pack --ignore-scripts --json --pack-destination "$RUNNER_TEMP/dist" | node -e '
+            const r = JSON.parse(require("fs").readFileSync(0, "utf8"));
+            if (r.length !== 1) throw new Error("expected one packed package");
+            process.stdout.write(r[0].filename);')
+          case "$tgz" in */* | .* | *[!A-Za-z0-9._-]* | "") echo "FAIL unexpected tarball name: $tgz"; exit 1 ;; esac
+          case "$tgz" in *.tgz) ;; *) echo "FAIL unexpected tarball name: $tgz"; exit 1 ;; esac
           cd "$RUNNER_TEMP/dist"
-          test -f "miraviz-$v.tgz"
-          sha256sum "miraviz-$v.tgz" >"miraviz-$v.tgz.sha256"
-          cat "miraviz-$v.tgz.sha256"
-          echo "version=$v" >>"$GITHUB_OUTPUT"
-          echo "sha256=$(cut -d' ' -f1 "miraviz-$v.tgz.sha256")" >>"$GITHUB_OUTPUT"
+          test -f "$tgz"
+          sha256sum "$tgz" >"$tgz.sha256"
+          cat "$tgz.sha256"
+          {
+            echo "name=$name"
+            echo "version=$v"
+            echo "tarball=$tgz"
+            echo "sha256=$(cut -d' ' -f1 "$tgz.sha256")"
+          } >>"$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: npm-tarball
@@ -79,7 +97,9 @@ jobs:
       contents: read
       id-token: write # npm trusted publishing + provenance; this job only
     env:
+      NAME: ${{ needs.build.outputs.name }}
       V: ${{ needs.build.outputs.version }}
+      TGZ: ${{ needs.build.outputs.tarball }}
       SHA256: ${{ needs.build.outputs.sha256 }}
     steps:
       # The guard script and .nvmrc only: nothing is built or installed from the repo in this job.
@@ -101,13 +121,25 @@ jobs:
       - name: Verify the tarball (artifact checksum and the build job's output)
         working-directory: ${{ runner.temp }}/dist
         run: |
-          sha256sum -c "miraviz-${V}.tgz.sha256"
-          echo "${SHA256}  miraviz-${V}.tgz" | sha256sum -c -
+          case "$TGZ" in */* | .* | *[!A-Za-z0-9._-]* | "") echo "FAIL unexpected tarball name: $TGZ"; exit 1 ;; esac
+          sha256sum -c "${TGZ}.sha256"
+          echo "${SHA256}  ${TGZ}" | sha256sum -c -
       - name: The version is not already on npm
-        run: sh scripts/npm-unpublished.sh miraviz "$V"
-      - name: Publish to npm (trusted publishing, provenance)
+        run: sh scripts/npm-unpublished.sh "$NAME" "$V"
+      - name: Stage on npm for maintainer approval (provenance)
         working-directory: ${{ runner.temp }}/dist
-        run: npm publish "./miraviz-${V}.tgz" --provenance --access public
+        env:
+          # Stage-only granular token for the first publish, before the trusted publisher can exist; empty afterwards
+          # (OIDC trusted publishing is used then). Delete the secret after.
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -n "${NPM_TOKEN:-}" ]; then
+            ( umask 077; printf '//registry.npmjs.org/:_authToken=%s\n' "$NPM_TOKEN" >"$RUNNER_TEMP/npmrc" )
+            export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/npmrc"
+            trap 'rm -f "$RUNNER_TEMP/npmrc"' EXIT
+          fi
+          npm stage publish "./${TGZ}" --provenance --access public
+          echo "Staged, not live. Approve ${NAME}@${V} (2FA) at https://www.npmjs.com/settings/mirastacklabs/staged-packages"
   wiki:
     needs: publish
     runs-on: ubuntu-latest
@@ -119,9 +151,19 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+      # The wiki's default branch is read from its HEAD (it is `master` for a GitHub wiki today), never assumed.
+      - name: Detect the wiki's default branch
+        id: wikihead
+        run: |
+          branch=$(git ls-remote --symref "https://github.com/${GITHUB_REPOSITORY}.wiki.git" HEAD |
+            sed -n 's|^ref: refs/heads/\([^[:space:]]*\)[[:space:]]*HEAD$|\1|p')
+          case "$branch" in "" | -* | *[!A-Za-z0-9._/-]*) echo "FAIL cannot read the wiki's default branch"; exit 1 ;; esac
+          echo "wiki default branch: $branch"
+          echo "branch=$branch" >>"$GITHUB_OUTPUT"
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: ${{ github.repository }}.wiki
+          ref: ${{ steps.wikihead.outputs.branch }}
           path: wiki
           persist-credentials: false
       - name: Build the page set from docs/site
@@ -144,7 +186,9 @@ jobs:
         working-directory: wiki
         env:
           WIKI_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          WIKI_BRANCH: ${{ steps.wikihead.outputs.branch }}
         run: |
           auth=$(printf 'x-access-token:%s' "$WIKI_TOKEN" | base64 -w0)
           echo "::add-mask::$auth"
-          git -c "http.extraheader=AUTHORIZATION: basic $auth" push "https://github.com/${GITHUB_REPOSITORY}.wiki.git" HEAD
+          git -c "http.extraheader=AUTHORIZATION: basic $auth" push "https://github.com/${GITHUB_REPOSITORY}.wiki.git" \
+            "HEAD:refs/heads/${WIKI_BRANCH}"
