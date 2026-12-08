@@ -1,18 +1,20 @@
 # Release checklist
 
-Release plumbing is prepared in the repo (task C5, D-157, D-159 to D-164). **Nothing publishes by itself:** the release workflow
-is manual (`workflow_dispatch`), gated by the `release` environment, and each publish (npm, marketplace, wiki) needs a fresh
-user approval. The release version is **0.1.0**.
+Release plumbing is prepared in the repo (tasks C5 and C5b, D-157, D-159 to D-164, D-166). **Nothing publishes by itself:**
+the release workflow is manual (`workflow_dispatch`), gated by the `release` environment, npm only **stages** the package
+until the maintainer approves it on npmjs.com with 2FA, and each publish (npm, marketplace, wiki) needs a fresh user
+approval. The release version is **0.1.0**.
 
 ## What a release is
 
 | Piece | Where | How |
 | --- | --- | --- |
-| npm package `miraviz` | npm | `release.yml`: job `build` packs the tarball (no credentials), job `publish` verifies its sha256 and runs `npm publish ./miraviz-<v>.tgz --provenance --access public` (trusted publishing, no token) |
+| npm package `@mirastacklabs/miraviz` (command `miraviz`) | npm | `release.yml`: job `build` packs the tarball (no credentials), job `publish` verifies its sha256 and runs `npm stage publish ./mirastacklabs-miraviz-<v>.tgz --provenance --access public`; the maintainer approves the staged version on npmjs.com with 2FA |
 | Docs | GitHub Wiki | `release.yml` job `wiki`: `scripts/wiki-sync.sh --build` then a push whose step alone holds `GITHUB_TOKEN` |
 | Marketplace plugin | this repo, `.claude-plugin/marketplace.json` | users run `/plugin marketplace add mirastacklabs-ai/miraviz`; needs the release commit (below) |
 
-The published package is the repo root (`miraviz`): the launcher `plugin/bin/miraviz`, the bundle `plugin/bin/miraviz.mjs`,
+The published package is the repo root (`@mirastacklabs/miraviz`, under the `mirastacklabs` npm org; its `bin` is still
+`miraviz`): the launcher `plugin/bin/miraviz`, the bundle `plugin/bin/miraviz.mjs`,
 `plugin/bin/assets/` (resvg wasm, fonts, OFL texts), `plugin/examples/`, `README.md`, `LICENSE`, `NOTICE`,
 `THIRD_PARTY_NOTICES.md`. The `@miraviz/*` workspace packages stay private. One version string lives in four files
 (root `package.json`, `packages/cli/package.json`, `plugin/.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`);
@@ -21,41 +23,38 @@ and `--write` repairs them, changing only the version strings.
 
 ## One-time setup (the user, in the GitHub and npm UIs)
 
-1. **GitHub environment (mandatory, before anything else).** Repo Settings, Environments, New environment `release`:
-   - **Deployment branches and tags: Selected branches, add `main` only.** This is required, not optional: the trusted
-     publisher trusts this environment, so only `main` may deploy to it. The workflow's `if: github.ref == 'refs/heads/main'`
-     guard stays as a second check.
-   - **Required reviewers:** add yourself. With more than one maintainer, also tick **Prevent self-review**, so the person
-     who starts the run cannot approve it.
-   The `publish` and `wiki` jobs use it; the `build` job has no environment and no credentials.
-2. **First wiki page.** Repo Settings, Features: Wiki is enabled. Open the Wiki tab and create the first page (any text). The
-   wiki's git repository (`mirastacklabs-ai/miraviz.wiki.git`) does not exist until then, and the `wiki` job clones it.
-3. **npm trusted publisher** for the package `miraviz` (npmjs.com, package Settings, Trusted Publisher, GitHub Actions):
-   organisation or user `mirastacklabs-ai`, repository `miraviz`, workflow filename `release.yml`, environment `release`.
-   See the first-publish caveat below: npm may require the package to exist first.
-4. **Immediately after the trusted publisher is added** (same settings page, Publishing access): choose "Require two-factor
-   authentication and disallow tokens", so only trusted publishing can publish from then on.
+Names only: never put a token value in a file, a commit or a chat.
 
-### First-publish caveat (decision needed before step 3)
+| What | Where | Used by |
+| --- | --- | --- |
+| Environment `release`: deployment branches **`main` only**, required reviewer the user (done by the orchestrator) | repo settings | jobs `publish` and `wiki` |
+| GitHub Wiki with a first page (done: its git repository exists, default branch `master`) | repo Wiki tab | job `wiki` |
+| npm account with 2FA, member of the org `mirastacklabs` | npmjs.com | approving staged versions |
+| Secret `NPM_TOKEN` (**first publish only**, the package does not exist yet so no trusted publisher can be set): a granular token with "Read and write (stage only)" for the `@mirastacklabs` scope, no 2FA bypass. Delete it once the trusted publisher exists | `release` environment secret | the stage step of job `publish` only |
+| After the first publish: a trusted publisher for `@mirastacklabs/miraviz` (repository `mirastacklabs-ai/miraviz`, workflow `release.yml`, environment `release`, allowed action **`npm stage publish` only**), then package publishing access "Require 2FA and disallow tokens" | npmjs.com, package settings | job `publish` (GitHub OIDC) |
 
-npm configures a trusted publisher on an existing package's settings page. The name `miraviz` is unclaimed (registry 404 on
-2026-12-08), so the package may have to exist before the publisher can be added. If the npm UI will not let you add the
-publisher to a package that does not exist yet, the minimal safe path is:
+Steps:
 
-1. Log in locally (`npm login`, with 2FA) and publish **one placeholder** from an empty directory containing only a
-   `package.json` (`name: miraviz`, `version: 0.0.0`, `license: Apache-2.0`, one-line description) and a README, with
-   `npm publish --access public --tag bootstrap`. On a package's first publish the registry also points `latest` at that
-   version, whatever `--tag` says, so `latest` is 0.0.0 until 0.1.0 is published (a plain publish moves `latest` to it).
-   Then `npm logout`, so no npm session token stays on the laptop.
-2. Add the trusted publisher (step 3 above) and at once disallow tokens (step 4), then run the release workflow for 0.1.0
-   (steps below). The package now exists, so the workflow's "not already on npm" guard sees `npm view miraviz@0.1.0`
-   succeed with empty output; `scripts/npm-unpublished.sh` treats that as "not published" (only a non-empty answer is a
-   conflict, and any error other than E404 fails), so this path works.
-3. Check `npm view miraviz dist-tags` shows `latest: 0.1.0`, then deprecate the placeholder:
-   `npm deprecate miraviz@0.0.0 "placeholder, use >=0.1.0"` (log in for it, then `npm logout` again).
-
-Do not do this without the user's approval: it is a publish. (Alternative: publish 0.1.0 itself from a laptop. It would
-have no provenance, so it is not recommended.)
+1. **Environment `release`** (already exists). The deployment-branch restriction to `main` is mandatory: the trusted
+   publisher trusts this environment, so only `main` may deploy to it. The workflow's `if: github.ref ==
+   'refs/heads/main'` guard stays as a second check. With more than one maintainer, also tick **Prevent self-review**.
+2. **Wiki** (already exists). The `wiki` job reads the wiki's default branch from its `HEAD` (`git ls-remote --symref`)
+   and checks out and pushes that branch.
+3. **First publish only: `NPM_TOKEN`.** On npmjs.com, Access Tokens, Generate New Token, Granular Access Token: packages
+   and scopes "Read and write (stage only)", scope `@mirastacklabs`, a short expiry, no 2FA bypass. Store it yourself, typing
+   the value at the prompt (never paste it into a chat or a file):
+   `gh secret set NPM_TOKEN --env release --repo mirastacklabs-ai/miraviz`. Only the stage step of the `publish` job sees it
+   (through its `env:`); it writes the token with `umask 077` to `$RUNNER_TEMP/npmrc` and points `NPM_CONFIG_USERCONFIG` at
+   it. When the secret is empty or absent the step uses OIDC trusted publishing instead.
+4. **Approve the staged version** (each release): the `publish` job only stages the package. Approve it at
+   <https://www.npmjs.com/settings/mirastacklabs/staged-packages> with 2FA (or `npm stage approve <id>`). npm versions are
+   burned once published (unpublish works only within 72 hours), so check the staged tarball first
+   (`npm stage download <id>`). A package that did not exist gets a public placeholder `0.0.0-stage` on its first stage.
+5. **After the first publish**, add a trusted publisher to `@mirastacklabs/miraviz` (package settings, GitHub Actions:
+   organization `mirastacklabs-ai`, repository `miraviz`, workflow `release.yml`, environment `release`, allowed action
+   **`npm stage publish` only**), delete `NPM_TOKEN` (`gh secret delete NPM_TOKEN --env release --repo
+   mirastacklabs-ai/miraviz`), and set the package's publishing access to "Require 2FA and disallow tokens". From then on
+   only the workflow can stage, through OIDC, and only a maintainer with 2FA can make a staged version live.
 
 ## Publish steps (each needs the user's approval at the moment of running)
 
@@ -85,14 +84,19 @@ have no provenance, so it is not recommended.)
      `--version`. So once they are tracked, every PR that changes the CLI bundle, its assets or an example must re-run
      `scripts/dev.sh build` and re-commit the three paths (same `git add -f`), and each later release does the same.
 6. Run the workflow: Actions, `release`, Run workflow on `main`. The `build` job (no credentials, no environment) re-runs
-   the CI steps, checks the tree is clean, packs `miraviz-<v>.tgz` and uploads it with its sha256. Approve the `release`
-   environment when it asks. The `publish` job checks the sha256, refuses a version already on npm
-   (`scripts/npm-unpublished.sh`), then publishes that tarball with provenance. The `wiki` job then pushes the pages.
-7. Verify: `npm view miraviz version dist.tarball`, the provenance badge on the npm page, then in a clean container
-   `npm install -g miraviz && miraviz --version` (expect 0.1.0) and render an example (`miraviz examples copy error-rate`, then `miraviz render`).
-8. Marketplace: `/plugin marketplace add mirastacklabs-ai/miraviz` and `/plugin install miraviz@miraviz` in Claude Code on a
+   the CI steps, checks the tree is clean, packs the tarball (its name comes from `npm pack --json`:
+   `mirastacklabs-miraviz-<v>.tgz`) and uploads it with its sha256. Approve the `release` environment when it asks. The
+   `publish` job checks the sha256, refuses a version already on npm (`scripts/npm-unpublished.sh`), then stages that
+   tarball with provenance (`npm stage publish`) and prints the approval URL. The `wiki` job then pushes the pages.
+7. **Approve the staged version** on npmjs.com with 2FA (one-time setup step 4). Nothing is live until then. If the
+   `publish` job is re-run, approve or reject the staged version first: a staged but unapproved version is not
+   published yet, so the guard lets it through and a second stage of the same version can fail.
+8. Verify: `npm view @mirastacklabs/miraviz version dist.tarball`, the provenance badge on the npm page, then in a clean
+   container `npm install -g @mirastacklabs/miraviz && miraviz --version` (expect 0.1.0) and render an example
+   (`miraviz examples copy error-rate`, then `miraviz render`). After the first publish, do one-time setup step 5.
+9. Marketplace: `/plugin marketplace add mirastacklabs-ai/miraviz` and `/plugin install miraviz@miraviz` in Claude Code on a
    clean profile; run `claude plugin validate .` from a clone.
-9. Tag and GitHub release (`v0.1.0`) when the user asks; the workflow does not create either.
+10. Tag and GitHub release (`v0.1.0`) when the user asks; the workflow does not create either.
 
 ## Checks and rehearsals that publish nothing
 
@@ -101,4 +105,4 @@ have no provenance, so it is not recommended.)
 - `npm pack --dry-run` (in a container) lists the tarball; `tests/npm-package.test.ts` pins the package shape, the pack
   file list and the workflow shape, and `tests/third-party-notices.test.ts` checks that the notices cover every inlined
   dependency, including the ECharts bundle and page bootstraps the CLI inlines as strings.
-- Never run `npm publish`, even with `--dry-run`, from a laptop: it contacts the registry.
+- Never run `npm publish` or `npm stage publish`, even with `--dry-run`, from a laptop: they contact the registry.

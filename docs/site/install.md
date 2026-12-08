@@ -29,10 +29,11 @@ works either way.
 
 ## From npm (after the 0.1.0 release)
 
-The npm package `miraviz` is not published yet. After the 0.1.0 release the CLI installs with:
+The npm package `@mirastacklabs/miraviz` is not published yet. After the 0.1.0 release the CLI installs with (the command
+is `miraviz`):
 
 ```bash
-npm install -g miraviz
+npm install -g @mirastacklabs/miraviz
 miraviz --version
 ```
 
