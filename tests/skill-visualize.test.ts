@@ -40,6 +40,7 @@ const SUBCOMMANDS = [
   "init",
   "examples",
   "sources list",
+  "sources discover",
   "fetch",
   "serve",
 ];
@@ -48,6 +49,7 @@ const EXPECTED_TOOLS = [
   ...SUBCOMMANDS.map((s) => `Bash(node \${CLAUDE_PLUGIN_ROOT}/bin/miraviz.mjs ${s} *)`),
   "Read(*.miraviz.json)",
   "Read(~/.claude/plugins/cache/*/miraviz/*/skills/**)",
+  "Read(~/.claude/skills/miraviz-*/**)",
   "Write(*.miraviz.json)",
 ];
 
@@ -117,7 +119,24 @@ describe("visualize SKILL.md", () => {
     expect(reads).toEqual([
       "Read(*.miraviz.json)",
       "Read(~/.claude/plugins/cache/*/miraviz/*/skills/**)",
+      "Read(~/.claude/skills/miraviz-*/**)", // the npm copies' own files (D-179)
     ]);
+  });
+
+  it("names the CLI invocation order for the plugin and npm routes (D-179)", () => {
+    const i = SKILL.indexOf("**Running the CLI**");
+    expect(i).toBeGreaterThan(0);
+    const para = SKILL.slice(i, SKILL.indexOf("\n\n", i));
+    const order = [
+      "(1) `miraviz <args>`",
+      "(2) ",
+      "node ${CLAUDE_PLUGIN_ROOT}/bin/miraviz.mjs <args>",
+      "(3) ",
+    ];
+    const at = order.map((s) => para.indexOf(s));
+    expect(at).not.toContain(-1);
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
+    expect(para).toContain("npm install -g @mirastacklabs/miraviz");
   });
 
   it("stays short and states the hard rules", () => {

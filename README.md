@@ -9,12 +9,15 @@ See the [documentation](docs/site/README.md) to install and get started, and [do
 ## Install
 
 ```
-npm install -g @mirastacklabs/miraviz               # the `miraviz` CLI (Node.js >= 22.12)
-/plugin marketplace add mirastacklabs-ai/miraviz    # inside Claude Code
+npm install -g @mirastacklabs/miraviz               # the `miraviz` CLI (Node.js >= 22.12) + the Claude Code skills
+/plugin marketplace add mirastacklabs-ai/miraviz    # or, inside Claude Code, the plugin
 /plugin install miraviz@miraviz
 ```
 
-Or build from a clone (see [Install](docs/site/install.md)). Release steps: [docs/release.md](docs/release.md).
+Either route is enough for Claude Code. The npm install copies the skills to `~/.claude/skills/miraviz-visualize` and
+`miraviz-export` (`/miraviz-visualize`, `/miraviz-export`); check with `miraviz skills status`, add them with
+`miraviz skills install` after `--ignore-scripts`, and run `miraviz skills uninstall` before `npm uninstall -g`. The plugin
+provides `/miraviz:visualize` and `/miraviz:export`. Or build from a clone (see [Install](docs/site/install.md)). Release steps: [docs/release.md](docs/release.md).
 
 ## Development
 

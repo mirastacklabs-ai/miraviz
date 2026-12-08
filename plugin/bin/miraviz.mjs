@@ -405,11 +405,11 @@ var require_codegen = __commonJS({
         const rhs = this.rhs === void 0 ? "" : ` = ${this.rhs}`;
         return `${varKind} ${this.name}${rhs};` + _n;
       }
-      optimizeNames(names2, constants10) {
+      optimizeNames(names2, constants11) {
         if (!names2[this.name.str])
           return;
         if (this.rhs)
-          this.rhs = optimizeExpr(this.rhs, names2, constants10);
+          this.rhs = optimizeExpr(this.rhs, names2, constants11);
         return this;
       }
       get names() {
@@ -426,10 +426,10 @@ var require_codegen = __commonJS({
       render({ _n }) {
         return `${this.lhs} = ${this.rhs};` + _n;
       }
-      optimizeNames(names2, constants10) {
+      optimizeNames(names2, constants11) {
         if (this.lhs instanceof code_1.Name && !names2[this.lhs.str] && !this.sideEffects)
           return;
-        this.rhs = optimizeExpr(this.rhs, names2, constants10);
+        this.rhs = optimizeExpr(this.rhs, names2, constants11);
         return this;
       }
       get names() {
@@ -490,8 +490,8 @@ var require_codegen = __commonJS({
       optimizeNodes() {
         return `${this.code}` ? this : void 0;
       }
-      optimizeNames(names2, constants10) {
-        this.code = optimizeExpr(this.code, names2, constants10);
+      optimizeNames(names2, constants11) {
+        this.code = optimizeExpr(this.code, names2, constants11);
         return this;
       }
       get names() {
@@ -520,12 +520,12 @@ var require_codegen = __commonJS({
         }
         return nodes.length > 0 ? this : void 0;
       }
-      optimizeNames(names2, constants10) {
+      optimizeNames(names2, constants11) {
         const { nodes } = this;
         let i = nodes.length;
         while (i--) {
           const n = nodes[i];
-          if (n.optimizeNames(names2, constants10))
+          if (n.optimizeNames(names2, constants11))
             continue;
           subtractNames(names2, n.names);
           nodes.splice(i, 1);
@@ -578,12 +578,12 @@ var require_codegen = __commonJS({
           return void 0;
         return this;
       }
-      optimizeNames(names2, constants10) {
+      optimizeNames(names2, constants11) {
         var _a2;
-        this.else = (_a2 = this.else) === null || _a2 === void 0 ? void 0 : _a2.optimizeNames(names2, constants10);
-        if (!(super.optimizeNames(names2, constants10) || this.else))
+        this.else = (_a2 = this.else) === null || _a2 === void 0 ? void 0 : _a2.optimizeNames(names2, constants11);
+        if (!(super.optimizeNames(names2, constants11) || this.else))
           return;
-        this.condition = optimizeExpr(this.condition, names2, constants10);
+        this.condition = optimizeExpr(this.condition, names2, constants11);
         return this;
       }
       get names() {
@@ -606,10 +606,10 @@ var require_codegen = __commonJS({
       render(opts) {
         return `for(${this.iteration})` + super.render(opts);
       }
-      optimizeNames(names2, constants10) {
-        if (!super.optimizeNames(names2, constants10))
+      optimizeNames(names2, constants11) {
+        if (!super.optimizeNames(names2, constants11))
           return;
-        this.iteration = optimizeExpr(this.iteration, names2, constants10);
+        this.iteration = optimizeExpr(this.iteration, names2, constants11);
         return this;
       }
       get names() {
@@ -645,10 +645,10 @@ var require_codegen = __commonJS({
       render(opts) {
         return `for(${this.varKind} ${this.name} ${this.loop} ${this.iterable})` + super.render(opts);
       }
-      optimizeNames(names2, constants10) {
-        if (!super.optimizeNames(names2, constants10))
+      optimizeNames(names2, constants11) {
+        if (!super.optimizeNames(names2, constants11))
           return;
-        this.iterable = optimizeExpr(this.iterable, names2, constants10);
+        this.iterable = optimizeExpr(this.iterable, names2, constants11);
         return this;
       }
       get names() {
@@ -690,11 +690,11 @@ var require_codegen = __commonJS({
         (_b2 = this.finally) === null || _b2 === void 0 ? void 0 : _b2.optimizeNodes();
         return this;
       }
-      optimizeNames(names2, constants10) {
+      optimizeNames(names2, constants11) {
         var _a2, _b2;
-        super.optimizeNames(names2, constants10);
-        (_a2 = this.catch) === null || _a2 === void 0 ? void 0 : _a2.optimizeNames(names2, constants10);
-        (_b2 = this.finally) === null || _b2 === void 0 ? void 0 : _b2.optimizeNames(names2, constants10);
+        super.optimizeNames(names2, constants11);
+        (_a2 = this.catch) === null || _a2 === void 0 ? void 0 : _a2.optimizeNames(names2, constants11);
+        (_b2 = this.finally) === null || _b2 === void 0 ? void 0 : _b2.optimizeNames(names2, constants11);
         return this;
       }
       get names() {
@@ -995,7 +995,7 @@ var require_codegen = __commonJS({
     function addExprNames(names2, from) {
       return from instanceof code_1._CodeOrName ? addNames(names2, from.names) : names2;
     }
-    function optimizeExpr(expr, names2, constants10) {
+    function optimizeExpr(expr, names2, constants11) {
       if (expr instanceof code_1.Name)
         return replaceName(expr);
       if (!canOptimize(expr))
@@ -1010,14 +1010,14 @@ var require_codegen = __commonJS({
         return items;
       }, []));
       function replaceName(n) {
-        const c = constants10[n.str];
+        const c = constants11[n.str];
         if (c === void 0 || names2[n.str] !== 1)
           return n;
         delete names2[n.str];
         return c;
       }
       function canOptimize(e2) {
-        return e2 instanceof code_1._Code && e2._items.some((c) => c instanceof code_1.Name && names2[c.str] === 1 && constants10[c.str] !== void 0);
+        return e2 instanceof code_1._Code && e2._items.some((c) => c instanceof code_1.Name && names2[c.str] === 1 && constants11[c.str] !== void 0);
       }
     }
     function subtractNames(names2, from) {
@@ -2892,9 +2892,9 @@ var require_compile = __commonJS({
       if (_sch)
         return _sch;
       const rootId = (0, resolve_1.getFullPath)(this.opts.uriResolver, sch.root.baseId);
-      const { es5, lines } = this.opts.code;
+      const { es5, lines: lines2 } = this.opts.code;
       const { ownProperties } = this.opts;
-      const gen = new codegen_1.CodeGen(this.scope, { es5, lines, ownProperties });
+      const gen = new codegen_1.CodeGen(this.scope, { es5, lines: lines2, ownProperties });
       let _ValidationError;
       if (sch.$async) {
         _ValidationError = gen.scopeValue("Error", {
@@ -2979,7 +2979,7 @@ var require_compile = __commonJS({
       const schOrFunc = root.refs[ref];
       if (schOrFunc)
         return schOrFunc;
-      let _sch = resolve15.call(this, root, ref);
+      let _sch = resolve16.call(this, root, ref);
       if (_sch === void 0) {
         const schema = (_a2 = root.localRefs) === null || _a2 === void 0 ? void 0 : _a2[ref];
         const { schemaId } = this.opts;
@@ -3006,7 +3006,7 @@ var require_compile = __commonJS({
     function sameSchemaEnv(s1, s2) {
       return s1.schema === s2.schema && s1.root === s2.root && s1.baseId === s2.baseId;
     }
-    function resolve15(root, ref) {
+    function resolve16(root, ref) {
       let sch;
       while (typeof (sch = this.refs[ref]) == "string")
         ref = sch;
@@ -3870,7 +3870,7 @@ var require_fast_uri = __commonJS({
       }
       return uri;
     }
-    function resolve15(baseURI, relativeURI, options) {
+    function resolve16(baseURI, relativeURI, options) {
       const schemelessOptions = options ? Object.assign({ scheme: "null" }, options) : { scheme: "null" };
       const {
         parsed: baseParsed,
@@ -4261,7 +4261,7 @@ var require_fast_uri = __commonJS({
     var fastUri = {
       SCHEMES,
       normalize: normalize3,
-      resolve: resolve15,
+      resolve: resolve16,
       resolveComponent,
       equal,
       serialize,
@@ -4401,8 +4401,8 @@ var require_core = __commonJS({
         this._loading = {};
         this._cache = /* @__PURE__ */ new Map();
         opts = this.opts = { ...opts, ...requiredOptions(opts) };
-        const { es5, lines } = this.opts.code;
-        this.scope = new codegen_2.ValueScope({ scope: {}, prefixes: EXT_SCOPE_NAMES, es5, lines });
+        const { es5, lines: lines2 } = this.opts.code;
+        this.scope = new codegen_2.ValueScope({ scope: {}, prefixes: EXT_SCOPE_NAMES, es5, lines: lines2 });
         this.logger = getLogger(opts.logger);
         const formatOpt = opts.validateFormats;
         opts.validateFormats = false;
@@ -7771,12 +7771,12 @@ var ENTRIES = [
 var ERROR_CODES = Object.freeze(
   Object.fromEntries(ENTRIES.map((e2) => [e2.code, Object.freeze(e2)]))
 );
-function exitCodeFor(diagnostics) {
+function exitCodeFor(diagnostics2) {
   let internal3 = false;
   let input = false;
   let backend = false;
   let validation = false;
-  for (const d of diagnostics) {
+  for (const d of diagnostics2) {
     if (d.severity !== "error") continue;
     const exit = ERROR_CODES[d.code]?.exit;
     if (exit === 2) input = true;
@@ -7887,10 +7887,10 @@ var CONTROLS = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/g;
 var BIDI = /[\u202a-\u202e\u2066-\u2069]/g;
 var INVISIBLE = /[\u200b-\u200f\u2060\u061c\u{e0000}-\u{e007f}]/gu;
 function sanitizeText(s, max3) {
-  const clean2 = s.replace(OSC, "").replace(CSI, "").replace(ESC_ANY, "").replace(CONTROLS, "").replace(BIDI, "").replace(INVISIBLE, "").replace(/\s+/g, " ").trim();
-  if (clean2.length <= max3) return clean2;
+  const clean3 = s.replace(OSC, "").replace(CSI, "").replace(ESC_ANY, "").replace(CONTROLS, "").replace(BIDI, "").replace(INVISIBLE, "").replace(/\s+/g, " ").trim();
+  if (clean3.length <= max3) return clean3;
   if (max3 <= 0) return "";
-  let cut3 = clean2.slice(0, max3 - 1);
+  let cut3 = clean3.slice(0, max3 - 1);
   const last = cut3.charCodeAt(cut3.length - 1);
   if (last >= 55296 && last <= 56319) cut3 = cut3.slice(0, -1);
   return `${cut3}\u2026`;
@@ -8665,19 +8665,19 @@ function num(v) {
 function tooltip(unit) {
   return (params) => {
     const list3 = Array.isArray(params) ? params : [params];
-    const lines = [];
+    const lines2 = [];
     const first = list3[0];
     const axis = num(first?.axisValue);
-    if (axis !== null) lines.push(escapeHtml(formatTime(axis, "s")));
-    else if (typeof first?.axisValue === "string") lines.push(escapeHtml(first.axisValue));
+    if (axis !== null) lines2.push(escapeHtml(formatTime(axis, "s")));
+    else if (typeof first?.axisValue === "string") lines2.push(escapeHtml(first.axisValue));
     for (const p of list3) {
       const raw = Array.isArray(p.value) ? p.value[p.value.length - 1] : p.value;
       const n = num(raw);
       const text = n !== null || raw === null ? formatValue(n, unit) : String(raw);
       const marker = typeof p.marker === "string" ? p.marker : "";
-      lines.push(`${marker}${escapeHtml(String(p.seriesName ?? ""))}: ${escapeHtml(text)}`);
+      lines2.push(`${marker}${escapeHtml(String(p.seriesName ?? ""))}: ${escapeHtml(text)}`);
     }
-    return lines.join("<br/>");
+    return lines2.join("<br/>");
   };
 }
 function replacement(kind, arg) {
@@ -10923,7 +10923,7 @@ function parseSourcesConfig(text, file) {
   const issues = v(parsed.value) ? [] : toIssues([...v.errors ?? []], parsed.value);
   issues.push(...crossFieldIssues(parsed.value));
   const seen = /* @__PURE__ */ new Set();
-  const diagnostics = [];
+  const diagnostics2 = [];
   for (const i of issues) {
     const d = diagnostic(
       file,
@@ -10934,12 +10934,12 @@ function parseSourcesConfig(text, file) {
     const key = `${d.pointer}\0${d.message}`;
     if (!seen.has(key)) {
       seen.add(key);
-      diagnostics.push(d);
+      diagnostics2.push(d);
     }
   }
-  if (diagnostics.length === 0) return { config: parsed.value, diagnostics };
+  if (diagnostics2.length === 0) return { config: parsed.value, diagnostics: diagnostics2 };
   return {
-    diagnostics: diagnostics.sort(
+    diagnostics: diagnostics2.sort(
       (a, b) => comparePointers(a.pointer, b.pointer) || cmp2(a.message, b.message) || cmp2(a.suggestion ?? "", b.suggestion ?? "")
     )
   };
@@ -11095,7 +11095,7 @@ function parseSpec(text, file) {
   const issues = valid ? [] : mapErrors([...validate3.errors ?? []], parsed.value);
   issues.push(...filterRegexIssues(parsed.value));
   const seen = /* @__PURE__ */ new Set();
-  const diagnostics = [];
+  const diagnostics2 = [];
   for (const i of issues) {
     const d = i.kind === "unknown-field" ? diagnostic2("E_UNKNOWN_FIELD", i.pointer, i.message, i.suggestion, file) : diagnostic2(
       "E_SCHEMA",
@@ -11107,11 +11107,11 @@ function parseSpec(text, file) {
     const key = `${d.code}\0${d.pointer}\0${d.message}`;
     if (!seen.has(key)) {
       seen.add(key);
-      diagnostics.push(d);
+      diagnostics2.push(d);
     }
   }
-  if (diagnostics.length === 0) return { spec: parsed.value, diagnostics };
-  return { diagnostics: sorted(diagnostics) };
+  if (diagnostics2.length === 0) return { spec: parsed.value, diagnostics: diagnostics2 };
+  return { diagnostics: sorted(diagnostics2) };
 }
 function filterRegexIssues(spec2) {
   const out2 = [];
@@ -11224,10 +11224,10 @@ function checkQueryShape(type, query) {
 // ../core/src/validator/context.ts
 var panelDataIds = (data2) => Array.isArray(data2) ? data2 : [data2];
 function connectorTypeOf(ctx, id) {
-  const entry = Object.hasOwn(ctx.spec.data, id) ? ctx.spec.data[id] : void 0;
-  if (entry === void 0 || !("source" in entry)) return void 0;
+  const entry2 = Object.hasOwn(ctx.spec.data, id) ? ctx.spec.data[id] : void 0;
+  if (entry2 === void 0 || !("source" in entry2)) return void 0;
   if (ctx.sources !== null) {
-    const def2 = Object.hasOwn(ctx.sources.sources, entry.source) ? ctx.sources.sources[entry.source] : void 0;
+    const def2 = Object.hasOwn(ctx.sources.sources, entry2.source) ? ctx.sources.sources[entry2.source] : void 0;
     return def2?.type;
   }
   const state = Object.hasOwn(ctx.entries, id) ? ctx.entries[id] : void 0;
@@ -11237,8 +11237,8 @@ function connectorTypeOf(ctx, id) {
   return void 0;
 }
 function volumeConnectorOf(ctx, id) {
-  const entry = Object.hasOwn(ctx.spec.data, id) ? ctx.spec.data[id] : void 0;
-  if (entry !== void 0 && "file" in entry) {
+  const entry2 = Object.hasOwn(ctx.spec.data, id) ? ctx.spec.data[id] : void 0;
+  if (entry2 !== void 0 && "file" in entry2) {
     const st = Object.hasOwn(ctx.entries, id) ? ctx.entries[id] : void 0;
     return st?.status === "loaded" && st.provenance.type === "source" ? st.provenance.connector : void 0;
   }
@@ -12249,11 +12249,11 @@ function plan(spec2, sources, opts, specFile) {
   }
   const out2 = [];
   for (const id of Object.keys(spec2.data)) {
-    const entry = spec2.data[id];
-    if (entry === void 0 || !("source" in entry)) continue;
-    const specDef = sources.sources[entry.source];
+    const entry2 = spec2.data[id];
+    if (entry2 === void 0 || !("source" in entry2)) continue;
+    const specDef = sources.sources[entry2.source];
     const override = Object.hasOwn(overrides, id) ? overrides[id] : void 0;
-    let sourceName = entry.source;
+    let sourceName = entry2.source;
     let def2 = specDef;
     if (override !== void 0) {
       const o = Object.hasOwn(sources.sources, override) ? sources.sources[override] : void 0;
@@ -12284,7 +12284,7 @@ function plan(spec2, sources, opts, specFile) {
       sourceName = override;
       def2 = o;
     }
-    if (dataIds.length === 0 || dataIds.includes(id)) out2.push({ id, entry, sourceName, def: def2 });
+    if (dataIds.length === 0 || dataIds.includes(id)) out2.push({ id, entry: entry2, sourceName, def: def2 });
   }
   return out2;
 }
@@ -12379,10 +12379,10 @@ async function fetch2(deps, specPath, opts) {
       }
     })
   );
-  const diagnostics = [];
+  const diagnostics2 = [];
   if (entries2.some((e2) => e2.ok) && !await gitignored(cwd)) {
     const info = ERROR_CODES.W_SNAPSHOTS_NOT_IGNORED;
-    diagnostics.push({
+    diagnostics2.push({
       code: "W_SNAPSHOTS_NOT_IGNORED",
       severity: "warning",
       pointer: "",
@@ -12391,7 +12391,7 @@ async function fetch2(deps, specPath, opts) {
       file: ".gitignore"
     });
   }
-  return { entries: entries2, diagnostics };
+  return { entries: entries2, diagnostics: diagnostics2 };
 }
 function entryError(e2, pointer, file) {
   if (isFetchError(e2)) {
@@ -12509,7 +12509,7 @@ function idFromFile(file) {
   const id = stem.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48).replace(/-+$/, "");
   return /^[a-z]/.test(id) ? id : "data";
 }
-function spec(dataId, entry, starter, withTime) {
+function spec(dataId, entry2, starter, withTime) {
   const panel = {
     id: dataId,
     title: PLACEHOLDER2.title,
@@ -12524,7 +12524,7 @@ function spec(dataId, entry, starter, withTime) {
     title: PLACEHOLDER2.title,
     ask: PLACEHOLDER2.ask,
     ...withTime ? { time: { from: "now-1h", to: "now" } } : {},
-    data: { [dataId]: entry },
+    data: { [dataId]: entry2 },
     panels: [panel]
   };
 }
@@ -13136,14 +13136,14 @@ function extentOf(d) {
 }
 var failed = (e2, file, id) => {
   if (!isMiravizError(e2)) throw e2;
-  const diagnostics = e2.diagnostics.map((d) => ({
+  const diagnostics2 = e2.diagnostics.map((d) => ({
     ...d,
     // `/metricType` is the entry's own field (D-135); any other inner pointer goes into the message.
     pointer: d.pointer === "/metricType" ? `/data/${id}/metricType` : `/data/${id}`,
     message: d.pointer === "" || d.pointer === "/metricType" ? d.message : `${d.message} (at ${d.pointer})`,
     ...d.file === void 0 ? { file } : {}
   }));
-  return { status: "failed", diagnostics };
+  return { status: "failed", diagnostics: diagnostics2 };
 };
 async function absent(abs2) {
   try {
@@ -13172,16 +13172,16 @@ async function loadEntries2(deps, spec2, specPath, specFile) {
     out2.ranges[id] = p.type === "source" && p.range !== null ? { fromMs: p.range.fromMs, toMs: p.range.toMs } : extentOf(loaded.dataset);
   };
   for (const id of Object.keys(spec2.data)) {
-    const entry = spec2.data[id];
-    if (entry === void 0) continue;
-    if ("file" in entry) {
-      const path2 = posix.join(posix.dirname(specFile), entry.file);
+    const entry2 = spec2.data[id];
+    if (entry2 === void 0) continue;
+    if ("file" in entry2) {
+      const path2 = posix.join(posix.dirname(specFile), entry2.file);
       try {
         const loaded = await deps.adapters.parseFile(path2, {
           cwd,
           limits: FILE_LIMITS,
           maxBytes: MAX_FILE_BYTES,
-          ...entry.metricType !== void 0 ? { metricTypeOverride: entry.metricType } : {}
+          ...entry2.metricType !== void 0 ? { metricTypeOverride: entry2.metricType } : {}
         });
         note(id, loaded, path2);
       } catch (e2) {
@@ -13651,9 +13651,9 @@ import { basename as basename3, dirname as dirname5, join as join3, resolve as r
 function checkEntryStates(ctx, truncations = {}) {
   const out2 = [];
   for (const id of Object.keys(ctx.spec.data).sort()) {
-    const entry = ctx.spec.data[id];
+    const entry2 = ctx.spec.data[id];
     const state = Object.hasOwn(ctx.entries, id) ? ctx.entries[id] : void 0;
-    if (entry === void 0 || state === void 0) continue;
+    if (entry2 === void 0 || state === void 0) continue;
     if (state.status === "failed") {
       for (const d of state.diagnostics) {
         out2.push({
@@ -13665,7 +13665,7 @@ function checkEntryStates(ctx, truncations = {}) {
         });
       }
     } else if (state.status === "not-fetched") {
-      if ("source" in entry) {
+      if ("source" in entry2) {
         out2.push(
           makeDiagnostic(
             ctx,
@@ -13677,9 +13677,9 @@ function checkEntryStates(ctx, truncations = {}) {
         );
       }
     } else {
-      if ("source" in entry && state.provenance.type === "source") {
-        const sourceDiffers = state.provenance.source !== entry.source;
-        const queryDiffers = canonicalJson(state.provenance.query) !== canonicalJson(entry.query);
+      if ("source" in entry2 && state.provenance.type === "source") {
+        const sourceDiffers = state.provenance.source !== entry2.source;
+        const queryDiffers = canonicalJson(state.provenance.query) !== canonicalJson(entry2.query);
         if (sourceDiffers || queryDiffers) {
           out2.push(
             makeDiagnostic(
@@ -13735,27 +13735,27 @@ function applyPanels(deps, spec2, loaded) {
 }
 async function validateDetailed(deps, specPath) {
   const { text, rel: specFile } = await readUnderCwd(deps.cwd, specPath, SPEC_MAX_BYTES4);
-  const diagnostics = [];
+  const diagnostics2 = [];
   const finish = (extra = {}) => ({
-    all: sortDiagnostics(diagnostics),
+    all: sortDiagnostics(diagnostics2),
     specFile,
     ...extra
   });
   const parsed = parseSpec(text, specFile);
-  diagnostics.push(...parsed.diagnostics);
+  diagnostics2.push(...parsed.diagnostics);
   if (parsed.spec === void 0 || hasErrors(parsed.diagnostics)) return finish();
   const spec2 = parsed.spec;
   const sources = deps.loadSources();
   const base3 = { spec: spec2, specFile, sources, entries: {}, panels: [] };
   const reference = runRules(base3, "reference");
-  diagnostics.push(...reference);
+  diagnostics2.push(...reference);
   if (hasErrors(reference)) return finish({ spec: spec2 });
   const loaded = await loadEntries2(deps, spec2, specPath, specFile);
   const withData = { ...base3, entries: loaded.entries };
-  diagnostics.push(...checkEntryStates(withData, loaded.truncations));
-  diagnostics.push(...runRules(withData, "post-data"));
+  diagnostics2.push(...checkEntryStates(withData, loaded.truncations));
+  diagnostics2.push(...runRules(withData, "post-data"));
   const panels = applyPanels(deps, spec2, loaded);
-  diagnostics.push(...runRules({ ...withData, panels }, "semantic"));
+  diagnostics2.push(...runRules({ ...withData, panels }, "semantic"));
   return finish({ spec: spec2, loaded, panels });
 }
 var toResult = (all) => ({
@@ -15172,7 +15172,7 @@ function cpuprofileSamples(p, stats3) {
   const mark = new Int32Array(n);
   let walkNo = 0;
   const chain = [];
-  const resolve15 = (id) => {
+  const resolve16 = (id) => {
     const start2 = index2.find(id);
     if (start2 < 0) throw bad4(`unknown node id ${String(id).slice(0, 40)}`);
     if (depth[start2] !== 0) return start2;
@@ -15230,7 +15230,7 @@ function cpuprofileSamples(p, stats3) {
   let frameBudget = MAX_TOTAL_FRAMES;
   for (let i = 0; i < samples2.length; i++) {
     const ns2 = scaled2(deltas2.at(i), 1e3, "cpu-ns", "cpuprofile");
-    const d = resolve15(samples2.at(i));
+    const d = resolve16(samples2.at(i));
     if (ns2 <= 0) continue;
     const at2 = sampleOf[d];
     if (at2 >= 0) {
@@ -15516,7 +15516,7 @@ function decodePprof(buf, stats3) {
     } else if (f2 === P_LOCATION) {
       let lo = 0;
       let hi = 0;
-      let lines = 0;
+      let lines2 = 0;
       s.reset(top.start, top.stop);
       while (s.next()) {
         if (s.field === 1 && s.wire !== 2) {
@@ -15526,14 +15526,14 @@ function decodePprof(buf, stats3) {
           t.reset(s.start, s.stop);
           while (t.next()) {
           }
-          lines++;
+          lines2++;
         }
       }
       locLo[iLoc] = lo;
       locHi[iLoc] = hi;
       locStart[iLoc] = top.start;
       locEnd[iLoc] = top.stop;
-      locLines[iLoc++] = lines;
+      locLines[iLoc++] = lines2;
     }
   }
   if (nST === 0) throw bad5("no sample types");
@@ -16414,12 +16414,12 @@ var MAX_LINE_BYTES2 = 4 * 1024 * 1024;
 function detect6(input) {
   try {
     if (!startsWithObject(input.head)) return false;
-    const lines = new TextDecoder().decode(input.head).replace(/^\uFEFF/, "").split("\n");
-    const i = lines.findIndex((l) => l.trim() !== "");
+    const lines2 = new TextDecoder().decode(input.head).replace(/^\uFEFF/, "").split("\n");
+    const i = lines2.findIndex((l) => l.trim() !== "");
     if (i < 0) return false;
-    const cut3 = i === lines.length - 1 && input.head.byteLength >= 65536;
+    const cut3 = i === lines2.length - 1 && input.head.byteLength >= 65536;
     if (cut3) return true;
-    const v = JSON.parse(lines[i]);
+    const v = JSON.parse(lines2[i]);
     return typeof v === "object" && v !== null && !Array.isArray(v);
   } catch {
     return false;
@@ -18226,14 +18226,14 @@ var vmExport = {
   detect({ head }) {
     try {
       const text = new TextDecoder().decode(head);
-      const lines = text.split("\n");
-      const idx = lines.findIndex((l) => l.trim() !== "");
+      const lines2 = text.split("\n");
+      const idx = lines2.findIndex((l) => l.trim() !== "");
       if (idx < 0) return false;
-      const line = lines[idx];
+      const line = lines2[idx];
       const s = sniffJson(line);
       if (s.root !== "object") return false;
       if (!s.keys.has("metric") || !s.keys.has("values")) return false;
-      const lineCut = idx === lines.length - 1 && head.byteLength >= 65536;
+      const lineCut = idx === lines2.length - 1 && head.byteLength >= 65536;
       return s.keys.has("timestamps") || lineCut && !s.complete;
     } catch {
       return false;
@@ -18774,8 +18774,8 @@ function resolveSource(name, def2, env2) {
 var SIZE_REFUSAL = /exceeded maximum resolution|max_result_window|max(?:imum)? (?:number of )?entries|too many (?:points|samples|series)|result window is too large|response too large|query result is too large/i;
 function fetchError(source, code, message, status) {
   const scrub = sourceInternals(source).scrub;
-  const clean2 = scrub(sanitizeText(scrub(message), 1e5));
-  return new FetchError(code, clean2, status === void 0 ? {} : { status });
+  const clean3 = scrub(sanitizeText(scrub(message), 1e5));
+  return new FetchError(code, clean3, status === void 0 ? {} : { status });
 }
 function preSourceError(code, message) {
   return new FetchError(code, message);
@@ -19333,13 +19333,13 @@ function sharedProbe(source, http) {
 function untilAborted(source, p, signal) {
   const aborted = () => fetchError(source, "F_UNREACHABLE", `${source.name}: request aborted`);
   if (signal.aborted) return Promise.reject(aborted());
-  return new Promise((resolve15, reject) => {
+  return new Promise((resolve16, reject) => {
     const onAbort = () => reject(aborted());
     signal.addEventListener("abort", onAbort, { once: true });
     p.then(
       (v) => {
         signal.removeEventListener("abort", onAbort);
-        resolve15(v);
+        resolve16(v);
       },
       (e2) => {
         signal.removeEventListener("abort", onAbort);
@@ -20262,7 +20262,7 @@ var Semaphore = class {
       this.active++;
       return;
     }
-    await new Promise((resolve15, reject) => {
+    await new Promise((resolve16, reject) => {
       const onAbort = () => {
         const i = this.waiters.indexOf(go);
         if (i >= 0) this.waiters.splice(i, 1);
@@ -20270,7 +20270,7 @@ var Semaphore = class {
       };
       const go = () => {
         signal.removeEventListener("abort", onAbort);
-        resolve15();
+        resolve16();
       };
       this.waiters.push(go);
       signal.addEventListener("abort", onAbort, { once: true });
@@ -20690,8 +20690,8 @@ function loadSourcesConfig(cwd, opts) {
   } finally {
     if (fd !== void 0) closeSync2(fd);
   }
-  const { config, diagnostics } = parseSourcesConfig(text, SOURCES_FILE);
-  return { config: config ?? null, diagnostics };
+  const { config, diagnostics: diagnostics2 } = parseSourcesConfig(text, SOURCES_FILE);
+  return { config: config ?? null, diagnostics: diagnostics2 };
 }
 
 // src/sources-cmd.ts
@@ -20716,12 +20716,12 @@ function cleanDiagnostic(d) {
   if (d.file !== void 0) out2.file = sanitizeText(d.file, 128);
   return out2;
 }
-function fail3(io, json, diagnostics) {
-  const list3 = diagnostics.slice(0, MAX_DIAGNOSTICS2).map(cleanDiagnostic);
+function fail3(io, json, diagnostics2) {
+  const list3 = diagnostics2.slice(0, MAX_DIAGNOSTICS2).map(cleanDiagnostic);
   if (json) io.out(`${canonicalJson({ ok: false, diagnostics: list3 })}
 `);
   else for (const d of list3) io.err(diagLine(d));
-  return exitCodeFor(diagnostics);
+  return exitCodeFor(diagnostics2);
 }
 function usage2(io, json, detail, command = "sources") {
   return fail3(io, json, [
@@ -20761,8 +20761,8 @@ function humanRow(r) {
 `;
 }
 function list(io, json, cwd) {
-  const { config, diagnostics } = loadSourcesConfig(cwd, { required: true });
-  if (config === null) return fail3(io, json, diagnostics);
+  const { config, diagnostics: diagnostics2 } = loadSourcesConfig(cwd, { required: true });
+  if (config === null) return fail3(io, json, diagnostics2);
   const rows = Object.keys(config.sources).sort(cmp5).map((n) => rowOf(n, config.sources[n]));
   if (json) {
     const doc = (rs, truncated) => `${canonicalJson({ ok: true, file: SOURCES_FILE, sources: rs, ...truncated ? { truncated: true } : {} })}
@@ -20787,8 +20787,8 @@ function list(io, json, cwd) {
   return 0;
 }
 async function test(io, json, cwd, name, deps) {
-  const { config, diagnostics } = loadSourcesConfig(cwd, { required: true });
-  if (config === null) return fail3(io, json, diagnostics);
+  const { config, diagnostics: diagnostics2 } = loadSourcesConfig(cwd, { required: true });
+  if (config === null) return fail3(io, json, diagnostics2);
   if (!Object.hasOwn(config.sources, name)) {
     const near = didYouMean(name, Object.keys(config.sources));
     return fail3(io, json, [
@@ -25465,24 +25465,24 @@ var LinkedList = (function() {
     this._len = 0;
   }
   LinkedList2.prototype.insert = function(val) {
-    var entry = new Entry(val);
-    this.insertEntry(entry);
-    return entry;
+    var entry2 = new Entry(val);
+    this.insertEntry(entry2);
+    return entry2;
   };
-  LinkedList2.prototype.insertEntry = function(entry) {
+  LinkedList2.prototype.insertEntry = function(entry2) {
     if (!this.head) {
-      this.head = this.tail = entry;
+      this.head = this.tail = entry2;
     } else {
-      this.tail.next = entry;
-      entry.prev = this.tail;
-      entry.next = null;
-      this.tail = entry;
+      this.tail.next = entry2;
+      entry2.prev = this.tail;
+      entry2.next = null;
+      this.tail = entry2;
     }
     this._len++;
   };
-  LinkedList2.prototype.remove = function(entry) {
-    var prev = entry.prev;
-    var next = entry.next;
+  LinkedList2.prototype.remove = function(entry2) {
+    var prev = entry2.prev;
+    var next = entry2.next;
     if (prev) {
       prev.next = next;
     } else {
@@ -25493,7 +25493,7 @@ var LinkedList = (function() {
     } else {
       this.tail = prev;
     }
-    entry.next = entry.prev = null;
+    entry2.next = entry2.prev = null;
     this._len--;
   };
   LinkedList2.prototype.len = function() {
@@ -25518,7 +25518,7 @@ var LRU = (function() {
     var removed = null;
     if (map3[key] == null) {
       var len2 = list3.len();
-      var entry = this._lastRemovedEntry;
+      var entry2 = this._lastRemovedEntry;
       if (len2 >= this._maxSize && len2 > 0) {
         var leastUsedEntry = list3.head;
         list3.remove(leastUsedEntry);
@@ -25526,26 +25526,26 @@ var LRU = (function() {
         removed = leastUsedEntry.value;
         this._lastRemovedEntry = leastUsedEntry;
       }
-      if (entry) {
-        entry.value = value;
+      if (entry2) {
+        entry2.value = value;
       } else {
-        entry = new Entry(value);
+        entry2 = new Entry(value);
       }
-      entry.key = key;
-      list3.insertEntry(entry);
-      map3[key] = entry;
+      entry2.key = key;
+      list3.insertEntry(entry2);
+      map3[key] = entry2;
     }
     return removed;
   };
   LRU2.prototype.get = function(key) {
-    var entry = this._map[key];
+    var entry2 = this._map[key];
     var list3 = this._list;
-    if (entry != null) {
-      if (entry !== list3.tail) {
-        list3.remove(entry);
-        list3.insertEntry(entry);
+    if (entry2 != null) {
+      if (entry2 !== list3.tail) {
+        list3.remove(entry2);
+        list3.insertEntry(entry2);
       }
-      return entry.value;
+      return entry2.value;
     }
   };
   LRU2.prototype.clear = function() {
@@ -30241,18 +30241,18 @@ function parsePlainText(text, style) {
   var truncateLineOverflow = style.lineOverflow === "truncate";
   var isTruncated = false;
   var width = style.width;
-  var lines;
+  var lines2;
   if (width != null && (overflow === "break" || overflow === "breakAll")) {
-    lines = text ? wrapText(text, style.font, width, overflow === "breakAll", 0).lines : [];
+    lines2 = text ? wrapText(text, style.font, width, overflow === "breakAll", 0).lines : [];
   } else {
-    lines = text ? text.split("\n") : [];
+    lines2 = text ? text.split("\n") : [];
   }
-  var contentHeight = lines.length * lineHeight;
+  var contentHeight = lines2.length * lineHeight;
   var height = retrieve2(style.height, contentHeight);
   if (contentHeight > height && truncateLineOverflow) {
     var lineCount = Math.floor(height / lineHeight);
-    isTruncated = isTruncated || lines.length > lineCount;
-    lines = lines.slice(0, lineCount);
+    isTruncated = isTruncated || lines2.length > lineCount;
+    lines2 = lines2.slice(0, lineCount);
   }
   if (text && truncate && width != null) {
     var options = prepareTruncateOptions(width, font, style.ellipsis, {
@@ -30260,16 +30260,16 @@ function parsePlainText(text, style) {
       placeholder: style.placeholder
     });
     var singleOut = {};
-    for (var i = 0; i < lines.length; i++) {
-      truncateSingleLine(singleOut, lines[i], options);
-      lines[i] = singleOut.textLine;
+    for (var i = 0; i < lines2.length; i++) {
+      truncateSingleLine(singleOut, lines2[i], options);
+      lines2[i] = singleOut.textLine;
       isTruncated = isTruncated || singleOut.isTruncated;
     }
   }
   var outerHeight = height;
   var contentWidth = 0;
-  for (var i = 0; i < lines.length; i++) {
-    contentWidth = Math.max(getWidth(lines[i], font), contentWidth);
+  for (var i = 0; i < lines2.length; i++) {
+    contentWidth = Math.max(getWidth(lines2[i], font), contentWidth);
   }
   if (width == null) {
     width = contentWidth;
@@ -30284,7 +30284,7 @@ function parsePlainText(text, style) {
     outerWidth = width;
   }
   return {
-    lines,
+    lines: lines2,
     height,
     outerWidth,
     outerHeight,
@@ -30445,7 +30445,7 @@ function parseRichText(text, style) {
 function pushTokens(block, str2, style, wrapInfo, styleName) {
   var isEmptyStr = str2 === "";
   var tokenStyle = styleName && style.rich[styleName] || {};
-  var lines = block.lines;
+  var lines2 = block.lines;
   var font = tokenStyle.font || style.font;
   var newLine = false;
   var strLines;
@@ -30455,7 +30455,7 @@ function pushTokens(block, str2, style, wrapInfo, styleName) {
     var tokenPaddingH = tokenPadding ? tokenPadding[1] + tokenPadding[3] : 0;
     if (tokenStyle.width != null && tokenStyle.width !== "auto") {
       var outerWidth_1 = parsePercent(tokenStyle.width, wrapInfo.width) + tokenPaddingH;
-      if (lines.length > 0) {
+      if (lines2.length > 0) {
         if (outerWidth_1 + wrapInfo.accumWidth > wrapInfo.width) {
           strLines = str2.split("\n");
           newLine = true;
@@ -30483,11 +30483,11 @@ function pushTokens(block, str2, style, wrapInfo, styleName) {
       token.width = linesWidths ? linesWidths[i] : getWidth(text, font);
     }
     if (!i && !newLine) {
-      var tokens = (lines[lines.length - 1] || (lines[0] = new RichTextLine())).tokens;
+      var tokens = (lines2[lines2.length - 1] || (lines2[0] = new RichTextLine())).tokens;
       var tokensLen = tokens.length;
       tokensLen === 1 && tokens[0].isLineHolder ? tokens[0] = token : (text || !tokensLen || isEmptyStr) && tokens.push(token);
     } else {
-      lines.push(new RichTextLine([token]));
+      lines2.push(new RichTextLine([token]));
     }
   }
 }
@@ -30509,7 +30509,7 @@ function isWordBreakChar(ch) {
   return true;
 }
 function wrapText(text, font, lineWidth, isBreakAll, lastAccumWidth) {
-  var lines = [];
+  var lines2 = [];
   var linesWidths = [];
   var line = "";
   var currentWord = "";
@@ -30522,7 +30522,7 @@ function wrapText(text, font, lineWidth, isBreakAll, lastAccumWidth) {
         line += currentWord;
         accumWidth += currentWordWidth;
       }
-      lines.push(line);
+      lines2.push(line);
       linesWidths.push(accumWidth);
       line = "";
       currentWord = "";
@@ -30532,15 +30532,15 @@ function wrapText(text, font, lineWidth, isBreakAll, lastAccumWidth) {
     }
     var chWidth = getWidth(ch, font);
     var inWord = isBreakAll ? false : !isWordBreakChar(ch);
-    if (!lines.length ? lastAccumWidth + accumWidth + chWidth > lineWidth : accumWidth + chWidth > lineWidth) {
+    if (!lines2.length ? lastAccumWidth + accumWidth + chWidth > lineWidth : accumWidth + chWidth > lineWidth) {
       if (!accumWidth) {
         if (inWord) {
-          lines.push(currentWord);
+          lines2.push(currentWord);
           linesWidths.push(currentWordWidth);
           currentWord = ch;
           currentWordWidth = chWidth;
         } else {
-          lines.push(ch);
+          lines2.push(ch);
           linesWidths.push(chWidth);
         }
       } else if (line || currentWord) {
@@ -30551,7 +30551,7 @@ function wrapText(text, font, lineWidth, isBreakAll, lastAccumWidth) {
             currentWordWidth = 0;
             accumWidth = currentWordWidth;
           }
-          lines.push(line);
+          lines2.push(line);
           linesWidths.push(accumWidth - currentWordWidth);
           currentWord += ch;
           currentWordWidth += chWidth;
@@ -30563,7 +30563,7 @@ function wrapText(text, font, lineWidth, isBreakAll, lastAccumWidth) {
             currentWord = "";
             currentWordWidth = 0;
           }
-          lines.push(line);
+          lines2.push(line);
           linesWidths.push(accumWidth);
           line = ch;
           accumWidth = chWidth;
@@ -30584,7 +30584,7 @@ function wrapText(text, font, lineWidth, isBreakAll, lastAccumWidth) {
       line += ch;
     }
   }
-  if (!lines.length && !line) {
+  if (!lines2.length && !line) {
     line = text;
     currentWord = "";
     currentWordWidth = 0;
@@ -30593,15 +30593,15 @@ function wrapText(text, font, lineWidth, isBreakAll, lastAccumWidth) {
     line += currentWord;
   }
   if (line) {
-    lines.push(line);
+    lines2.push(line);
     linesWidths.push(accumWidth);
   }
-  if (lines.length === 1) {
+  if (lines2.length === 1) {
     accumWidth += lastAccumWidth;
   }
   return {
     accumWidth,
-    lines,
+    lines: lines2,
     linesWidths
   };
 }
@@ -67021,8 +67021,8 @@ function createDeps(cwd, deps) {
     cwd,
     clock: deps.clock ?? { nowMs: () => Date.now() },
     loadSources: () => {
-      const { config, diagnostics } = loadSourcesConfig(cwd, { required: false });
-      if (diagnostics.length > 0) throw new MiravizError(diagnostics);
+      const { config, diagnostics: diagnostics2 } = loadSourcesConfig(cwd, { required: false });
+      if (diagnostics2.length > 0) throw new MiravizError(diagnostics2);
       return config;
     },
     connectors: (config) => createConnectorRuntime({ config, env: deps.env ?? loadEnv(cwd), ...deps.runtime }),
@@ -67195,17 +67195,17 @@ async function fetchCommand(args, json, io, deps) {
     const errors = errorsOf(result);
     const ok = !errors.some((d) => d.severity === "error");
     if (json) {
-      const doc = (entries3, diagnostics2, cut4) => `${canonicalJson({ ok, entries: entries3, diagnostics: diagnostics2, ...cut4 ? { truncated: true } : {} })}
+      const doc = (entries3, diagnostics3, cut4) => `${canonicalJson({ ok, entries: entries3, diagnostics: diagnostics3, ...cut4 ? { truncated: true } : {} })}
 `;
       let entries2 = result.entries;
-      let diagnostics = result.diagnostics.slice(0, MAX_DIAGNOSTICS2);
-      let cut3 = diagnostics.length < result.diagnostics.length;
-      while (bytes(doc(entries2, diagnostics, cut3)) > OUT_CAP && (diagnostics.length > 0 || entries2.length > 0)) {
+      let diagnostics2 = result.diagnostics.slice(0, MAX_DIAGNOSTICS2);
+      let cut3 = diagnostics2.length < result.diagnostics.length;
+      while (bytes(doc(entries2, diagnostics2, cut3)) > OUT_CAP && (diagnostics2.length > 0 || entries2.length > 0)) {
         cut3 = true;
-        if (diagnostics.length > 0) diagnostics = diagnostics.slice(0, -1);
+        if (diagnostics2.length > 0) diagnostics2 = diagnostics2.slice(0, -1);
         else entries2 = entries2.slice(0, -1);
       }
-      io.out(doc(entries2, diagnostics, cut3));
+      io.out(doc(entries2, diagnostics2, cut3));
     } else {
       let text = "";
       for (const e2 of result.entries) {
@@ -67232,120 +67232,120 @@ async function fetchCommand(args, json, io, deps) {
 var PROFILE_USAGE = "profile <data-file|snapshot> [--json]";
 var CAP = 4096;
 function humanLines(s) {
-  const clean2 = (x) => sanitizeText(x, 1024);
-  const lines = [`kind: ${s.kind}`];
+  const clean3 = (x) => sanitizeText(x, 1024);
+  const lines2 = [`kind: ${s.kind}`];
   const src = s.source;
-  lines.push(`source.file: ${clean2(src.file)}`, `source.format: ${clean2(src.format)}`);
+  lines2.push(`source.file: ${clean3(src.file)}`, `source.format: ${clean3(src.format)}`);
   if ("source" in src) {
-    lines.push(
-      `source.source: ${clean2(src.source)}`,
-      `source.connector: ${clean2(src.connector)}`,
-      `source.query: ${clean2(src.query)}`,
-      `source.time: ${src.time === null ? "none" : `${clean2(src.time.from)} .. ${clean2(src.time.to)}`}`
+    lines2.push(
+      `source.source: ${clean3(src.source)}`,
+      `source.connector: ${clean3(src.connector)}`,
+      `source.query: ${clean3(src.query)}`,
+      `source.time: ${src.time === null ? "none" : `${clean3(src.time.from)} .. ${clean3(src.time.to)}`}`
     );
   }
-  lines.push(`truncated: ${s.truncated}`);
-  s.hints.forEach((h, i) => lines.push(`hints[${i}]: ${clean2(h)}`));
+  lines2.push(`truncated: ${s.truncated}`);
+  s.hints.forEach((h, i) => lines2.push(`hints[${i}]: ${clean3(h)}`));
   if (s.kind === "metric") {
     const m2 = s.metric;
-    if (m2.name !== void 0) lines.push(`metric.name: ${clean2(m2.name)}`);
-    lines.push(`metric.inferredType: ${clean2(m2.inferredType)}`);
-    if (m2.unit !== void 0) lines.push(`metric.unit: ${clean2(m2.unit)}`);
-    lines.push(
+    if (m2.name !== void 0) lines2.push(`metric.name: ${clean3(m2.name)}`);
+    lines2.push(`metric.inferredType: ${clean3(m2.inferredType)}`);
+    if (m2.unit !== void 0) lines2.push(`metric.unit: ${clean3(m2.unit)}`);
+    lines2.push(
       `metric.seriesCount: ${m2.seriesCount}`,
-      `metric.time.start: ${clean2(m2.time.start)}`,
-      `metric.time.end: ${clean2(m2.time.end)}`
+      `metric.time.start: ${clean3(m2.time.start)}`,
+      `metric.time.end: ${clean3(m2.time.end)}`
     );
-    if (m2.time.stepSec !== void 0) lines.push(`metric.time.stepSec: ${m2.time.stepSec}`);
-    lines.push(
+    if (m2.time.stepSec !== void 0) lines2.push(`metric.time.stepSec: ${m2.time.stepSec}`);
+    lines2.push(
       `metric.time.points: ${m2.time.points}`,
       `metric.time.gapsPct: ${m2.time.gapsPct}`,
       `metric.value.min: ${m2.value.min === null ? "null" : m2.value.min}`,
       `metric.value.max: ${m2.value.max === null ? "null" : m2.value.max}`,
       `metric.value.spanOrders: ${m2.value.spanOrders}`
     );
-    if (m2.labelsOmitted !== void 0) lines.push(`metric.labelsOmitted: ${m2.labelsOmitted}`);
+    if (m2.labelsOmitted !== void 0) lines2.push(`metric.labelsOmitted: ${m2.labelsOmitted}`);
     m2.labels.forEach((l, i) => {
       const extra = [
-        l.role !== void 0 ? `role=${clean2(l.role)}` : "",
+        l.role !== void 0 ? `role=${clean3(l.role)}` : "",
         l.highCardinality ? "highCardinality" : "",
-        l.sample !== void 0 ? `sample=${clean2(JSON.stringify(l.sample))}` : ""
+        l.sample !== void 0 ? `sample=${clean3(JSON.stringify(l.sample))}` : ""
       ].filter((x) => x !== "");
-      lines.push(
-        `metric.labels[${i}]: ${clean2(l.name)} cardinality=${l.cardinality}${extra.map((x) => ` ${x}`).join("")}`
+      lines2.push(
+        `metric.labels[${i}]: ${clean3(l.name)} cardinality=${l.cardinality}${extra.map((x) => ` ${x}`).join("")}`
       );
     });
   }
   if (s.kind === "log") {
     const l = s.log;
-    lines.push(
+    lines2.push(
       `log.count: ${l.count}`,
-      `log.time.start: ${clean2(l.time.start)}`,
-      `log.time.end: ${clean2(l.time.end)}`
+      `log.time.start: ${clean3(l.time.start)}`,
+      `log.time.end: ${clean3(l.time.end)}`
     );
-    l.levels.forEach((v, i) => lines.push(`log.levels[${i}]: ${clean2(v.level)} ${v.count}`));
-    if (l.labelsOmitted !== void 0) lines.push(`log.labelsOmitted: ${l.labelsOmitted}`);
+    l.levels.forEach((v, i) => lines2.push(`log.levels[${i}]: ${clean3(v.level)} ${v.count}`));
+    if (l.labelsOmitted !== void 0) lines2.push(`log.labelsOmitted: ${l.labelsOmitted}`);
     l.labels.forEach((x, i) => {
       const extra = [
         x.highCardinality ? "highCardinality" : "",
-        x.sample !== void 0 ? `sample=${clean2(JSON.stringify(x.sample))}` : ""
+        x.sample !== void 0 ? `sample=${clean3(JSON.stringify(x.sample))}` : ""
       ].filter((e2) => e2 !== "");
-      lines.push(
-        `log.labels[${i}]: ${clean2(x.name)} cardinality=${x.cardinality}${extra.map((e2) => ` ${e2}`).join("")}`
+      lines2.push(
+        `log.labels[${i}]: ${clean3(x.name)} cardinality=${x.cardinality}${extra.map((e2) => ` ${e2}`).join("")}`
       );
     });
     l.templates.forEach(
-      (tp, i) => lines.push(`log.templates[${i}]: ${tp.count} ${clean2(tp.template)}`)
+      (tp, i) => lines2.push(`log.templates[${i}]: ${tp.count} ${clean3(tp.template)}`)
     );
   }
   if (s.kind === "trace") {
     const t = s.trace;
-    lines.push(
+    lines2.push(
       `trace.traceCount: ${t.traceCount}`,
       `trace.spanCount: ${t.spanCount}`,
       `trace.maxDepth: ${t.maxDepth}`,
       `trace.durationMs.min: ${t.durationMs.min}`,
       `trace.durationMs.max: ${t.durationMs.max}`,
-      `trace.time.start: ${clean2(t.time.start)}`,
-      `trace.time.end: ${clean2(t.time.end)}`
+      `trace.time.start: ${clean3(t.time.start)}`,
+      `trace.time.end: ${clean3(t.time.end)}`
     );
-    if (t.servicesOmitted !== void 0) lines.push(`trace.servicesOmitted: ${t.servicesOmitted}`);
+    if (t.servicesOmitted !== void 0) lines2.push(`trace.servicesOmitted: ${t.servicesOmitted}`);
     t.services.forEach(
-      (v, i) => lines.push(`trace.services[${i}]: ${clean2(v.name)} spans=${v.spans}`)
+      (v, i) => lines2.push(`trace.services[${i}]: ${clean3(v.name)} spans=${v.spans}`)
     );
   }
   if (s.kind === "profile") {
     const p = s.profile;
-    lines.push(
+    lines2.push(
       `profile.sampleCount: ${p.sampleCount}`,
-      `profile.unit: ${clean2(p.unit)}`,
+      `profile.unit: ${clean3(p.unit)}`,
       `profile.total: ${p.total}`,
       `profile.maxDepth: ${p.maxDepth}`
     );
     p.topSelf.forEach(
-      (f2, i) => lines.push(`profile.topSelf[${i}]: ${clean2(f2.frame)} self=${f2.self} selfPct=${f2.selfPct}`)
+      (f2, i) => lines2.push(`profile.topSelf[${i}]: ${clean3(f2.frame)} self=${f2.self} selfPct=${f2.selfPct}`)
     );
   }
-  return lines;
+  return lines2;
 }
 function humanText(s) {
-  const lines = humanLines(s);
-  const full = lines.map((l) => `${l}
+  const lines2 = humanLines(s);
+  const full = lines2.map((l) => `${l}
 `).join("");
   if (bytes(full) <= CAP) return full;
   const note = (n) => `omitted: ${n} lines
 `;
   const kept = [];
   let used = 0;
-  for (const l of lines) {
+  for (const l of lines2) {
     const next = bytes(`${l}
 `);
-    if (used + next + bytes(note(lines.length)) > CAP) break;
+    if (used + next + bytes(note(lines2.length)) > CAP) break;
     kept.push(`${l}
 `);
     used += next;
   }
-  return kept.join("") + note(lines.length - kept.length);
+  return kept.join("") + note(lines2.length - kept.length);
 }
 async function profileCommand(args, json, io, deps) {
   try {
@@ -67436,7 +67436,7 @@ function failureFrom(e2) {
   return fail5(500, "E_INTERNAL", "internal error");
 }
 function readBody2(req, max3) {
-  return new Promise((resolve15, reject) => {
+  return new Promise((resolve16, reject) => {
     const chunks = [];
     let size = 0;
     let over = false;
@@ -67446,13 +67446,13 @@ function readBody2(req, max3) {
       if (size > max3) {
         over = true;
         chunks.length = 0;
-        resolve15(null);
+        resolve16(null);
         return;
       }
       chunks.push(c);
     });
     req.on("end", () => {
-      if (!over) resolve15(Buffer.concat(chunks));
+      if (!over) resolve16(Buffer.concat(chunks));
     });
     req.on("error", reject);
     const gone = () => {
@@ -67655,7 +67655,7 @@ var startLiveServer = async (opts) => {
       socket.end("HTTP/1.1 400 Bad Request\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
     else socket.destroy();
   });
-  await new Promise((resolve15, reject) => {
+  await new Promise((resolve16, reject) => {
     const onError = (e2) => {
       server.off("listening", onListening);
       if (e2.code === "EADDRINUSE") {
@@ -67678,7 +67678,7 @@ var startLiveServer = async (opts) => {
     };
     const onListening = () => {
       server.off("error", onError);
-      resolve15();
+      resolve16();
     };
     server.once("error", onError);
     server.once("listening", onListening);
@@ -67689,8 +67689,8 @@ var startLiveServer = async (opts) => {
   return {
     url: `http://${HOST}:${port}/?token=${token}`,
     port,
-    close: () => closing ??= new Promise((resolve15) => {
-      server.close(() => resolve15());
+    close: () => closing ??= new Promise((resolve16) => {
+      server.close(() => resolve16());
       server.closeAllConnections();
     })
   };
@@ -67792,11 +67792,11 @@ async function serveFile(target, json, io, deps) {
   return 0;
 }
 function waitForSignal(proc = process) {
-  return new Promise((resolve15) => {
+  return new Promise((resolve16) => {
     const on = () => {
       proc.off("SIGINT", on);
       proc.off("SIGTERM", on);
-      resolve15();
+      resolve16();
     };
     proc.on("SIGINT", on);
     proc.on("SIGTERM", on);
@@ -67898,8 +67898,8 @@ function parseArgs4(args) {
     }
   };
 }
-function jsonDoc(r, diagnostics, cut3) {
-  return `${canonicalJson({ ok: true, outputs: r.outputs, diagnostics, ...cut3 ? { truncated: true } : {} })}
+function jsonDoc(r, diagnostics2, cut3) {
+  return `${canonicalJson({ ok: true, outputs: r.outputs, diagnostics: diagnostics2, ...cut3 ? { truncated: true } : {} })}
 `;
 }
 async function renderCommand(args, json, io, deps) {
@@ -67912,19 +67912,19 @@ async function renderCommand(args, json, io, deps) {
     }
     const cwd = deps.cwd ?? process.cwd();
     const result = await createPipeline(createDeps(cwd, deps)).render(spec2, opts);
-    let diagnostics = result.diagnostics.slice(0, MAX_DIAGNOSTICS2);
-    let cut3 = diagnostics.length < result.diagnostics.length;
-    while (bytes(jsonDoc(result, diagnostics, cut3)) > OUT_CAP && diagnostics.length > 0) {
+    let diagnostics2 = result.diagnostics.slice(0, MAX_DIAGNOSTICS2);
+    let cut3 = diagnostics2.length < result.diagnostics.length;
+    while (bytes(jsonDoc(result, diagnostics2, cut3)) > OUT_CAP && diagnostics2.length > 0) {
       cut3 = true;
-      diagnostics = diagnostics.slice(0, -1);
+      diagnostics2 = diagnostics2.slice(0, -1);
     }
-    if (json) io.out(jsonDoc(result, diagnostics, cut3));
+    if (json) io.out(jsonDoc(result, diagnostics2, cut3));
     else {
       for (const o of result.outputs) {
         io.out(`wrote ${o.format} ${sanitizeText(o.file, 512)} (${o.bytes} bytes)
 `);
       }
-      for (const d of diagnostics) io.err(diagLine(d));
+      for (const d of diagnostics2) io.err(diagLine(d));
     }
     return exitCodeFor(result.diagnostics);
   } catch (e2) {
@@ -67981,6 +67981,478 @@ async function validateCommand(args, json, io, deps) {
   }
 }
 
+// src/skills-cmd.ts
+import { homedir } from "os";
+import { basename as basename7, dirname as dirname9, resolve as resolve15 } from "path";
+import { fileURLToPath as fileURLToPath3 } from "url";
+
+// scripts/skills.mjs
+import {
+  chmodSync,
+  closeSync as closeSync3,
+  constants as constants10,
+  fstatSync as fstatSync3,
+  existsSync as existsSync3,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync as openSync3,
+  readFileSync as readFileSync2,
+  readSync as readSync3,
+  readdirSync,
+  renameSync,
+  rmSync,
+  writeFileSync
+} from "fs";
+import { Buffer as Buffer2 } from "buffer";
+import { isAbsolute as isAbsolute10, join as join10 } from "path";
+var MANAGED_BY = "@mirastacklabs/miraviz";
+var MARKER = ".miraviz-managed.json";
+var PREFIX = "miraviz-";
+var SKILLS = ["visualize", "export"];
+var MAX_FILES2 = 200;
+var MAX_FILE_BYTES2 = 1024 * 1024;
+var MAX_MARKER_BYTES = 4096;
+var MAX_PLUGINS_JSON_BYTES = 1024 * 1024;
+var SkillsError = class extends Error {
+  /** @param {"E_PATH"|"E_FILE_EXISTS"|"E_INTERNAL"} code */
+  constructor(code, message, suggestion) {
+    super(message);
+    this.code = code;
+    this.suggestion = suggestion;
+  }
+};
+var lstatOrNull = (p) => {
+  try {
+    return lstatSync(p);
+  } catch (e2) {
+    if (e2 && (e2.code === "ENOENT" || e2.code === "ENOTDIR")) return null;
+    throw e2;
+  }
+};
+function ioProblem(e2, path2) {
+  const code = e2 && typeof e2.code === "string" ? e2.code : "";
+  if (code === "EACCES" || code === "EPERM" || code === "EROFS") {
+    return new SkillsError(
+      "E_PATH",
+      `cannot write "${path2}": permission denied (${code})`,
+      "fix the permissions of that directory or set CLAUDE_CONFIG_DIR"
+    );
+  }
+  return new SkillsError(
+    "E_INTERNAL",
+    `cannot write "${path2}": ${code || e2 && e2.message || String(e2)}`,
+    "please report this"
+  );
+}
+function claudeConfigDir(env2, home) {
+  const fromEnv = env2.CLAUDE_CONFIG_DIR;
+  if (fromEnv !== void 0 && fromEnv !== "") {
+    if (!isAbsolute10(fromEnv)) {
+      throw new SkillsError(
+        "E_PATH",
+        `CLAUDE_CONFIG_DIR "${fromEnv}" is not an absolute path`,
+        "set CLAUDE_CONFIG_DIR to an absolute path"
+      );
+    }
+    return fromEnv;
+  }
+  if (typeof home !== "string" || !isAbsolute10(home)) {
+    throw new SkillsError(
+      "E_PATH",
+      "the home directory is unknown or not absolute",
+      "set HOME (or CLAUDE_CONFIG_DIR) to an absolute path"
+    );
+  }
+  return join10(home, ".claude");
+}
+var installedName = (name) => `${PREFIX}${name}`;
+function transformSkill(name, text) {
+  const fm = /^---\n([\s\S]*?)\n---\n/.exec(text);
+  if (!fm)
+    throw new SkillsError("E_INTERNAL", `skill "${name}" has no frontmatter`, "please report this");
+  const head = fm[1].replace(/^name:[ \t]*(\S+)[ \t]*$/m, (_m, n) => `name: ${installedName(n)}`);
+  let body = text.slice(fm[0].length);
+  for (const s of SKILLS) body = body.split(`](../${s}/`).join(`](../${installedName(s)}/`);
+  return `---
+${head}
+---
+${body}`;
+}
+function readSmallFile(p, max3) {
+  const st = lstatOrNull(p);
+  if (!st || !st.isFile() || st.size > max3) return null;
+  const fd = openSync3(p, constants10.O_RDONLY | (constants10.O_NOFOLLOW ?? 0));
+  try {
+    const fst = fstatSync3(fd);
+    if (!fst.isFile() || fst.size !== st.size) return null;
+    const buf = Buffer2.alloc(st.size);
+    let off = 0;
+    while (off < st.size) {
+      const n = readSync3(fd, buf, off, st.size - off, off);
+      if (n <= 0) break;
+      off += n;
+    }
+    return buf.subarray(0, off).toString("utf8");
+  } finally {
+    closeSync3(fd);
+  }
+}
+function readMarker(dir) {
+  try {
+    const text = readSmallFile(join10(dir, MARKER), MAX_MARKER_BYTES);
+    if (text === null) return null;
+    const m2 = JSON.parse(text);
+    return m2 && typeof m2 === "object" && m2.managedBy === MANAGED_BY ? m2 : null;
+  } catch {
+    return null;
+  }
+}
+function pluginInstalled(configDir) {
+  try {
+    const text = readSmallFile(
+      join10(configDir, "plugins", "installed_plugins.json"),
+      MAX_PLUGINS_JSON_BYTES
+    );
+    if (text === null) return false;
+    const plugins = JSON.parse(text).plugins;
+    if (!plugins || typeof plugins !== "object") return false;
+    return Object.keys(plugins).some(
+      (k) => k.startsWith("miraviz@") && Array.isArray(plugins[k]) && plugins[k].some((e2) => e2 && e2.scope === "user")
+    );
+  } catch {
+    return false;
+  }
+}
+function checkParents(configDir, skillsDir, create3) {
+  for (const p of [configDir, skillsDir]) {
+    const st = lstatOrNull(p);
+    if (st === null) {
+      if (!create3) return false;
+      try {
+        mkdirSync(p, { recursive: p === configDir });
+      } catch (e2) {
+        throw ioProblem(e2, p);
+      }
+      const now = lstatOrNull(p);
+      if (now === null || now.isSymbolicLink() || !now.isDirectory()) {
+        throw new SkillsError("E_PATH", `"${p}" changed while it was being created`, "try again");
+      }
+      continue;
+    }
+    if (st.isSymbolicLink()) {
+      throw new SkillsError(
+        "E_PATH",
+        `"${p}" is a symlink; miraviz does not write through symlinks`,
+        "copy the skills by hand (see the install docs) or point CLAUDE_CONFIG_DIR at a real directory"
+      );
+    }
+    if (!st.isDirectory()) {
+      throw new SkillsError("E_PATH", `"${p}" is not a directory`, "move it away");
+    }
+  }
+  return true;
+}
+function listSource(dir, rel = "", out2 = []) {
+  const entries2 = readdirSync(join10(dir, rel), { withFileTypes: true }).map((d) => d.name).sort();
+  for (const name of entries2) {
+    if (name.startsWith(".")) continue;
+    const r = rel === "" ? name : `${rel}/${name}`;
+    const st = lstatSync(join10(dir, r));
+    if (st.isDirectory()) listSource(dir, r, out2);
+    else if (st.isFile()) {
+      if (st.size > MAX_FILE_BYTES2)
+        throw new SkillsError("E_INTERNAL", `"${r}" is too large`, "please report this");
+      out2.push(r);
+    }
+    if (out2.length > MAX_FILES2)
+      throw new SkillsError("E_INTERNAL", "too many skill files", "please report this");
+  }
+  return out2;
+}
+function skillsStatus({ env: env2, home, version }) {
+  const configDir = claudeConfigDir(env2, home);
+  const dir = join10(configDir, "skills");
+  const plugin = pluginInstalled(configDir);
+  const parentLink = [configDir, dir].some((p) => {
+    const st = lstatOrNull(p);
+    return st !== null && (st.isSymbolicLink() || !st.isDirectory());
+  });
+  const skills = SKILLS.map((s) => {
+    const name = installedName(s);
+    const path2 = join10(dir, name);
+    if (parentLink) return { name, path: path2, state: "symlink" };
+    const st = lstatOrNull(path2);
+    if (st === null) return { name, path: path2, state: "missing" };
+    if (st.isSymbolicLink()) return { name, path: path2, state: "symlink" };
+    const marker = st.isDirectory() ? readMarker(path2) : null;
+    if (marker === null) return { name, path: path2, state: "unmanaged" };
+    const v = typeof marker.version === "string" ? marker.version : "";
+    return { name, path: path2, state: v === version ? "installed" : "outdated", version: v };
+  });
+  return { dir, plugin, skills };
+}
+function installOne(srcSkill, s, skillsDir, version) {
+  const name = installedName(s);
+  const target = join10(skillsDir, name);
+  const st = lstatOrNull(target);
+  if (st !== null) {
+    if (st.isSymbolicLink()) {
+      throw new SkillsError(
+        "E_PATH",
+        `"${target}" is a symlink; miraviz does not replace it`,
+        "remove it first"
+      );
+    }
+    if (!st.isDirectory() || readMarker(target) === null) {
+      throw new SkillsError(
+        "E_FILE_EXISTS",
+        `"${target}" already exists and was not installed by miraviz`,
+        "move it away"
+      );
+    }
+  }
+  const files = listSource(srcSkill);
+  if (!files.includes("SKILL.md")) {
+    throw new SkillsError(
+      "E_INTERNAL",
+      `skill source "${srcSkill}" has no SKILL.md`,
+      "reinstall miraviz"
+    );
+  }
+  let tmp;
+  try {
+    tmp = mkdtempSync(join10(skillsDir, `.${name}.tmp-`));
+  } catch (e2) {
+    throw ioProblem(e2, skillsDir);
+  }
+  try {
+    for (const rel of files) {
+      const parts = rel.split("/");
+      if (parts.length > 1) mkdirSync(join10(tmp, ...parts.slice(0, -1)), { recursive: true });
+      const data2 = readFileSync2(join10(srcSkill, rel));
+      const out2 = rel === "SKILL.md" ? transformSkill(s, data2.toString("utf8")) : data2;
+      writeFileSync(join10(tmp, ...parts), out2, { flag: "wx" });
+    }
+    const marker = { managedBy: MANAGED_BY, skill: s, version };
+    writeFileSync(join10(tmp, MARKER), `${JSON.stringify(marker)}
+`, { flag: "wx" });
+    chmodSync(tmp, 493);
+    if (st === null) {
+      renameSync(tmp, target);
+      return { name, path: target, state: "installed" };
+    }
+    const old = `${tmp}-old`;
+    renameSync(target, old);
+    try {
+      renameSync(tmp, target);
+    } catch (e2) {
+      renameSync(old, target);
+      throw e2;
+    }
+    rmSync(old, { recursive: true, force: true });
+    return { name, path: target, state: "updated" };
+  } catch (e2) {
+    rmSync(tmp, { recursive: true, force: true });
+    throw e2 instanceof SkillsError ? e2 : ioProblem(e2, target);
+  }
+}
+function checkOwner(configDir, home, uid) {
+  if (uid !== 0) return;
+  for (const p of [home, configDir, join10(configDir, "skills")]) {
+    if (typeof p !== "string" || !isAbsolute10(p)) continue;
+    const st = lstatOrNull(p);
+    if (st !== null && st.uid !== 0) {
+      throw new SkillsError(
+        "E_PATH",
+        `running as root, but "${p}" belongs to another user`,
+        "run miraviz skills as that user, without sudo"
+      );
+    }
+  }
+}
+function installSkills({ src, env: env2, home, version, uid = null, skipIfPlugin = false }) {
+  const res = { dir: "", plugin: false, skipped: false, skills: [], problems: [] };
+  try {
+    const configDir = claudeConfigDir(env2, home);
+    res.dir = join10(configDir, "skills");
+    res.plugin = pluginInstalled(configDir);
+    if (skipIfPlugin && res.plugin) {
+      res.skipped = true;
+      return res;
+    }
+    checkOwner(configDir, home, uid);
+    checkParents(configDir, res.dir, true);
+    for (const s of SKILLS) {
+      try {
+        res.skills.push(installOne(join10(src, s), s, res.dir, version));
+      } catch (e2) {
+        res.problems.push(
+          e2 instanceof SkillsError ? e2 : ioProblem(e2, join10(res.dir, installedName(s)))
+        );
+      }
+    }
+  } catch (e2) {
+    res.problems.push(e2 instanceof SkillsError ? e2 : ioProblem(e2, res.dir));
+  }
+  return res;
+}
+function uninstallSkills({ env: env2, home, uid = null }) {
+  const res = { dir: "", skills: [], problems: [] };
+  try {
+    const configDir = claudeConfigDir(env2, home);
+    res.dir = join10(configDir, "skills");
+    checkOwner(configDir, home, uid);
+    let parentsOk;
+    try {
+      parentsOk = checkParents(configDir, res.dir, false);
+    } catch (e2) {
+      if (!(e2 instanceof SkillsError) || e2.code !== "E_PATH") throw e2;
+      for (const s of SKILLS) {
+        res.skills.push({
+          name: installedName(s),
+          path: join10(res.dir, installedName(s)),
+          state: "symlink"
+        });
+      }
+      return res;
+    }
+    for (const s of SKILLS) {
+      const name = installedName(s);
+      const path2 = join10(res.dir, name);
+      const st = parentsOk ? lstatOrNull(path2) : null;
+      if (st === null) res.skills.push({ name, path: path2, state: "missing" });
+      else if (st.isSymbolicLink()) res.skills.push({ name, path: path2, state: "symlink" });
+      else if (!st.isDirectory() || readMarker(path2) === null)
+        res.skills.push({ name, path: path2, state: "unmanaged" });
+      else {
+        try {
+          const gone = mkdtempSync(join10(res.dir, `.${name}.rm-`));
+          rmSync(gone, { recursive: true });
+          renameSync(path2, gone);
+          rmSync(gone, { recursive: true, force: true });
+          res.skills.push({ name, path: path2, state: "removed" });
+        } catch (e2) {
+          res.problems.push(ioProblem(e2, path2));
+        }
+      }
+    }
+  } catch (e2) {
+    res.problems.push(e2 instanceof SkillsError ? e2 : ioProblem(e2, res.dir));
+  }
+  return res;
+}
+
+// src/skills-cmd.ts
+var SKILLS_USAGE = "skills install | uninstall | status [--json]";
+function defaultSkillsDir() {
+  const here = dirname9(fileURLToPath3(import.meta.url));
+  const fromSource = basename7(here) === "src" && basename7(dirname9(dirname9(here))) === "packages";
+  return fromSource ? resolve15(here, "../../../plugin/skills") : resolve15(here, "../skills");
+}
+var clean2 = (s) => sanitizeText(s, 512);
+function diagnostics(problems) {
+  return problems.map((p) => ({
+    code: p.code,
+    severity: "error",
+    pointer: "",
+    message: clean2(p.message),
+    suggestion: clean2(p.suggestion)
+  }));
+}
+var entry = (s) => ({ ...s, path: clean2(s.path) });
+var LABEL = {
+  installed: "installed",
+  updated: "updated",
+  outdated: "outdated (run miraviz skills install)",
+  missing: "not installed",
+  unmanaged: "not managed by miraviz (left alone)",
+  symlink: "symlink (left alone)",
+  removed: "removed"
+};
+function lines(skills) {
+  return skills.map((s) => {
+    const v = s.version ? ` ${clean2(s.version)}` : "";
+    return `${s.name}  ${LABEL[s.state] ?? s.state}${v}  ${clean2(s.path)}
+`;
+  }).join("");
+}
+var PLUGIN_NOTE = "note: the miraviz plugin is also installed, so Claude sees both /miraviz:visualize and /miraviz-visualize; run miraviz skills uninstall to keep only the plugin's.\n";
+function skillsCommand(args, json, io, deps) {
+  try {
+    if (args.includes("--help") || args.includes("-h")) {
+      io.out(
+        json ? `${canonicalJson({ ok: true, usage: [`miraviz ${SKILLS_USAGE}`] })}
+` : `Usage: miraviz ${SKILLS_USAGE}
+`
+      );
+      return 0;
+    }
+    const flag = args.find((a) => a.startsWith("-"));
+    if (flag !== void 0) {
+      return usage2(io, json, `unknown flag '${sanitizeText(flag, 100)}'`, "skills");
+    }
+    const [sub2, ...rest] = args;
+    if (sub2 !== "install" && sub2 !== "uninstall" && sub2 !== "status") {
+      return usage2(
+        io,
+        json,
+        sub2 === void 0 ? "skills needs install, uninstall or status" : `unknown skills command '${sanitizeText(sub2, 64)}'`,
+        "skills"
+      );
+    }
+    if (rest.length > 0) return usage2(io, json, `skills ${sub2} takes no arguments`, "skills");
+    const env2 = deps.hostEnv ?? process.env;
+    const home = deps.home ?? homedir();
+    if (sub2 === "status") {
+      const r2 = skillsStatus({ env: env2, home, version: package_default.version });
+      const skills2 = r2.skills.map(entry);
+      if (json)
+        io.out(`${canonicalJson({ ok: true, dir: clean2(r2.dir), plugin: r2.plugin, skills: skills2 })}
+`);
+      else {
+        io.out(`skills dir: ${clean2(r2.dir)}
+${lines(skills2)}`);
+        if (r2.plugin)
+          io.out(
+            "the miraviz plugin is installed (its skills: /miraviz:visualize, /miraviz:export)\n"
+          );
+      }
+      return 0;
+    }
+    if (sub2 === "install") {
+      const uid2 = deps.uid !== void 0 ? deps.uid : process.getuid?.() ?? null;
+      const r2 = installSkills({
+        src: deps.skillsSrc ?? defaultSkillsDir(),
+        env: env2,
+        home,
+        version: package_default.version,
+        uid: uid2
+      });
+      const skills2 = r2.skills.map(entry);
+      if (!json) for (const s of skills2) io.out(`${s.state} /${s.name}  ${s.path}
+`);
+      if (r2.problems.length > 0) return fail3(io, json, diagnostics(r2.problems));
+      if (json)
+        io.out(`${canonicalJson({ ok: true, dir: clean2(r2.dir), plugin: r2.plugin, skills: skills2 })}
+`);
+      else if (r2.plugin) io.out(PLUGIN_NOTE);
+      return 0;
+    }
+    const uid = deps.uid !== void 0 ? deps.uid : process.getuid?.() ?? null;
+    const r = uninstallSkills({ env: env2, home, uid });
+    const skills = r.skills.map(entry);
+    if (r.problems.length > 0) return fail3(io, json, diagnostics(r.problems));
+    if (json) io.out(`${canonicalJson({ ok: true, dir: clean2(r.dir), skills })}
+`);
+    else io.out(lines(skills));
+    return 0;
+  } catch (e2) {
+    if (e2 instanceof SkillsError) return fail3(io, json, diagnostics([e2]));
+    return failFrom(e2, io, json);
+  }
+}
+
 // src/cli.ts
 var VERSION = package_default.version;
 var ExitCode = {
@@ -67998,15 +68470,16 @@ var COMMANDS = {
   render: "render <spec> [--html] [--svg] [--png] [--theme light|dark] [--out <dir>]",
   init: "init <spec> [--from <data-file|source>]",
   examples: "examples list | show <name> | copy <name>",
-  serve: "serve <file.html> | serve --live <spec> [--port <n>] [--no-open]"
+  serve: "serve <file.html> | serve --live <spec> [--port <n>] [--no-open]",
+  skills: SKILLS_USAGE
 };
 function helpText() {
-  const lines = Object.values(COMMANDS).map((u) => `  miraviz ${u}`);
+  const lines2 = Object.values(COMMANDS).map((u) => `  miraviz ${u}`);
   return [
     "miraviz: turn observability data into interactive HTML, SVG and PNG.",
     "",
     "Usage:",
-    ...lines,
+    ...lines2,
     "",
     "Global options:",
     "  --json       machine-readable output",
@@ -68062,6 +68535,7 @@ async function run(argv, io, deps = {}) {
   if (first === "validate") return validateCommand(args.slice(1), json, io, deps);
   if (first === "init") return initCommand(args.slice(1), json, io, deps);
   if (first === "examples") return examplesCommand(args.slice(1), json, io, deps);
+  if (first === "skills") return skillsCommand(args.slice(1), json, io, deps);
   return fail3(io, json, [
     { code: "E_INTERNAL", severity: "error", pointer: "", message: "unreachable command" }
   ]);
