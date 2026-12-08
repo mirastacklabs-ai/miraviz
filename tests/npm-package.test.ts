@@ -180,6 +180,10 @@ describe("npm package", () => {
     expect(publish).toContain("needs: build");
     expect(publish).not.toMatch(/pnpm|npm ci|npm install(?! --global npm@)/);
     expect(publish).toContain("sparse-checkout");
+    // D-181: OIDC staging runs on Node 24 with npm 12.2.2 (as the working mirafleet job).
+    expect(publish).toContain('node-version: "24"');
+    expect(publish).toContain("npm@12.2.2");
+    expect(publish).not.toContain(".nvmrc");
     for (const step of ["actions/download-artifact@", "sha256sum -c", "scripts/npm-unpublished.sh"])
       expect(publish, step).toContain(step);
     // D-166: npm only stages the verified tarball; the maintainer approves it on npmjs.com with 2FA.
