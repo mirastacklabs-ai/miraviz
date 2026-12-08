@@ -7511,7 +7511,7 @@ var require__ = __commonJS({
 // package.json
 var package_default = {
   name: "@miraviz/cli",
-  version: "0.1.0",
+  version: "0.2.0",
   private: true,
   type: "module",
   license: "Apache-2.0",
