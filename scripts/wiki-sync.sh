@@ -1,7 +1,8 @@
 #!/bin/sh
 # C5 (D-157, D-160): builds the GitHub Wiki page set from docs/site/*.md. Never pushes; the release workflow copies the
 # result into a clone of the wiki repo and pushes it.
-#   scripts/wiki-sync.sh --build <out-dir>   write Home.md, _Sidebar.md and one page per docs/site page into <out-dir>
+#   scripts/wiki-sync.sh --build <out-dir>   write Home.md, _Sidebar.md and one page per docs/site page into <out-dir>,
+#                                            which must be outside the repo and empty or an earlier output of this script
 #   scripts/wiki-sync.sh --check             build into a temporary directory, verify it, delete it (dry run)
 # Page names: README.md -> Home; the others via `page_name` below. Links between site pages become wiki links
 # (`install.md#x` -> `Install#x`); links to other repo files become absolute github.com/.../blob/main URLs.
@@ -54,9 +55,26 @@ s|](\\.\\./|](${repo_url}/blob/main/docs/|g"
   sed "$script"
 }
 
+marker=.wiki-sync # written into every output directory, so a rebuild may replace the script's own pages
+
+guard_out() { # <out-dir>: refuse a directory inside the repo, or a non-empty one this script did not create
+  p=$1
+  while [ ! -d "$p" ]; do p=$(dirname -- "$p"); done
+  existing=$(CDPATH= cd -- "$p" && pwd -P)
+  repo=$(CDPATH= cd -- "$root" && pwd -P)
+  case "$existing/" in
+    "$repo"/*) echo "FAIL output directory $1 is inside the repository; use a directory outside it" >&2; exit 2 ;;
+  esac
+  if [ -d "$1" ] && [ ! -f "$1/$marker" ] && [ -n "$(ls -A -- "$1")" ]; then
+    echo "FAIL output directory $1 is not empty and was not created by wiki-sync.sh" >&2
+    exit 2
+  fi
+}
+
 build() { # <out-dir>
   out=$1
   mkdir -p "$out"
+  : >"$out/$marker"
   rm -f "$out"/*.md
   for f in "$site"/*.md; do
     stem=$(basename "$f" .md)
@@ -95,6 +113,7 @@ check() { # <dir>: every relative link in the built set resolves to a page in th
 case "${1:-}" in
   --build)
     [ -n "${2:-}" ] || { echo "usage: wiki-sync.sh --build <out-dir> | --check" >&2; exit 2; }
+    guard_out "$2"
     build "$2"
     check "$2"
     echo "wiki-sync: $(ls "$2" | wc -l | tr -d ' ') files in $2"

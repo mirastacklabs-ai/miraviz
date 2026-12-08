@@ -59,7 +59,7 @@
     "skill-eval": "node scripts/skill-eval.mjs",
     "test:browser": "playwright test",
     "version-sync": "node scripts/version-sync.mjs",
-    "version": "changeset version && node scripts/version-sync.mjs --write"
+    "release:version": "changeset version && node scripts/version-sync.mjs --write"
   },
   "devDependencies": {
     "@changesets/cli": "^2.27.10",

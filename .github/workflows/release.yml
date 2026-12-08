@@ -1,5 +1,9 @@
-# C5 (D-157, D-159, D-160): manual release. Nothing runs automatically; the `release` environment needs a required reviewer
-# (docs/release.md). Publishing uses npm trusted publishing (GitHub OIDC): there is no long-lived npm token or other npm secret.
+# C5 (D-157, D-159, D-160, D-164): manual release. Nothing runs automatically; the `release` environment needs a required
+# reviewer and is restricted to `main` (docs/release.md). Publishing uses npm trusted publishing (GitHub OIDC): there is no
+# long-lived npm token or other npm secret.
+#   build:   no OIDC, no environment, no credentials kept: the CI steps, a clean tree, `npm pack`, artifact + sha256.
+#   publish: environment `release`, OIDC: verifies the artifact, refuses a version already on npm, publishes the tarball.
+#   wiki:    after publish: mirrors docs/site into the wiki; only its push step holds the token.
 name: release
 on:
   workflow_dispatch:
@@ -9,22 +13,25 @@ concurrency:
   group: release
   cancel-in-progress: false
 jobs:
-  publish:
+  build:
     # Only from main, so the published bytes are the reviewed ones.
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    environment: release
     permissions:
       contents: read
-      id-token: write # npm trusted publishing + provenance
+    outputs:
+      version: ${{ steps.pack.outputs.version }}
+      sha256: ${{ steps.pack.outputs.sha256 }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      # No dependency cache: a cache shared with other workflows must not feed the release build.
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
-          cache: pnpm
       # Same steps as ci.yml (the `ci` job), so the published bundle is built the same pinned way.
       - run: pnpm install --frozen-lockfile
       - run: pnpm schema:types
@@ -33,45 +40,111 @@ jobs:
       - run: pnpm lint
       - run: pnpm exec prettier --check .
       - run: pnpm typecheck
-      - name: Version sync (npm package, CLI, plugin, marketplace)
+      - name: Version sync (npm package, CLI, plugin, marketplace, tracked bundle)
         run: node scripts/version-sync.mjs
       - run: pnpm test
       - name: Generated bundles are committed and up to date
-        run: git diff --exit-code -- packages/render-echarts/src/bundle/echarts-bundle.generated.ts packages/html/src/generated/
-      - name: The version is not already on npm
+        run: scripts/check-generated.sh
+      - name: The tree is clean (only gitignored build outputs added)
+        run: |
+          dirty=$(git status --porcelain)
+          if [ -n "$dirty" ]; then echo "FAIL the build changed tracked files or left untracked ones:"; echo "$dirty"; exit 1; fi
+      # Trusted publishing needs npm >= 11.5.1; Node 22 ships npm 10. The same npm packs here and publishes below.
+      - run: npm install --global npm@11.19.1
+      - name: Pack the tarball
+        id: pack
         run: |
           v=$(node -p "require('./package.json').version")
-          if npm view "miraviz@$v" version >/dev/null 2>&1; then echo "FAIL miraviz@$v is already published"; exit 1; fi
-      # Trusted publishing needs npm >= 11.5.1; Node 22 ships npm 10.
+          mkdir "$RUNNER_TEMP/dist"
+          npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP/dist"
+          cd "$RUNNER_TEMP/dist"
+          test -f "miraviz-$v.tgz"
+          sha256sum "miraviz-$v.tgz" >"miraviz-$v.tgz.sha256"
+          cat "miraviz-$v.tgz.sha256"
+          echo "version=$v" >>"$GITHUB_OUTPUT"
+          echo "sha256=$(cut -d' ' -f1 "miraviz-$v.tgz.sha256")" >>"$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: npm-tarball
+          path: ${{ runner.temp }}/dist/
+          if-no-files-found: error
+          retention-days: 7
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: release
+    permissions:
+      contents: read
+      id-token: write # npm trusted publishing + provenance; this job only
+    env:
+      V: ${{ needs.build.outputs.version }}
+      SHA256: ${{ needs.build.outputs.sha256 }}
+    steps:
+      # The guard script and .nvmrc only: nothing is built or installed from the repo in this job.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/npm-unpublished.sh
+            .nvmrc
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
       - run: npm install --global npm@11.19.1
-      - name: Package contents
-        run: npm pack --dry-run
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: npm-tarball
+          path: ${{ runner.temp }}/dist
+      - name: Verify the tarball (artifact checksum and the build job's output)
+        working-directory: ${{ runner.temp }}/dist
+        run: |
+          sha256sum -c "miraviz-${V}.tgz.sha256"
+          echo "${SHA256}  miraviz-${V}.tgz" | sha256sum -c -
+      - name: The version is not already on npm
+        run: sh scripts/npm-unpublished.sh miraviz "$V"
       - name: Publish to npm (trusted publishing, provenance)
-        run: npm publish --provenance --access public
+        working-directory: ${{ runner.temp }}/dist
+        run: npm publish "./miraviz-${V}.tgz" --provenance --access public
   wiki:
     needs: publish
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: release
     permissions:
-      contents: write # push to the wiki repo with GITHUB_TOKEN; this job only
+      contents: write # push to the wiki repo; only the push step below holds the token
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: ${{ github.repository }}.wiki
           path: wiki
-          token: ${{ secrets.GITHUB_TOKEN }}
+          persist-credentials: false
       - name: Build the page set from docs/site
         run: scripts/wiki-sync.sh --build "$RUNNER_TEMP/wiki-pages"
-      - name: Mirror into the wiki repo and push
+      - name: Mirror into the wiki repo and commit
+        id: commit
         working-directory: wiki
         run: |
           find . -maxdepth 1 -name '*.md' -delete
           cp "$RUNNER_TEMP"/wiki-pages/*.md .
           git add -A
-          if git diff --cached --quiet; then echo "wiki is up to date"; exit 0; fi
+          if git diff --cached --quiet; then echo "wiki is up to date"; echo "changed=false" >>"$GITHUB_OUTPUT"; exit 0; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -m "docs: sync from docs/site at ${GITHUB_SHA}"
-          git push
+          echo "changed=true" >>"$GITHUB_OUTPUT"
+      # The only step with the token: a one-off auth header for the wiki remote, never written to git config.
+      - name: Push to the wiki
+        if: steps.commit.outputs.changed == 'true'
+        working-directory: wiki
+        env:
+          WIKI_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          auth=$(printf 'x-access-token:%s' "$WIKI_TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+          git -c "http.extraheader=AUTHORIZATION: basic $auth" push "https://github.com/${GITHUB_REPOSITORY}.wiki.git" HEAD

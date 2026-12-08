@@ -1,5 +1,5 @@
 // C5 (D-157, D-160): the wiki page set is built locally from docs/site (dry run only; this test never pushes).
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -24,6 +24,7 @@ describe("wiki-sync", () => {
     expect(r.status).toBe(0);
     expect(readdirSync(out).sort()).toEqual(
       [
+        ".wiki-sync",
         "CLI.md",
         "Error-codes.md",
         "Home.md",
@@ -69,5 +70,29 @@ describe("wiki-sync", () => {
     }
     expect(sh("--push").status).toBe(2);
     expect(sh().status).toBe(2);
+  });
+
+  it("refuses an output directory inside the repo, or a non-empty one it did not create (Q12)", () => {
+    for (const inside of [join(ROOT, "wiki-out"), join(ROOT, "docs", "x", "y"), ROOT]) {
+      const r = sh("--build", inside);
+      expect(r.status, inside).toBe(2);
+      expect(r.stderr).toContain("inside the repository");
+    }
+    expect(readdirSync(ROOT)).not.toContain("wiki-out");
+    const foreign = mkdtempSync(join(tmpdir(), "miraviz-wiki-"));
+    try {
+      writeFileSync(join(foreign, "keep.md"), "mine\n");
+      const r = sh("--build", foreign);
+      expect(r.status).toBe(2);
+      expect(r.stderr).toContain("not empty");
+      expect(readdirSync(foreign)).toEqual(["keep.md"]);
+      // An empty existing directory, a new nested one, and a rebuild into the script's own output are fine.
+      rmSync(join(foreign, "keep.md"));
+      expect(sh("--build", foreign).status).toBe(0);
+      expect(sh("--build", foreign).status).toBe(0);
+      expect(sh("--build", join(foreign, "a", "b")).status).toBe(0);
+    } finally {
+      rmSync(foreign, { recursive: true, force: true });
+    }
   });
 });

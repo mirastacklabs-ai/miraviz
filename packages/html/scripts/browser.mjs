@@ -38,8 +38,8 @@ export function assertInlineSafe(name, src) {
     throw new Error(`${name}: inlined script contains "</script" or "<!--"`);
 }
 
-async function bundle(entry) {
-  const result = await build({
+function options(entry) {
+  return {
     entryPoints: [join(PACKAGE_DIR, "src", "browser", entry)],
     bundle: true,
     write: false,
@@ -51,7 +51,11 @@ async function bundle(entry) {
     legalComments: "none",
     plugins: [corePlugin],
     logLevel: "silent",
-  });
+  };
+}
+
+async function bundle(entry) {
+  const result = await build(options(entry));
   const out = result.outputFiles;
   if (out.length !== 1) throw new Error(`${entry}: expected one output file`);
   const text = out[0].text.trim();
@@ -64,6 +68,16 @@ export async function buildBrowserScripts() {
     snapshot: await bundle("entry-snapshot.ts"),
     live: await bundle("entry-live.ts"),
   };
+}
+
+/** Every input file of both bootstraps (esbuild metafile, same options), for the third-party notices test (D-161). */
+export async function browserScriptInputs() {
+  const inputs = new Set();
+  for (const entry of ["entry-snapshot.ts", "entry-live.ts"]) {
+    const result = await build({ ...options(entry), metafile: true });
+    for (const f of Object.keys(result.metafile.inputs)) inputs.add(f);
+  }
+  return [...inputs].sort();
 }
 
 export function generatedSource({ snapshot, live }) {

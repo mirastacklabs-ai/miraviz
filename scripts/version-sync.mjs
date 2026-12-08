@@ -1,7 +1,11 @@
 // C5 (D-159): one release version. The npm package `miraviz` (root package.json, bumped by changesets) is the source of
 // truth; the CLI package (its `--version`), the plugin manifest and the marketplace entry must carry the same string.
-// `node scripts/version-sync.mjs` checks (exit 1 on a mismatch); `--write` copies the root version to the others.
-import { readFileSync, writeFileSync } from "node:fs";
+// `node scripts/version-sync.mjs` checks (exit 1 on a mismatch); `--write` copies the root version to the others, replacing
+// only the version string so the files keep their formatting. When the built bundle `plugin/bin/miraviz.mjs` is tracked
+// (the marketplace release commit, D-162), its `--version` must match too.
+import { spawnSync } from "node:child_process";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { isDeepStrictEqual } from "node:util";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -44,6 +48,18 @@ export function checkVersions(root) {
   return { expected, found, ok };
 }
 
+/** Replaces exactly the target's version string in the raw text: the one `"version": "..."` whose replacement yields
+ *  the parsed JSON with only that version changed. Everything else (formatting, key order) is kept byte for byte. */
+function replaceVersion(raw, t, expected) {
+  const want = JSON.parse(raw);
+  t.set(want, expected);
+  for (const m of raw.matchAll(/("version"\s*:\s*)"[^"\\]*"/g)) {
+    const next = `${raw.slice(0, m.index)}${m[1]}${JSON.stringify(expected)}${raw.slice(m.index + m[0].length)}`;
+    if (isDeepStrictEqual(JSON.parse(next), want)) return next;
+  }
+  throw new Error(`${t.file}: cannot find its version string to replace`);
+}
+
 /** Writes the root version into every other target; returns the files that changed. */
 export function writeVersions(root) {
   const expected = load(root, TARGETS[0].file).version;
@@ -51,13 +67,32 @@ export function writeVersions(root) {
   for (const t of TARGETS.slice(1)) {
     const path = join(root, t.file);
     const raw = readFileSync(path, "utf8");
-    const json = JSON.parse(raw);
-    if (t.get(json) === expected) continue;
-    t.set(json, expected);
-    writeFileSync(path, `${JSON.stringify(json, null, 2)}\n`);
+    if (t.get(JSON.parse(raw)) === expected) continue;
+    writeFileSync(path, replaceVersion(raw, t, expected));
     changed.push(t.file);
   }
   return changed;
+}
+
+export const BUNDLE = "plugin/bin/miraviz.mjs";
+
+/** True when `file` is tracked by git in `root`; false when it is not or git is unavailable. */
+function gitTracked(root, file) {
+  const r = spawnSync("git", ["ls-files", "--error-unmatch", "--", file], {
+    cwd: root,
+    stdio: "ignore",
+  });
+  return r.status === 0;
+}
+
+/** When the bundle is tracked (release commit), its `--version` must equal `expected`. An untracked local build is
+ *  skipped (`checked: false`): it is gitignored output, not what a marketplace install gets. */
+export function checkBundleVersion(root, expected, { tracked = gitTracked } = {}) {
+  if (!tracked(root, BUNDLE) || !existsSync(join(root, BUNDLE)))
+    return { checked: false, ok: true };
+  const r = spawnSync(process.execPath, [join(root, BUNDLE), "--version"], { encoding: "utf8" });
+  const version = (r.stdout ?? "").trim();
+  return { checked: true, version, ok: r.status === 0 && version === expected };
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -73,9 +108,12 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const r = checkVersions(root);
   for (const f of r.found)
     console.log(`${f.version === r.expected ? "ok  " : "FAIL"} ${f.file}: ${f.version}`);
-  if (!r.ok) {
+  const b = checkBundleVersion(root, r.expected);
+  if (b.checked) console.log(`${b.ok ? "ok  " : "FAIL"} ${BUNDLE} --version: ${b.version}`);
+  else console.log(`skip ${BUNDLE}: not tracked (no release commit)`);
+  if (!r.ok || !b.ok) {
     console.error(
-      `FAIL version-sync: every version must equal package.json (${r.expected}) and be semver.`,
+      `FAIL version-sync: every version (and a tracked bundle's --version) must equal package.json (${r.expected}) and be semver.`,
     );
     process.exit(1);
   }

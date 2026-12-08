@@ -44,27 +44,35 @@ const ENTRY = [
   "",
 ].join("\n");
 
+const OPTIONS = {
+  stdin: { contents: ENTRY, resolveDir: PACKAGE_DIR, loader: "js", sourcefile: "entry.js" },
+  bundle: true,
+  write: false,
+  format: "iife",
+  globalName: "echarts",
+  platform: "browser",
+  target: "es2020",
+  minify: true,
+  charset: "ascii",
+  legalComments: "none",
+  define: { "process.env.NODE_ENV": '"production"' },
+  logLevel: "silent",
+};
+
 /** Returns the minified IIFE that defines the global `echarts`. Pure function of the pinned echarts version. */
 export async function buildEchartsBundle() {
-  const result = await build({
-    stdin: { contents: ENTRY, resolveDir: PACKAGE_DIR, loader: "js", sourcefile: "entry.js" },
-    bundle: true,
-    write: false,
-    format: "iife",
-    globalName: "echarts",
-    platform: "browser",
-    target: "es2020",
-    minify: true,
-    charset: "ascii",
-    legalComments: "none",
-    define: { "process.env.NODE_ENV": '"production"' },
-    logLevel: "silent",
-  });
+  const result = await build(OPTIONS);
   const out = result.outputFiles;
   if (out.length !== 1) throw new Error(`expected one output file, got ${out.length}`);
   const text = out[0].text.trim();
   if (/<\/script|<!--/i.test(text)) throw new Error("ECharts bundle contains </script or <!--");
   return text;
+}
+
+/** Every input file of the bundle (esbuild metafile, same options), for the third-party notices test (D-161). */
+export async function echartsBundleInputs() {
+  const result = await build({ ...OPTIONS, metafile: true });
+  return Object.keys(result.metafile.inputs).sort();
 }
 
 export function generatedSource(text) {

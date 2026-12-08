@@ -1,13 +1,14 @@
 // C5 (D-159): the npm package, CLI package, plugin manifest and marketplace entry carry one version.
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { afterEach, describe, expect, it } from "vitest";
 // @ts-expect-error plain .mjs script without types
-import { TARGETS, checkVersions, writeVersions } from "../scripts/version-sync.mjs";
+import * as versionSync from "../scripts/version-sync.mjs";
 
+const { TARGETS, checkBundleVersion, checkVersions, writeVersions } = versionSync;
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const tmp: string[] = [];
 function copyRepoFiles(): string {
@@ -62,6 +63,61 @@ describe("version sync", () => {
       "packages/cli/package.json",
     ]);
     expect(checkVersions(dir).ok).toBe(true);
+  });
+
+  it("--write on an in-sync repo leaves every file byte-identical", () => {
+    const dir = copyRepoFiles();
+    const before = (TARGETS as { file: string }[]).map((t) => readFileSync(join(dir, t.file)));
+    expect(writeVersions(dir)).toEqual([]);
+    (TARGETS as { file: string }[]).forEach((t, i) =>
+      expect(readFileSync(join(dir, t.file)).equals(before[i] as Buffer), t.file).toBe(true),
+    );
+  });
+
+  it("a bumped --write changes only the version strings (formatting kept, prettier-clean)", () => {
+    const dir = copyRepoFiles();
+    const files = (TARGETS as { file: string }[]).map((t) => t.file);
+    const before = files.map((f) => readFileSync(join(dir, f), "utf8"));
+    const old = checkVersions(dir).expected as string;
+    const root = join(dir, "package.json");
+    writeFileSync(
+      root,
+      readFileSync(root, "utf8").replace(`"version": "${old}"`, '"version": "7.8.9"'),
+    );
+    expect(writeVersions(dir).sort()).toEqual(files.slice(1).sort());
+    expect(checkVersions(dir).ok).toBe(true);
+    files.forEach((f, i) => {
+      const a = (before[i] as string).split("\n");
+      const b = readFileSync(join(dir, f), "utf8").split("\n");
+      expect(b.length, f).toBe(a.length);
+      const changed = b.flatMap((line, n) => (line === a[n] ? [] : [n]));
+      expect(changed.length, f).toBe(1);
+      const n = changed[0] as number;
+      expect(b[n], f).toMatch(/^\s*"version": "7\.8\.9",?$/);
+      expect(b[n]?.replace("7.8.9", old), f).toBe(a[n]);
+    });
+  });
+
+  it("checks the version embedded in a tracked bundle (marketplace release commit)", () => {
+    const dir = copyRepoFiles();
+    const v = checkVersions(dir).expected as string;
+    mkdirSync(join(dir, "plugin/bin"), { recursive: true });
+    const bundle = join(dir, "plugin/bin/miraviz.mjs");
+    const fake = (out: string) =>
+      writeFileSync(bundle, `process.stdout.write(${JSON.stringify(out + "\n")});\n`);
+    fake(v);
+    expect(checkBundleVersion(dir, v, { tracked: () => true })).toEqual({
+      checked: true,
+      version: v,
+      ok: true,
+    });
+    fake("0.0.1");
+    expect(checkBundleVersion(dir, v, { tracked: () => true }).ok).toBe(false);
+    // An untracked (gitignored, local) build is not checked: it is not what users install from git.
+    expect(checkBundleVersion(dir, v, { tracked: () => false })).toEqual({
+      checked: false,
+      ok: true,
+    });
   });
 
   it("refuses a non-semver release version", () => {

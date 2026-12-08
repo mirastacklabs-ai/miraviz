@@ -28,8 +28,9 @@ jobs:
       - run: pnpm exec prettier --check .
       - run: pnpm typecheck
       - run: pnpm test
+      # Also covers the tracked release outputs (bundle, assets, examples) after a release commit (D-162).
       - name: Generated bundles are committed and up to date
-        run: git diff --exit-code -- packages/render-echarts/src/bundle/echarts-bundle.generated.ts packages/html/src/generated/
+        run: scripts/check-generated.sh
   browser:
     # Goldens and determinism are authoritative only in the `ci` job (Node from .nvmrc); this job runs on the
     # Playwright image's own Node, so a byte difference here is not a golden failure.
@@ -44,12 +45,13 @@ jobs:
         run: |
           node --version
           test "$(node -p "process.versions.node.split('.')[0]")" -ge 22
+      # Before the build, so it can list the git-tracked examples (D-162).
+      - name: Trust the workspace for git
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - name: Generated bundles are committed and up to date
-        run: |
-          git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          git diff --exit-code -- packages/render-echarts/src/bundle/echarts-bundle.generated.ts packages/html/src/generated/
+        run: scripts/check-generated.sh
       - name: Render the gallery
         run: pnpm gallery
       - uses: actions/upload-artifact@v4
