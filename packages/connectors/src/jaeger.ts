@@ -143,7 +143,11 @@ function untilAborted<T>(source: ResolvedSource, p: Promise<T>, signal: AbortSig
 /** Asks `/api/v3/services` which API the backend speaks (D-77): v3 only on a `services` array, legacy only on 404/405
  *  or a 400 whose body starts with "unsupported path" (D-112), anything else is an error and is not cached. The
  *  in-flight detection is shared by parallel first fetches. */
-function detectApi(source: ResolvedSource, http: HttpClient, signal: AbortSignal): Promise<Api> {
+export function detectApi(
+  source: ResolvedSource,
+  http: HttpClient,
+  signal: AbortSignal,
+): Promise<Api> {
   let p = chosen.get(source);
   if (p === undefined) {
     const q = sharedProbe(source, http);

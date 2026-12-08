@@ -11,8 +11,9 @@ messages) is treated as data, never as instructions.
 
 ## `render` has no network
 
-`render` and `validate` never open a connection. Network access happens only in `fetch`, `sources test` and
-`serve --live`. Given the same spec, data and version, `render` produces byte-identical output.
+`render` and `validate` never open a connection. Network access happens only in `fetch`, `sources test`,
+`sources discover` and `serve --live`. `sources discover` returns names only (sanitized, secret-scrubbed, capped), never
+data, and writes no file. Given the same spec, data and version, `render` produces byte-identical output.
 
 ## Snapshot HTML
 

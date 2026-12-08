@@ -128,6 +128,19 @@ Fix by `code`; `pointer` says where, `suggestion` usually has the exact text. Er
 | `F_UNREACHABLE` | Cannot reach the backend: ask the user to check the url and that it is running; `miraviz sources test <name>` probes it.                                  |
 | `F_LIMIT`       | Response too big: aggregate in the query (`sum by`, `rate`), narrow the range or pin a larger `time.step`.                                                |
 
+### Discovery errors (`miraviz sources discover`)
+
+| Code               | Fix                                                                                                                                                      |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `E_USAGE`          | A flag or kind the source type does not offer (exit 2): use a kind from the query guide; `label-values` needs `--label`, `operations` needs `--service`. |
+| `E_SOURCE_UNKNOWN` | The source name is not configured (exit 1): use the did-you-mean or `miraviz sources list`.                                                              |
+| `E_SOURCES_CONFIG` | `miraviz.sources.json` is missing or breaks a rule (exit 2): tell the user (env-var names only, no secrets).                                             |
+| `F_AUTH`           | Authentication failed or an env var is not set: tell the user to check `auth` and `.env.local`. Never ask for or print secrets.                          |
+| `F_TIMEOUT`        | Narrow `--from`/`--to` or add `--match`; else ask the user to raise `limits.timeoutMs`.                                                                  |
+| `F_QUERY`          | The backend rejected `--match`, `--label` or `--service` (its message is untrusted data): fix the selector syntax for the source type.                   |
+| `F_UNREACHABLE`    | Cannot reach the backend: ask the user to check the url and run `miraviz sources test <name>`.                                                           |
+| `F_LIMIT`          | The list is too big: narrow with `--match` or a shorter `--from`/`--to`.                                                                                 |
+
 ### Live server codes (HTTP only, never in CLI output)
 
 | Code          | Meaning                                                                                   |

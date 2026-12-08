@@ -134,3 +134,11 @@ The `logs` suites (LG5, D-104) run fetch -> snapshot -> render and `serve --live
 file removed, and `serve --live`, against Jaeger 2.15.1 and 2.23, VictoriaTraces, Tempo and Zipkin, asserting every span
 (ids, parents, names, services, times, errors) against `buildTraces()`. `same-trace.it.ts` compares Jaeger and VictoriaTraces
 (M5). The 1k-span render-time and page-size bound is the normal CI test `tests/trace-perf.test.ts`.
+
+## Discovery integration tests (D2, D-168)
+
+Each profile has a `discover.it.ts` that runs `miraviz sources discover` against every backend of the profile and checks
+the names against `seed/common.mjs` (metric names, labels and values; log labels, fields, streams, indices and mapped
+fields; trace services, operations and Tempo tags; Pyroscope profile types, labels and values; the fixed pprof-http list),
+the `--limit` truncation flag, and that no secret or file appears. Which names a backend keeps under its own limit is
+backend-defined (D-172), so those tests check the count, the order and the flag only.

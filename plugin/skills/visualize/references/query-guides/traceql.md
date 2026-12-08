@@ -2,6 +2,19 @@
 
 For sources of type `tempo`. Signal guide: [traces](../signal-guides/traces.md).
 
+## Discover names first
+
+Never guess a service, span name or attribute. Before writing `traceql`, list the real ones (names only):
+
+```text
+miraviz sources discover <source> --json                                          # services
+miraviz sources discover <source> --kind operations --service checkout --json     # span names of a service
+miraviz sources discover <source> --kind labels --json                            # attributes: resource.x, span.x, intrinsics
+miraviz sources discover <source> --kind label-values --label span.http.route --json
+```
+
+Pass the spec's range as `--from`/`--to` when it is not the last hour. Use only names from `names`.
+
 ## The `query` object
 
 Exactly one of two shapes, never a mix (`E_QUERY_SHAPE`):

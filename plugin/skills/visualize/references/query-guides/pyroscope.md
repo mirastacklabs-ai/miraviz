@@ -3,6 +3,18 @@
 For sources of type `pyroscope` (Grafana Pyroscope) and `pprof-http` (a Go service's `/debug/pprof`). Signal
 guide: [profiles](../signal-guides/profiles.md).
 
+## Discover names first
+
+Never guess a profile type or label. Before writing `query`, list the real ones (names only):
+
+```text
+miraviz sources discover <source> --json                                        # profile types (Pyroscope ids; pprof-http: the fixed list)
+miraviz sources discover <source> --kind labels --json                          # Pyroscope label names
+miraviz sources discover <source> --kind label-values --label service_name --json
+```
+
+Write the profile type exactly as listed (for example `process_cpu:cpu:nanoseconds:cpu:nanoseconds`).
+
 ## Pyroscope
 
 ```json-fragment

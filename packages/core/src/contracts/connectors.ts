@@ -81,3 +81,26 @@ export interface ConnectorRuntime {
   ): Promise<ConnectorResult>;
   probe(sourceName: string, signal: AbortSignal): Promise<ProbeResult>;
 }
+
+/** `miraviz sources discover` (D-168, contracts §5.2.4): what to list. */
+export type DiscoverKind =
+  "metrics" | "labels" | "label-values" | "logs" | "services" | "operations" | "profile-types";
+export interface DiscoverRequest {
+  kind: DiscoverKind;
+  /** label-values only: the label / field / attribute whose values are listed. */
+  label?: string;
+  /** operations only: the service whose operations are listed. */
+  service?: string;
+  /** A backend-side filter: series selector, LogsQL filter, index pattern, TraceQL, Pyroscope selector (§5.2.4). */
+  match?: string;
+  /** Epoch ms; ignored by endpoints that take no time range. */
+  range: { fromMs: number; toMs: number };
+  /** 1..DISCOVER_MAX_LIMIT. */
+  limit: number;
+}
+/** Names only (never values of data points, log lines or spans): sanitized, scrubbed, cut, deduplicated, sorted. */
+export interface DiscoverResult {
+  names: string[];
+  /** More names existed than `limit` (or the backend said its own list was cut). */
+  truncated: boolean;
+}
