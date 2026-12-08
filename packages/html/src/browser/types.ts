@@ -41,6 +41,7 @@ export interface EchartsInstance {
   dispose(): void;
   on?(event: string, handler: (params: unknown) => void): void;
   getOption?(): unknown;
+  dispatchAction?(payload: Record<string, unknown>, opts?: { silent?: boolean }): void;
 }
 
 export interface EchartsApi {

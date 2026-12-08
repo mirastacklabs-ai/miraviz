@@ -2,6 +2,7 @@
 // DOM safety: data reaches the page only through textContent, createElement/setAttribute with fixed names, or ECharts.
 import { hydrateOption, joinOption } from "@miraviz/core";
 import type { PageConfig, PageData, PanelConfig, PanelData } from "@miraviz/core";
+import { bridgeZoom } from "./zoomsync.js";
 import type { Doc, EchartsApi, EchartsInstance, El, Win } from "./types.js";
 
 export const TIME_GROUP = "mv-time";
@@ -91,6 +92,7 @@ export function renderPanel(env: Env, cfg: PanelConfig, data: PanelData): void {
       if (cfg.timeAxis) {
         chart.group = TIME_GROUP;
         env.echarts.connect(TIME_GROUP);
+        bridgeZoom(env.config.panels, env.charts, cfg.id, chart);
       }
       env.onChart?.(cfg.id, chart);
     } else {
