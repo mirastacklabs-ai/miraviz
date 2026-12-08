@@ -1513,8 +1513,8 @@ export declare function logTableNotice(t: { rows: readonly unknown[]; totalRows:
 ```
 
 CSP (exact strings; declared in core as `CSP_SNAPSHOT` and `CSP_LIVE`):
-- snapshot: `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'`
-- live: `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'`
+- snapshot: `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'` (D-158)
+- live: `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; connect-src 'self'`
 
 Page skeleton. Elements appear in this order, with no whitespace between tags and no comments:
 ```

@@ -9,7 +9,8 @@ import { watch } from "./watch.js";
 
 const GALLERY = resolve("gallery");
 const EXAMPLES = resolve("examples");
-const STRICT_CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'";
+const STRICT_CSP =
+  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'";
 
 const pages = existsSync(GALLERY)
   ? readdirSync(GALLERY)
