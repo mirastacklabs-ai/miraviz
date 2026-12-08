@@ -96,7 +96,7 @@ Status legend: ⬜ todo · 🟡 in progress · 🔍 in review · ✅ done · ⛔
 | D2 | M9 | `miraviz sources discover <source>`: bounded names only, all connectors; skill uses it (D-168) | opus | 4 | — | — | Wed 09 Dec | ✅ | [#61](https://github.com/mirastacklabs-ai/miraviz/pull/61), [#62](https://github.com/mirastacklabs-ai/miraviz/pull/62) |
 | D3 | M9 | npm `postinstall` installs the skills into Claude Code; skills work from plugin and npm routes (D-168) | opus | 2.5 | — | — | Wed 09 Dec | ✅ | [#60](https://github.com/mirastacklabs-ai/miraviz/pull/60) |
 | D4 | M9 | Day-0 skill test: headless `claude -p`, file + live case, both install routes (D-168) | sonnet | 1.5 | D1, D2, D3 | — | Wed 09 Dec | ✅ | [#63](https://github.com/mirastacklabs-ai/miraviz/pull/63), [#64](https://github.com/mirastacklabs-ai/miraviz/pull/64) |
-| D5 | M9 | Release 0.2.0 (**user approves publish**) | sonnet | 1 | D4 | — | Wed 09 Dec | ⬜ | |
+| D5 | M9 | Release 0.2.0 (**user approves publish**) | sonnet | 1 | D4 | — | Wed 09 Dec | 🟡 | [#65](https://github.com/mirastacklabs-ai/miraviz/pull/65) (prep merged; publish pending) |
 
 Bold ETA = milestone complete. Milestone acceptance criteria are in [plan.md §13](plan.md#13-milestones-each--prs-with-green-ci-acceptance-criteria-in-bold).
 
@@ -180,6 +180,7 @@ Things a task must pick up from earlier work. Repeat the relevant lines in each 
 | 2026-12-06 | Session 2 ends: A4, P7, A5b, MT1, P6, LG1, PR1 merged; P1 (#13), MT4 (#14) reviewed awaiting fixes; TR1 (#11) merged; P8 (#17), MT2 (#15), MT3 (#16) done, awaiting review. |
 | 2026-12-07 | Session 6: M7c merged (#48), M7 ✅. C3 review done in 7 Opus passes (P1s only in parsers: fixed in C3a #50). C3 fixes split in 4 lanes (C3a parsers, C3b connectors/sources, C3c render, C3d CLI/validator). User decisions (C3): visualize skill Read scoped (plan §12); `headersEnv` for secret headers; secrets only from `.env.local` or `MIRAVIZ_*` env, no auth over plain http except loopback (plan §5.4). C2 started (dataset + harness; fresh evaluator agents write the specs). |
 | 2026-12-07 | Session 6: C1 merged (#47), M6 ✅. C3 started (4 parallel Opus area reviews). M7c in fix round (2 P1). |
+| 2026-12-08 | Session 6 paused (Mac battery): D1–D4 ✅ (#59–#64). D5 release PR #65 (0.2.0) merged; **user approved the 0.2.0 publish**; release workflow NOT yet triggered. Resume: confirm main CI green on 21bd824, `gh workflow run release.yml --ref main`, user approves the `release` environment and the staged npm version (2FA), then docs/release.md step 8–9 checks incl. the D-139 marketplace re-test (D-180). User review pending: D-169, D-171..D-180. |
 | 2026-12-08 | Session 6: wiki refreshed with the C6 doc fixes (approved). User reviewed D-115..D-164 (D-167) and asked for day-0 skills (D-168): new milestone M9, tasks D1–D5, ETA Wed 09 Dec. |
 | 2026-12-08 | Session 6: C6 merged (#58), M8 ✅. All tasks and milestones done; release setup hardened by the user (trusted publisher stage-only, tokens disallowed, first-publish token removed). |
 | 2026-12-08 | Session 6: 0.1.0 released (D-165/D-166: `@mirastacklabs/miraviz`, staged publish approved by the user with 2FA; wiki published; marketplace bundle on main). C5 ✅, C6 started. |
