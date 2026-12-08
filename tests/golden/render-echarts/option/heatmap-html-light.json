@@ -180,16 +180,5 @@
    "xAxisIndex": 0,
    "filterMode": "none"
   }
- ],
- "toolbox": {
-  "right": 8,
-  "top": 0,
-  "itemSize": 12,
-  "feature": {
-   "dataZoom": {
-    "yAxisIndex": "none",
-    "filterMode": "none"
-   }
-  }
- }
+ ]
 }

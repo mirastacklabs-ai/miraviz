@@ -1303,9 +1303,10 @@ Option rules:
   `dataZoom: [{ type: 'inside', xAxisIndex: 0, filterMode: 'none' }]`, a brush toolbox for zoom, and
   `tooltip.trigger = 'axis'`. With `target: 'svg'` there is no dataZoom, toolbox or tooltip.
 - **Heatmap zoom (D-167, D-169):** with `target: 'html'` the heatmap also gets
-  `dataZoom: [{ type: 'inside', id: 'mv-heatmap-x', xAxisIndex: 0, filterMode: 'none' }]`, the same brush toolbox, and
+  `dataZoom: [{ type: 'inside', id: 'mv-heatmap-x', xAxisIndex: 0, filterMode: 'none' }]` and
   `xAxis.mvTimes` (epoch ms of each column, same order as `xAxis.data`). Its x axis stays a category axis (D-90). The
-  page bootstrap syncs it with the other time panels by time (ms), not by percent (below, §5.8). SVG output is unchanged.
+  page bootstrap syncs it with the other time panels by time (ms), not by percent (below, §5.8). No brush toolbox on heatmaps
+  (a toolbox brush would be re-dispatched by `connect` onto the category axis in epoch ms); wheel zoom only. SVG unchanged.
 - **Formatter placeholders:** any option string exactly matching `^\$mv:(value|time|tooltip)(:[^:]*)?$`, e.g.
   `"$mv:value:seconds"`, `"$mv:time"`, `"$mv:tooltip:bytes"`. `hydrateOption` (`core/hydrate`, browser-safe) swaps
   them for functions built on `formatValue` / `formatTime` (§5.9). No other functions may appear. Only a string directly

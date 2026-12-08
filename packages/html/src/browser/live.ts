@@ -6,7 +6,7 @@
 import type { LiveConfig, PageConfig, PanelConfig, PanelPayload } from "@miraviz/core";
 import { createEnv, readJson, renderPanel, showState } from "./panels.js";
 import type { Env } from "./panels.js";
-import { zoomWindowMs } from "./zoomsync.js";
+import { isForeignZoom, isZoomReset, zoomWindowMs } from "./zoomsync.js";
 import type { Doc, El, EchartsInstance, FetchFn, Timers, Win } from "./types.js";
 
 interface ErrorBody {
@@ -66,31 +66,17 @@ function truncationText(data: PanelPayload["data"]): string {
   return "Truncated";
 }
 
-function zoomRange(chart: EchartsInstance, params: unknown): Range | "reset" | null {
-  const p = params as { batch?: unknown[] } | null;
-  const item = (Array.isArray(p?.batch) ? p?.batch[0] : params) as {
-    start?: unknown;
-    end?: unknown;
-    startValue?: unknown;
-    endValue?: unknown;
-  } | null;
-  if (item?.start === 0 && item?.end === 100) return "reset";
-  let a = item?.startValue;
-  let b = item?.endValue;
-  const w = zoomWindowMs(chart, params);
-  if (w !== null)
-    [a, b] = w; // epoch ms, also for a heatmap's column range (D-169)
-  else if (typeof a !== "number" || typeof b !== "number") {
-    type Z = { xAxisIndex?: unknown; startValue?: unknown; endValue?: unknown };
-    const zs = (chart.getOption?.() as { dataZoom?: Z[] } | undefined)?.dataZoom ?? [];
-    const dz =
-      zs.find(
-        (z) => z.xAxisIndex === 0 || (Array.isArray(z.xAxisIndex) && z.xAxisIndex.includes(0)),
-      ) ?? zs[0];
-    a = dz?.startValue;
-    b = dz?.endValue;
-  }
-  if (typeof a !== "number" || typeof b !== "number") return null;
+function zoomRange(
+  chart: EchartsInstance,
+  params: unknown,
+  heatmap: boolean,
+): Range | "reset" | null {
+  if (isForeignZoom(params, heatmap)) return null;
+  if (isZoomReset(params)) return "reset";
+  // epoch ms, also for a heatmap's column range (D-169); never a column index
+  const w = zoomWindowMs(chart, params, heatmap);
+  if (w === null) return null;
+  const [a, b] = w;
   const from = Math.round(a);
   const to = Math.round(b);
   if (!Number.isFinite(from) || !Number.isFinite(to) || from >= to) return null;
@@ -434,9 +420,10 @@ export function mountLive(
   }
 
   // zoom brush on any time panel -> offer "query this range" (zoom is synced across the mv-time group)
-  env.onChart = (_id, chart) => {
+  env.onChart = (id, chart) => {
+    const heatmap = env.config.panels.find((p) => p.id === id)?.chart === "heatmap";
     chart.on?.("datazoom", (params) => {
-      const r = zoomRange(chart, params);
+      const r = zoomRange(chart, params, heatmap);
       if (r === "reset" || r === null) {
         if (r === "reset") hideBrush();
         return;

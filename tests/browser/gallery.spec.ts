@@ -110,14 +110,15 @@ for (const file of pages) {
         const o = w.echarts.getInstanceByDom(el).getOption();
         const z = o.dataZoom[0] as { startValue: number; endValue: number };
         const t = o.xAxis[0]?.mvTimes;
-        if (t === undefined) return [z.startValue, z.endValue];
+        if (t === undefined) return [z.startValue, z.endValue, 1]; // tolerance: 1 ms between lines
         const at = (x: number) => {
           const c = Math.min(Math.max(x, 0), t.length - 1);
           const lo = Math.floor(c);
           const hi = Math.min(lo + 1, t.length - 1);
           return (t[lo] as number) + ((t[hi] as number) - (t[lo] as number)) * (c - lo);
         };
-        return [at(z.startValue), at(z.endValue)];
+        // tolerance: half a column step (the heatmap cannot show a partial column)
+        return [at(z.startValue), at(z.endValue), ((t[1] ?? 0) - (t[0] ?? 0)) / 2];
       });
     const isHeatmap = (i: number) =>
       bodies.nth(i).evaluate((el) => {
@@ -132,6 +133,11 @@ for (const file of pages) {
     for (const g of groups) if (await isHeatmap(g)) heatIdx.push(g);
     if (file === "prometheus-latency.html")
       expect(heatIdx.length, "heatmap in the sync group").toBe(1);
+    const fullWidth = new Map<number, number>();
+    for (const h of heatIdx) {
+      const f = await windowMs(h);
+      fullWidth.set(h, (f[1] as number) - (f[0] as number));
+    }
     // Zoom a line panel, then each heatmap, with the mouse wheel as a user would; every panel must follow in ms.
     for (const first of [groups[0] as number, ...heatIdx]) {
       for (const g of groups) {
@@ -163,10 +169,25 @@ for (const file of pages) {
           // The panels share one range here, so the synced windows must match in ms (percent alone would hide a
           // heatmap whose time span differs).
           await expect
-            .poll(() => windowMs(g), {
-              message: `panel ${g} shows the same ms window as panel ${first}`,
-            })
-            .toEqual(w0);
+            .poll(
+              async () => {
+                const o = await windowMs(g);
+                const tol = Math.max(o[2] as number, w0[2] as number);
+                return (
+                  Math.abs((o[0] as number) - (w0[0] as number)) <= tol &&
+                  Math.abs((o[1] as number) - (w0[1] as number)) <= tol
+                );
+              },
+              { message: `panel ${g} shows the same ms window as panel ${first}` },
+            )
+            .toBe(true);
+          // not vacuous: the heatmap's window is a real zoom, narrower than its full range
+          for (const h of heatIdx) {
+            const wh = await windowMs(h);
+            expect((wh[1] as number) - (wh[0] as number), `heatmap ${h} zoomed`).toBeLessThan(
+              fullWidth.get(h) as number,
+            );
+          }
         } else {
           // Line panels are synced by ECharts by percent (their spans may differ).
           await expect

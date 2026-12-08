@@ -11,6 +11,7 @@ const HEATMAP_ZOOM_ID = "mv-heatmap-x";
 
 type Win = [number, number];
 interface ZoomItem {
+  dataZoomId?: unknown;
   xAxisIndex?: unknown;
   start?: unknown;
   end?: unknown;
@@ -55,25 +56,39 @@ function msToIndex(times: number[], ms: number): number {
   return lo + (b === a ? 0 : (ms - a) / (b - a));
 }
 
+/** The zoom window of an event: the batch item's own numeric startValue/endValue first (a toolbox brush lives in an
+ *  internal dataZoom model that `getOption().dataZoom[0]` does not reflect), else the chart's x dataZoom option. */
 function zoomItem(chart: EchartsInstance, params: unknown): ZoomItem | null {
+  const p = params as { batch?: unknown[] } | null;
+  const item = (Array.isArray(p?.batch) ? p?.batch[0] : params) as ZoomItem | null;
+  if (item !== null && item !== undefined && isNum(item.startValue) && isNum(item.endValue))
+    return item;
   const zs = (chart.getOption?.() as { dataZoom?: ZoomItem[] } | undefined)?.dataZoom ?? [];
   const dz =
     zs.find(
       (z) => z.xAxisIndex === 0 || (Array.isArray(z.xAxisIndex) && z.xAxisIndex.includes(0)),
     ) ?? zs[0];
-  if (dz !== undefined && isNum(dz.startValue) && isNum(dz.endValue)) return dz;
-  const p = params as { batch?: unknown[] } | null;
-  return (Array.isArray(p?.batch) ? p?.batch[0] : params) as ZoomItem | null;
+  return dz !== undefined && isNum(dz.startValue) && isNum(dz.endValue) ? dz : null;
 }
 
-/** The chart's current x window in epoch ms (a heatmap's column range mapped through its times); null when unknown. */
-export function zoomWindowMs(chart: EchartsInstance, params: unknown): Win | null {
+/** The chart's current x window in epoch ms (a heatmap's column range mapped through its times); null when unknown.
+ *  `heatmap`: the panel config says heatmap, so without usable column times the window is unknown, never raw indices. */
+export function zoomWindowMs(chart: EchartsInstance, params: unknown, heatmap = false): Win | null {
   const z = zoomItem(chart, params);
   if (z === null || !isNum(z.startValue) || !isNum(z.endValue)) return null;
   const times = columnTimes(chart);
-  return times === null
-    ? [z.startValue, z.endValue]
-    : [indexToMs(times, z.startValue), indexToMs(times, z.endValue)];
+  if (times === null) return heatmap ? null : [z.startValue, z.endValue];
+  return [indexToMs(times, z.startValue), indexToMs(times, z.endValue)];
+}
+
+/** True for a heatmap event that is not the heatmap's own zoom: ECharts' connect re-dispatches another chart's zoom
+ *  (e.g. a line's toolbox brush, in epoch ms) to every chart in the group, and the receiver emits an event for it even
+ *  though no zoom model matched. Its values are not column indices, so it must never be read or forwarded (D-169). */
+export function isForeignZoom(params: unknown, heatmap: boolean): boolean {
+  if (!heatmap) return false;
+  const p = params as { batch?: unknown[] } | null;
+  const item = (Array.isArray(p?.batch) ? p?.batch[0] : params) as ZoomItem | null;
+  return typeof item?.dataZoomId === "string" && item.dataZoomId !== HEATMAP_ZOOM_ID;
 }
 
 /** True when the event is a zoom reset (the full 0..100 range). */
@@ -83,8 +98,9 @@ export function isZoomReset(params: unknown): boolean {
   return item?.start === 0 && item?.end === 100;
 }
 
-function apply(target: EchartsInstance, win: Win | "reset"): void {
+function apply(target: EchartsInstance, win: Win | "reset", heatmap: boolean): void {
   const times = columnTimes(target);
+  if (heatmap && times === null) return; // a heatmap without column times: never send ms as an index
   const heat = times !== null;
   const base = heat ? { dataZoomId: HEATMAP_ZOOM_ID } : { dataZoomIndex: 0 };
   const range =
@@ -108,12 +124,13 @@ export function bridgeZoom(
   const heatmap = (pid: string): boolean => panels.find((p) => p.id === pid)?.chart === "heatmap";
   const self = heatmap(id);
   chart.on?.("datazoom", (params) => {
-    const win = isZoomReset(params) ? "reset" : zoomWindowMs(chart, params);
+    if (isForeignZoom(params, self)) return;
+    const win = isZoomReset(params) ? "reset" : zoomWindowMs(chart, params, self);
     if (win === null) return;
     for (const p of panels) {
       const t = charts.get(p.id);
       if (!p.timeAxis || p.id === id || t === undefined) continue;
-      if (self || heatmap(p.id)) apply(t, win);
+      if (self || heatmap(p.id)) apply(t, win, heatmap(p.id));
     }
   });
 }

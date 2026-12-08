@@ -149,12 +149,8 @@ export function buildHeatmap(input: EChartsPanelInput): EChartsOptionJson {
     option["dataZoom"] = [
       { type: "inside", id: HEATMAP_ZOOM_ID, xAxisIndex: 0, filterMode: "none" },
     ];
-    option["toolbox"] = {
-      right: 8,
-      top: 0,
-      itemSize: 12,
-      feature: { dataZoom: { yAxisIndex: "none", filterMode: "none" } },
-    };
+    // No brush toolbox on heatmaps (D-169): toolbox dataZoom models get the same auto id on every chart, so ECharts'
+    // connect would re-dispatch a line's brush (epoch ms) onto the heatmap's category axis. Wheel zoom stays.
   }
   return option;
 }
