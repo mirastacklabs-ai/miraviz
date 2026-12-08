@@ -95,7 +95,7 @@ Status legend: ⬜ todo · 🟡 in progress · 🔍 in review · ✅ done · ⛔
 | D1 | M9 | Heatmap joins the synced-zoom group (D-167) | sonnet | 1 | — | — | Tue 08 Dec | ✅ | [#59](https://github.com/mirastacklabs-ai/miraviz/pull/59) |
 | D2 | M9 | `miraviz sources discover <source>`: bounded names only, all connectors; skill uses it (D-168) | opus | 4 | — | — | Wed 09 Dec | ✅ | [#61](https://github.com/mirastacklabs-ai/miraviz/pull/61), [#62](https://github.com/mirastacklabs-ai/miraviz/pull/62) |
 | D3 | M9 | npm `postinstall` installs the skills into Claude Code; skills work from plugin and npm routes (D-168) | opus | 2.5 | — | — | Wed 09 Dec | ✅ | [#60](https://github.com/mirastacklabs-ai/miraviz/pull/60) |
-| D4 | M9 | Day-0 skill test: headless `claude -p`, file + live case, both install routes (D-168) | sonnet | 1.5 | D1, D2, D3 | — | Wed 09 Dec | 🟡 | |
+| D4 | M9 | Day-0 skill test: headless `claude -p`, file + live case, both install routes (D-168) | sonnet | 1.5 | D1, D2, D3 | — | Wed 09 Dec | ✅ | [#63](https://github.com/mirastacklabs-ai/miraviz/pull/63), [#64](https://github.com/mirastacklabs-ai/miraviz/pull/64) |
 | D5 | M9 | Release 0.2.0 (**user approves publish**) | sonnet | 1 | D4 | — | Wed 09 Dec | ⬜ | |
 
 Bold ETA = milestone complete. Milestone acceptance criteria are in [plan.md §13](plan.md#13-milestones-each--prs-with-green-ci-acceptance-criteria-in-bold).
