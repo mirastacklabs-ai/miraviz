@@ -102,18 +102,19 @@ jobs:
       TGZ: ${{ needs.build.outputs.tarball }}
       SHA256: ${{ needs.build.outputs.sha256 }}
     steps:
-      # The guard script and .nvmrc only: nothing is built or installed from the repo in this job.
+      # The guard script only: nothing is built or installed from the repo in this job.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
           sparse-checkout: |
             scripts/npm-unpublished.sh
-            .nvmrc
           sparse-checkout-cone-mode: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version-file: .nvmrc
-      - run: npm install --global npm@11.19.1
+          node-version: "24" # npm 12.2.2 needs Node ^22.22.2 || ^24.15.0 || >=26 (D-181)
+      - run: |
+          npm install --global npm@12.2.2
+          npm --version
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: npm-tarball

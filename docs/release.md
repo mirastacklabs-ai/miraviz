@@ -46,6 +46,7 @@ Steps:
    `gh secret set NPM_TOKEN --env release --repo mirastacklabs-ai/miraviz`. Only the stage step of the `publish` job sees it
    (through its `env:`); it writes the token with `umask 077` to `$RUNNER_TEMP/npmrc` and points `NPM_CONFIG_USERCONFIG` at
    it. When the secret is empty or absent the step uses OIDC trusted publishing instead.
+   The `publish` job runs on Node 24 with `npm@12.2.2` (D-181); the `build` job packs on Node 22 / npm 11.19.1.
 4. **Approve the staged version** (each release): the `publish` job only stages the package. Approve it at
    <https://www.npmjs.com/settings/mirastacklabs/staged-packages> with 2FA (or `npm stage approve <id>`). npm versions are
    burned once published (unpublish works only within 72 hours), so check the staged tarball first
