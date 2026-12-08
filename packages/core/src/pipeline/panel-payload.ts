@@ -29,7 +29,8 @@ import { MiravizError } from "../errors.js";
 import { splitOption } from "../payload.js";
 import { rawSvgProblem } from "../svg/raw-check.js";
 
-/** Time-axis charts (contracts §3.7). The trace-list scatter is also a time axis (§6). */
+/** Time-axis charts (contracts §3.7). The trace-list scatter is also a time axis (§6). The heatmap joins them (D-167):
+ *  its x axis is a category axis of time buckets, kept in sync by time (D-169), not by percent. */
 const TIME_AXIS_CHARTS: ReadonlySet<Chart> = new Set<Chart>([
   "line",
   "area",
@@ -37,6 +38,7 @@ const TIME_AXIS_CHARTS: ReadonlySet<Chart> = new Set<Chart>([
   "bar",
   "bar-stacked",
   "line-dual-axis",
+  "heatmap",
 ]);
 
 /** SVG waterfalls show at most this many span rows (§5.7); tables at most `TABLE_SVG_ROWS`. */

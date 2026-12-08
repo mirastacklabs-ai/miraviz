@@ -164,6 +164,19 @@ describe("heatmap", () => {
     expect(b).toEqual(a);
   });
 
+  it("html: own-id inside dataZoom + toolbox zoom and xAxis.mvTimes (epoch ms per column); svg has none (D-167, D-169)", () => {
+    const h = buildOption(input("heatmap", [HIST], HINT)) as any;
+    expect(h.xAxis.mvTimes).toEqual([0, 1, 2].map((i) => T0 + i * STEP));
+    expect(h.dataZoom).toEqual([
+      { type: "inside", id: "mv-heatmap-x", xAxisIndex: 0, filterMode: "none" },
+    ]);
+    expect(h.toolbox.feature.dataZoom).toEqual({ yAxisIndex: "none", filterMode: "none" });
+    const s = buildOption(input("heatmap", [HIST], { ...HINT, target: "svg" })) as any;
+    expect(s).not.toHaveProperty("dataZoom");
+    expect(s).not.toHaveProperty("toolbox");
+    expect(s.xAxis).not.toHaveProperty("mvTimes");
+  });
+
   it("svg target has no tooltip", () => {
     const s = buildOption(input("heatmap", [HIST], { ...HINT, target: "svg" })) as any;
     expect(s).not.toHaveProperty("tooltip");

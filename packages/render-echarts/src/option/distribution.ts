@@ -13,6 +13,8 @@ import { textStyle, tooltipBox, valueAxis } from "./shared.js";
 
 /** D-90: at most this many heatmap columns; longer series are averaged in consecutive groups. */
 export const HEATMAP_MAX_COLUMNS = 500;
+/** D-169: id of the heatmap's x dataZoom (the page bootstrap dispatches to it by this id). */
+export const HEATMAP_ZOOM_ID = "mv-heatmap-x";
 
 const COUNT = "count";
 
@@ -111,7 +113,7 @@ export function buildHeatmap(input: EChartsPanelInput): EChartsOptionJson {
   const option: Obj = {
     ...base(input),
     grid: { left: 8, right: 16, top: 16, bottom: 64, containLabel: true },
-    xAxis: categoryAxis(input, timeLabels(times)),
+    xAxis: categoryAxis(input, timeLabels(times), target === "html" ? { mvTimes: times } : {}),
     yAxis: categoryAxis(
       input,
       grid.bins.map((b) => b.le),
@@ -140,7 +142,20 @@ export function buildHeatmap(input: EChartsPanelInput): EChartsOptionJson {
       },
     ],
   };
-  if (target === "html") option["tooltip"] = tooltipBox(theme, "item");
+  if (target === "html") {
+    option["tooltip"] = tooltipBox(theme, "item");
+    // D-167/D-169: the zoom has its own id, so ECharts' percent sync between connected charts never reaches it;
+    // the page bootstrap syncs it with the other time panels by time (`xAxis.mvTimes` maps column -> epoch ms).
+    option["dataZoom"] = [
+      { type: "inside", id: HEATMAP_ZOOM_ID, xAxisIndex: 0, filterMode: "none" },
+    ];
+    option["toolbox"] = {
+      right: 8,
+      top: 0,
+      itemSize: 12,
+      feature: { dataZoom: { yAxisIndex: "none", filterMode: "none" } },
+    };
+  }
   return option;
 }
 

@@ -28,7 +28,12 @@ test("the gallery has one page per example, at least 10 (M7)", () => {
 });
 
 // Pages with at least two time-axis panels: their zoom check must never be skipped (Q02).
-const MULTI_TIME = new Set(["service-health.html", "dark-dashboard.html"]);
+// prometheus-latency has a line panel and a heatmap over the same range (D-167).
+const MULTI_TIME = new Set([
+  "service-health.html",
+  "dark-dashboard.html",
+  "prometheus-latency.html",
+]);
 
 for (const file of pages) {
   test(`${file}: no console errors, no network, panels render`, async ({ page }) => {
@@ -88,23 +93,87 @@ for (const file of pages) {
         const z = w.echarts.getInstanceByDom(el).getOption().dataZoom[0];
         return z === undefined ? null : { start: z.start, end: z.end };
       });
-    const first = groups[0] as number;
-    const before = await zoomOf(first);
-    expect(before).toEqual({ start: 0, end: 100 });
-    // Zoom the first time panel with the mouse wheel, as a user would.
-    const box = await bodies.nth(first).boundingBox();
-    expect(box).not.toBeNull();
-    await page.mouse.move(
-      (box?.x ?? 0) + (box?.width ?? 0) / 2,
-      (box?.y ?? 0) + (box?.height ?? 0) / 2,
-    );
-    await page.mouse.wheel(0, -600);
-    await expect.poll(async () => (await zoomOf(first))?.end ?? 100).toBeLessThan(100);
-    const z0 = await zoomOf(first);
-    for (const g of groups.slice(1)) {
-      await expect
-        .poll(() => zoomOf(g), { message: `panel ${g} follows panel ${first}` })
-        .toEqual(z0);
+    // The x window of a panel in epoch ms: time axes report ms, a heatmap reports column indices that map through
+    // its `xAxis.mvTimes` (D-169). Compared in ms, because percent hides a different time span.
+    const windowMs = (i: number) =>
+      bodies.nth(i).evaluate((el) => {
+        const w = window as unknown as {
+          echarts: {
+            getInstanceByDom(e: Element): {
+              getOption(): {
+                xAxis: Array<{ mvTimes?: number[] }>;
+                dataZoom: Array<{ startValue: number; endValue: number }>;
+              };
+            };
+          };
+        };
+        const o = w.echarts.getInstanceByDom(el).getOption();
+        const z = o.dataZoom[0] as { startValue: number; endValue: number };
+        const t = o.xAxis[0]?.mvTimes;
+        if (t === undefined) return [z.startValue, z.endValue];
+        const at = (x: number) => {
+          const c = Math.min(Math.max(x, 0), t.length - 1);
+          const lo = Math.floor(c);
+          const hi = Math.min(lo + 1, t.length - 1);
+          return (t[lo] as number) + ((t[hi] as number) - (t[lo] as number)) * (c - lo);
+        };
+        return [at(z.startValue), at(z.endValue)];
+      });
+    const isHeatmap = (i: number) =>
+      bodies.nth(i).evaluate((el) => {
+        const w = window as unknown as {
+          echarts: {
+            getInstanceByDom(e: Element): { getOption(): { xAxis: Array<{ mvTimes?: unknown }> } };
+          };
+        };
+        return w.echarts.getInstanceByDom(el).getOption().xAxis[0]?.mvTimes !== undefined;
+      });
+    const heatIdx: number[] = [];
+    for (const g of groups) if (await isHeatmap(g)) heatIdx.push(g);
+    if (file === "prometheus-latency.html")
+      expect(heatIdx.length, "heatmap in the sync group").toBe(1);
+    // Zoom a line panel, then each heatmap, with the mouse wheel as a user would; every panel must follow in ms.
+    for (const first of [groups[0] as number, ...heatIdx]) {
+      for (const g of groups) {
+        await bodies.nth(g).evaluate((el) => {
+          const w = window as unknown as {
+            echarts: { getInstanceByDom(e: Element): { dispatchAction(a: object): void } };
+          };
+          w.echarts
+            .getInstanceByDom(el)
+            .dispatchAction({ type: "dataZoom", dataZoomIndex: 0, start: 0, end: 100 });
+        });
+      }
+      const before = await zoomOf(first);
+      expect(before).toEqual({ start: 0, end: 100 });
+      const box = await bodies.nth(first).boundingBox();
+      expect(box).not.toBeNull();
+      await page.mouse.move(
+        (box?.x ?? 0) + (box?.width ?? 0) / 2,
+        (box?.y ?? 0) + (box?.height ?? 0) / 2,
+      );
+      await page.mouse.wheel(0, -600);
+      await expect.poll(async () => (await zoomOf(first))?.end ?? 100).toBeLessThan(100);
+      const w0 = await windowMs(first);
+      expect(w0[1]! - w0[0]!, "a real window").toBeGreaterThan(0);
+      const z0 = await zoomOf(first);
+      for (const g of groups) {
+        if (g === first) continue;
+        if (heatIdx.length > 0) {
+          // The panels share one range here, so the synced windows must match in ms (percent alone would hide a
+          // heatmap whose time span differs).
+          await expect
+            .poll(() => windowMs(g), {
+              message: `panel ${g} shows the same ms window as panel ${first}`,
+            })
+            .toEqual(w0);
+        } else {
+          // Line panels are synced by ECharts by percent (their spans may differ).
+          await expect
+            .poll(() => zoomOf(g), { message: `panel ${g} follows panel ${first}` })
+            .toEqual(z0);
+        }
+      }
     }
   });
 }

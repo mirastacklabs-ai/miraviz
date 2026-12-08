@@ -572,7 +572,7 @@ So `log` + `trace-list` + `table`, `trace` + `log-table` + `table` and `metric` 
 | `scatter` (trace) | one point per trace: x = root start time, y = trace duration (ms); colour by root service |
 | `histogram` | x = bucket upper bound (`le`); y = de-cumulated bucket values, averaged over time and summed over series |
 | `heatmap` | x = time, y = bucket (`le`), value = de-cumulated bucket value summed over series |
-|  | **M7a detail (D-89, D-90, D-91):** `le` series are de-cumulated per instance (labels without `le`, per data entry) over numeric bounds, a negative delta (counter reset) is null, summed over instances; non-numeric `le` ignored; the `+Inf` bin is dropped when always 0/null and, without a `+Inf` series, there is no overflow bin. Heatmap: category axes (UTC time labels × bucket labels), `visualMap` over `theme.sequential`, ≤ 500 columns (consecutive groups of ceil(n/500) merged: cell = mean of the non-null values, label = first timestamp of the group; no notice); `encoding.y.scale` is ignored by the heatmap, honoured by the histogram (bin mean ≤ 0 → null); histogram/heatmap/boxplot are not time-axis charts. Boxplot: one box per series, whiskers = min and max of the non-null points (no outliers), quartiles type-7; one ECharts series (`s0`, name `box`) holding every box |
+|  | **M7a detail (D-89, D-90, D-91):** `le` series are de-cumulated per instance (labels without `le`, per data entry) over numeric bounds, a negative delta (counter reset) is null, summed over instances; non-numeric `le` ignored; the `+Inf` bin is dropped when always 0/null and, without a `+Inf` series, there is no overflow bin. Heatmap: category axes (UTC time labels × bucket labels), `visualMap` over `theme.sequential`, ≤ 500 columns (consecutive groups of ceil(n/500) merged: cell = mean of the non-null values, label = first timestamp of the group; no notice); `encoding.y.scale` is ignored by the heatmap, honoured by the histogram (bin mean ≤ 0 → null); histogram/boxplot are not time-axis charts; the heatmap is not an `xAxis.type = 'time'` chart but still joins the synced-zoom group (D-167, D-169, §6 `timeAxis`). Boxplot: one box per series, whiskers = min and max of the non-null points (no outliers), quartiles type-7; one ECharts series (`s0`, name `box`) holding every box |
 | `boxplot` | one box per series (min, q1, median, q3, max of non-null points; linear interpolation) |
 | `stat` | one tile per series: last non-null value with the unit |
 | `gauge` | one gauge per series: last non-null value. Range [0,100] for `percent`, [0,1] for `ratio`, else [0, `niceCeil(max)`] |
@@ -1302,6 +1302,10 @@ Option rules:
 - Time-axis charts (§3.7 list): `xAxis.type = 'time'`. With `target: 'html'` also
   `dataZoom: [{ type: 'inside', xAxisIndex: 0, filterMode: 'none' }]`, a brush toolbox for zoom, and
   `tooltip.trigger = 'axis'`. With `target: 'svg'` there is no dataZoom, toolbox or tooltip.
+- **Heatmap zoom (D-167, D-169):** with `target: 'html'` the heatmap also gets
+  `dataZoom: [{ type: 'inside', id: 'mv-heatmap-x', xAxisIndex: 0, filterMode: 'none' }]`, the same brush toolbox, and
+  `xAxis.mvTimes` (epoch ms of each column, same order as `xAxis.data`). Its x axis stays a category axis (D-90). The
+  page bootstrap syncs it with the other time panels by time (ms), not by percent (below, §5.8). SVG output is unchanged.
 - **Formatter placeholders:** any option string exactly matching `^\$mv:(value|time|tooltip)(:[^:]*)?$`, e.g.
   `"$mv:value:seconds"`, `"$mv:time"`, `"$mv:tooltip:bytes"`. `hydrateOption` (`core/hydrate`, browser-safe) swaps
   them for functions built on `formatValue` / `formatTime` (§5.9). No other functions may appear. Only a string directly
@@ -1551,7 +1555,10 @@ Page skeleton. Elements appear in this order, with no whitespace between tags an
   `</script` or `<!--` (case-insensitive). The html package's build fails otherwise.
 - The bootstrap reads both JSON blocks, rebuilds each option (`joinOption`, §6), calls `hydrateOption`, and calls
   `echarts.init` (canvas renderer) per `echarts` panel. It calls `echarts.connect('mv-time')` for every panel with
-  `timeAxis: true` (synced cursor and zoom). Widget panels are handed to
+  `timeAxis: true` (synced cursor and zoom). ECharts syncs dataZoom by percent, which a heatmap's category axis cannot
+  honour when panel spans differ, so the bootstrap also mirrors zoom between each heatmap and the other `timeAxis`
+  panels as an exact ms window (`xAxis.mvTimes` maps columns to ms; silent `dataZoom` dispatch; a reset is 0..100;
+  D-167, D-169). Widget panels are handed to
   `window.miravizWidgets[widget](el, data, config, tokens)` (D-28), where `el` is the panel's `.mv-body`, `data` is the
   full `PanelData` (the widget payload is `data.widget`), `config` is the `PanelConfig`, and `tokens` =
   `PageConfig.tokens` (§6).
@@ -1909,8 +1916,8 @@ export interface LiveConfig {
 ```
 
 Chart → widget: `table` → `table`, `waterfall` → `waterfall`, `flamegraph` → `flame`, everything else → `echarts`. The
-trace-list `scatter` uses `traceListScatterOption`. `timeAxis` is true for the time-axis charts of §3.7 and the
-trace `scatter`.
+trace-list `scatter` uses `traceListScatterOption`. `timeAxis` is true for the time-axis charts of §3.7, the `heatmap`
+(D-167) and the trace `scatter`.
 
 Table columns:
 - log (`logTableData`): `ts` time; `level` level (normalized, `dict` column); `message` text; `labels` text

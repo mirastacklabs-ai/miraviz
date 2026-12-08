@@ -6,6 +6,7 @@
 import type { LiveConfig, PageConfig, PanelConfig, PanelPayload } from "@miraviz/core";
 import { createEnv, readJson, renderPanel, showState } from "./panels.js";
 import type { Env } from "./panels.js";
+import { zoomWindowMs } from "./zoomsync.js";
 import type { Doc, El, EchartsInstance, FetchFn, Timers, Win } from "./types.js";
 
 interface ErrorBody {
@@ -76,7 +77,10 @@ function zoomRange(chart: EchartsInstance, params: unknown): Range | "reset" | n
   if (item?.start === 0 && item?.end === 100) return "reset";
   let a = item?.startValue;
   let b = item?.endValue;
-  if (typeof a !== "number" || typeof b !== "number") {
+  const w = zoomWindowMs(chart, params);
+  if (w !== null)
+    [a, b] = w; // epoch ms, also for a heatmap's column range (D-169)
+  else if (typeof a !== "number" || typeof b !== "number") {
     type Z = { xAxisIndex?: unknown; startValue?: unknown; endValue?: unknown };
     const zs = (chart.getOption?.() as { dataZoom?: Z[] } | undefined)?.dataZoom ?? [];
     const dz =
