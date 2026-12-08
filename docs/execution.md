@@ -93,9 +93,9 @@ Status legend: ⬜ todo · 🟡 in progress · 🔍 in review · ✅ done · ⛔
 | C5 | M8 | Release: npm provenance, notices, marketplace, plugin/CLI version sync + CI check (**user approves publish**) | sonnet | 3 | C2, C3, C4 | T+59 → 62h | Tue 08 Dec | ✅ | prep [#55](https://github.com/mirastacklabs-ai/miraviz/pull/55), scoped name [#57](https://github.com/mirastacklabs-ai/miraviz/pull/57), release [#56](https://github.com/mirastacklabs-ai/miraviz/pull/56); `@mirastacklabs/miraviz@0.1.0` on npm with provenance (verified attestation), release run 48005813014 (build/publish/wiki green), wiki 11 pages, marketplace bundle on main |
 | C6 | M8 | Fresh-machine install test (< 2 min / < 5 min) | sonnet | 1.5 | C5 | T+62 → 63.5h | **Tue 08 Dec** | ✅ | [#58](https://github.com/mirastacklabs-ai/miraviz/pull/58): fresh `node:22-bookworm`, published 0.1.0: file route ~2 s (< 2 min), live route ~4 s scripted (< 5 min), plugin marketplace install without login, offline render; docs/install-test.md |
 | D1 | M9 | Heatmap joins the synced-zoom group (D-167) | sonnet | 1 | — | — | Tue 08 Dec | ✅ | [#59](https://github.com/mirastacklabs-ai/miraviz/pull/59) |
-| D2 | M9 | `miraviz sources discover <source>`: bounded names only, all connectors; skill uses it (D-168) | opus | 4 | — | — | Wed 09 Dec | 🟡 | |
+| D2 | M9 | `miraviz sources discover <source>`: bounded names only, all connectors; skill uses it (D-168) | opus | 4 | — | — | Wed 09 Dec | ✅ | [#61](https://github.com/mirastacklabs-ai/miraviz/pull/61), [#62](https://github.com/mirastacklabs-ai/miraviz/pull/62) |
 | D3 | M9 | npm `postinstall` installs the skills into Claude Code; skills work from plugin and npm routes (D-168) | opus | 2.5 | — | — | Wed 09 Dec | ✅ | [#60](https://github.com/mirastacklabs-ai/miraviz/pull/60) |
-| D4 | M9 | Day-0 skill test: headless `claude -p`, file + live case, both install routes (D-168) | sonnet | 1.5 | D1, D2, D3 | — | Wed 09 Dec | ⬜ | |
+| D4 | M9 | Day-0 skill test: headless `claude -p`, file + live case, both install routes (D-168) | sonnet | 1.5 | D1, D2, D3 | — | Wed 09 Dec | 🟡 | |
 | D5 | M9 | Release 0.2.0 (**user approves publish**) | sonnet | 1 | D4 | — | Wed 09 Dec | ⬜ | |
 
 Bold ETA = milestone complete. Milestone acceptance criteria are in [plan.md §13](plan.md#13-milestones-each--prs-with-green-ci-acceptance-criteria-in-bold).
