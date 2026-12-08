@@ -1,0 +1,77 @@
+# C5 (D-157, D-159, D-160): manual release. Nothing runs automatically; the `release` environment needs a required reviewer
+# (docs/release.md). Publishing uses npm trusted publishing (GitHub OIDC): there is no long-lived npm token or other npm secret.
+name: release
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: release
+  cancel-in-progress: false
+jobs:
+  publish:
+    # Only from main, so the published bytes are the reviewed ones.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: release
+    permissions:
+      contents: read
+      id-token: write # npm trusted publishing + provenance
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      # Same steps as ci.yml (the `ci` job), so the published bundle is built the same pinned way.
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm schema:types
+      - name: Generated spec types are up to date
+        run: git diff --exit-code -- packages/core/src/contracts/spec.generated.ts
+      - run: pnpm lint
+      - run: pnpm exec prettier --check .
+      - run: pnpm typecheck
+      - name: Version sync (npm package, CLI, plugin, marketplace)
+        run: node scripts/version-sync.mjs
+      - run: pnpm test
+      - name: Generated bundles are committed and up to date
+        run: git diff --exit-code -- packages/render-echarts/src/bundle/echarts-bundle.generated.ts packages/html/src/generated/
+      - name: The version is not already on npm
+        run: |
+          v=$(node -p "require('./package.json').version")
+          if npm view "miraviz@$v" version >/dev/null 2>&1; then echo "FAIL miraviz@$v is already published"; exit 1; fi
+      # Trusted publishing needs npm >= 11.5.1; Node 22 ships npm 10.
+      - run: npm install --global npm@11.19.1
+      - name: Package contents
+        run: npm pack --dry-run
+      - name: Publish to npm (trusted publishing, provenance)
+        run: npm publish --provenance --access public
+  wiki:
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      contents: write # push to the wiki repo with GITHUB_TOKEN; this job only
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: ${{ github.repository }}.wiki
+          path: wiki
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build the page set from docs/site
+        run: scripts/wiki-sync.sh --build "$RUNNER_TEMP/wiki-pages"
+      - name: Mirror into the wiki repo and push
+        working-directory: wiki
+        run: |
+          find . -maxdepth 1 -name '*.md' -delete
+          cp "$RUNNER_TEMP"/wiki-pages/*.md .
+          git add -A
+          if git diff --cached --quiet; then echo "wiki is up to date"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "docs: sync from docs/site at ${GITHUB_SHA}"
+          git push

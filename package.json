@@ -1,9 +1,44 @@
 {
   "name": "miraviz",
-  "version": "0.0.0",
-  "private": true,
-  "type": "module",
+  "version": "0.1.0",
+  "description": "Deterministic CLI that turns observability data (metrics, logs, traces, profiles) into interactive HTML, SVG and PNG.",
+  "keywords": [
+    "observability",
+    "visualization",
+    "metrics",
+    "logs",
+    "traces",
+    "profiles",
+    "claude-code",
+    "charts"
+  ],
+  "homepage": "https://github.com/mirastacklabs-ai/miraviz#readme",
+  "bugs": {
+    "url": "https://github.com/mirastacklabs-ai/miraviz/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mirastacklabs-ai/miraviz.git"
+  },
   "license": "Apache-2.0",
+  "type": "module",
+  "bin": {
+    "miraviz": "plugin/bin/miraviz"
+  },
+  "files": [
+    "plugin/bin/miraviz",
+    "plugin/bin/miraviz.mjs",
+    "plugin/bin/assets/",
+    "plugin/examples/",
+    "README.md",
+    "LICENSE",
+    "NOTICE",
+    "THIRD_PARTY_NOTICES.md"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
   "packageManager": "pnpm@9.15.4",
   "engines": {
     "node": ">=22.12"
@@ -22,7 +57,9 @@
     "schema:types": "node scripts/schema-types.mjs",
     "gallery": "node scripts/gallery.mjs",
     "skill-eval": "node scripts/skill-eval.mjs",
-    "test:browser": "playwright test"
+    "test:browser": "playwright test",
+    "version-sync": "node scripts/version-sync.mjs",
+    "version": "changeset version && node scripts/version-sync.mjs --write"
   },
   "devDependencies": {
     "@changesets/cli": "^2.27.10",

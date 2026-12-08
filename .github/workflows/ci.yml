@@ -22,6 +22,8 @@ jobs:
       - run: pnpm schema:types
       - name: Generated spec types are up to date
         run: git diff --exit-code -- packages/core/src/contracts/spec.generated.ts
+      - name: Versions are in sync (npm package, CLI, plugin, marketplace)
+        run: node scripts/version-sync.mjs
       - run: pnpm lint
       - run: pnpm exec prettier --check .
       - run: pnpm typecheck

@@ -130,7 +130,7 @@ describe("docs/site pages", () => {
   });
 
   it("states that npm is not published yet", () => {
-    expect(text("install.md")).toMatch(/after release/i);
+    expect(text("install.md")).toMatch(/after the 0\.1\.0 release/i);
     expect(text("install.md")).toMatch(/not published yet/i);
   });
 });

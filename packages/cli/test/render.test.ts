@@ -15,6 +15,7 @@ import { ECHARTS_BUNDLE_JS } from "@miraviz/render-echarts";
 import { themes } from "@miraviz/themes";
 import { expectGolden } from "../../../tests/support/golden.js";
 import { run } from "../src/index.js";
+import pkg from "../package.json" with { type: "json" };
 
 const HOSTILE = `<img src=x onerror=alert(1)></script>&amp;"'`;
 let cwd: string;
@@ -354,7 +355,11 @@ describe("miraviz render", () => {
     expect(html.match(/<section class="mv-panel"/g)).toHaveLength(3);
     expectGolden(
       `render/multipanel-${theme}.html`,
-      html.replace(ECHARTS_BUNDLE_JS, "/*ECHARTS_BUNDLE*/"),
+      // The CLI version (C5: it changes every release) is pinned to 0.0.0 so a version bump needs no golden update.
+      html
+        .replace(ECHARTS_BUNDLE_JS, "/*ECHARTS_BUNDLE*/")
+        .replaceAll(`content="miraviz ${pkg.version}"`, 'content="miraviz 0.0.0"')
+        .replaceAll(`"version":"${pkg.version}"`, '"version":"0.0.0"'),
     );
   });
 
