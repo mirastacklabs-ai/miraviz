@@ -5,7 +5,7 @@
   "plugins": [
     {
       "name": "miraviz",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "source": "./plugin",
       "description": "Turn metrics, logs, traces and profiles into interactive charts via a deterministic CLI."
     }
