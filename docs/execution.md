@@ -100,7 +100,7 @@ Status legend: ⬜ todo · 🟡 in progress · 🔍 in review · ✅ done · ⛔
 | E1 | M10 | Tag `v0.1.0` on the 0.1.0 release commit `14574ec` (D-183) | haiku | 0.1 | — | — | Wed 09 Dec | ✅ | tag `v0.1.0` |
 | E2 | M10 | Profile snapshots store each distinct stack once; old snapshots still load (D-183) | opus | 3 | — | — | Wed 09 Dec | ✅ | [#68](https://github.com/mirastacklabs-ai/miraviz/pull/68) |
 | E3 | M10 | speedscope: stream the sample arrays so inputs past ~16M frame refs are read; all D-115/D-130 bounds kept (D-183) | opus | 3 | — | — | Wed 09 Dec | ✅ | [#67](https://github.com/mirastacklabs-ai/miraviz/pull/67) |
-| E4 | M10 | Release 0.3.0 (**user approves publish**) | sonnet | 1 | E2, E3 | — | Thu 10 Dec | 🟡 | |
+| E4 | M10 | Release 0.3.0 (**user approves publish**) | sonnet | 1 | E2, E3 | — | Thu 10 Dec | 🟡 | [#69](https://github.com/mirastacklabs-ai/miraviz/pull/69) (version PR); publish pending user approval |
 
 Bold ETA = milestone complete. Milestone acceptance criteria are in [plan.md §13](plan.md#13-milestones-each--prs-with-green-ci-acceptance-criteria-in-bold).
 
