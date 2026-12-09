@@ -127,6 +127,8 @@ Node 24 + npm 12.2.2 (D-181). Steps: docs/release.md.
 
 **Open for the user (no blocker):**
 - Review the orchestrator decisions D-169 and D-171..D-182 in DECISIONS.md (user decisions: D-167, D-168).
+- Also never reviewed: the 87 orchestrator decisions in D-23..D-114. They were listed for review in sessions 3–5, then
+  dropped from the handoff with no recorded review (D-167 covers only D-115..D-164). Notable: D-94, D-103, D-107.
 - Follow-ups noted, not scheduled: C2 l01 drew "current queue depth" as a ranking (case kept strict); speedscope inputs
   over ~16M frame refs are refused (C3a bound); Q08 cpuprofile id hashing (D-180 keeps it); PRs that change bundled code
   must rebuild and re-commit `plugin/bin` + `plugin/examples` (D-162, CI `check-generated`). Resolved by M9: live-source
@@ -176,6 +178,7 @@ Things a task must pick up from earlier work. Repeat the relevant lines in each 
 | 2026-12-06 | Session 2 ends: A4, P7, A5b, MT1, P6, LG1, PR1 merged; P1 (#13), MT4 (#14) reviewed awaiting fixes; TR1 (#11) merged; P8 (#17), MT2 (#15), MT3 (#16) done, awaiting review. |
 | 2026-12-07 | Session 6: M7c merged (#48), M7 ✅. C3 review done in 7 Opus passes (P1s only in parsers: fixed in C3a #50). C3 fixes split in 4 lanes (C3a parsers, C3b connectors/sources, C3c render, C3d CLI/validator). User decisions (C3): visualize skill Read scoped (plan §12); `headersEnv` for secret headers; secrets only from `.env.local` or `MIRAVIZ_*` env, no auth over plain http except loopback (plan §5.4). C2 started (dataset + harness; fresh evaluator agents write the specs). |
 | 2026-12-07 | Session 6: C1 merged (#47), M6 ✅. C3 started (4 parallel Opus area reviews). M7c in fix round (2 P1). |
+| 2026-12-09 | Tracker audit: 62/62 tasks and M0–M9 ✅; every C3 carry-over closed (D-129, D-134..D-136, D-148; Q08 kept, D-180). Gap found: D-23..D-114 orchestrator decisions left the handoff in sessions 4/6 with no user review recorded; restored to the open list. |
 | 2026-12-09 | User asked for the `v0.2.0` tag and GitHub release: annotated tag on `60d5975` (the commit release run 48053912104 published to npm), release "miraviz 0.2.0" marked latest (no tag or release existed for 0.1.0). |
 | 2026-12-09 | M9 ✅. 0.2.0 post-release checks: clean `node:22-bookworm` `npm install -g @mirastacklabs/miraviz@0.2.0` → `--version` 0.2.0, postinstall put `miraviz-visualize`/`miraviz-export` (with references) in `~/.claude/skills`, `skills status` installed; `npm audit signatures`: verified signature + attestation; `--network none` render of `error-rate` → HTML 716 KB + PNG 66 KB. D-139 re-test (D-180 (4)) on the published marketplace: `claude -p` with `Skill(miraviz:visualize)` read `~/.claude/plugins/cache/miraviz/miraviz/0.2.0/skills/visualize/references/query-guides/promql-metricsql.md` with **no permission denial**. Test plugin, marketplace and cache removed; user config restored. |
 | 2026-12-08 | User approved the staged 0.2.0: npm `latest` = 0.2.0 with provenance attestations. **Resume:** docs/release.md step 8–9 checks (clean-container `npm install -g` incl. `~/.claude/skills/miraviz-*`, offline render, marketplace D-139 re-test per D-180), then D5 and M9 ✅. |
