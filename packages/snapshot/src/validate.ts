@@ -338,8 +338,11 @@ function indexedProfile(
   const np = at(p, "names");
   const rawNames = arr(o["names"], np);
   if (rawNames.length > MAX_TOTAL_FRAMES) fail(np, `has more than ${MAX_TOTAL_FRAMES} entries`);
+  const seenNames = new Set<string>();
   const names = rawNames.map((n, i) => {
     const name = str(n, at(np, i), SNAPSHOT_MAX_NAME_UNITS);
+    if (seenNames.has(name)) fail(at(np, i), "repeats an earlier name");
+    seenNames.add(name);
     if (b === undefined) return name;
     const c = b.cutFrameName(name);
     if (c !== name) cuts.name = true;
@@ -351,6 +354,7 @@ function indexedProfile(
   let budget = MAX_TOTAL_FRAMES;
   let nextName = 0;
   const lens: number[] = [];
+  const seenStacks = new Set<string>();
   const stacks = rawStacks.map((st, i) => {
     const stp = at(sp, i);
     const a = arr(st, stp);
@@ -358,14 +362,19 @@ function indexedProfile(
     if (a.length + SAMPLE_FRAME_COST > budget) fail(stp, "exceeds the profile frame budget");
     budget -= a.length + SAMPLE_FRAME_COST;
     lens.push(a.length);
-    return a.map((k, j) => {
+    const ids = a.map((k, j) => {
       const kp = at(stp, j);
       const n = int(k, kp);
+      if (Object.is(n, -0)) fail(kp, "must be written as 0");
       if (n < 0 || n >= names.length) fail(kp, "is not a valid name index");
       if (n > nextName) fail(kp, "is out of first-seen order");
       if (n === nextName) nextName++;
       return n;
     });
+    const key = ids.join(",");
+    if (seenStacks.has(key)) fail(stp, "repeats an earlier stack");
+    seenStacks.add(key);
+    return ids;
   });
   if (nextName !== names.length) fail(np, `entry ${nextName} is not used by any stack`);
   const mp = at(p, "samples");
@@ -378,6 +387,7 @@ function indexedProfile(
     const so = obj(s, smp, ["stack", "value"]);
     const kp = at(smp, "stack");
     const k = int(so["stack"], kp);
+    if (Object.is(k, -0)) fail(kp, "must be written as 0");
     if (k < 0 || k >= stacks.length) fail(kp, "is not a valid stack index");
     if (k > nextStack) fail(kp, "is out of first-seen order");
     if (k === nextStack) nextStack++;

@@ -71,11 +71,13 @@ export const serializeDataset: SerializeDatasetFn = (d: Dataset): SerializedData
   };
 };
 
+/** Input must come from `parseSnapshotBytes` or `serializeDataset` (bounds are enforced there, D-184); the index checks
+ *  here are a guard only. */
 export const deserializeDataset: DeserializeDatasetFn = (d: SerializedDataset): Dataset => {
   if (d.kind === "profile" && "names" in d) {
     const built: string[][] = d.stacks.map((st, i) =>
       st.map((k, j) => {
-        const n = d.names[k];
+        const n = Number.isInteger(k) ? d.names[k] : undefined;
         if (n === undefined) {
           throw new MiravizError("E_PARSE", `stacks[${i}][${j}] is not a valid name index`);
         }
@@ -85,7 +87,7 @@ export const deserializeDataset: DeserializeDatasetFn = (d: SerializedDataset): 
     return {
       kind: "profile",
       samples: d.samples.map((s, i) => {
-        const stack = built[s.stack];
+        const stack = Number.isInteger(s.stack) ? built[s.stack] : undefined;
         if (stack === undefined) {
           throw new MiravizError("E_PARSE", `samples[${i}].stack is not a valid stack index`);
         }

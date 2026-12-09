@@ -140,6 +140,40 @@ describe("old format (version 1)", () => {
   });
 });
 
+describe("Q04", () => {
+  it("a version-2 file goes through the miraviz-snapshot adapter end to end", async () => {
+    const d: ProfileData = {
+      kind: "profile",
+      samples: [
+        { stack: ["a", "b"], value: 1 },
+        { stack: ["a", "c"], value: 2 },
+      ],
+      unit: "count",
+      truncation: NONE,
+    };
+    const r = await parseStream("miraviz-snapshot", stream(v2Text(d)), OPTS);
+    expect(r.dataset).toEqual(d);
+  });
+  it("collapsed input charged exactly 2 000 000 frames is written and reloaded", async () => {
+    // Each line is a distinct one-frame stack: cost 1 + 8 = 9; 222 222 lines = 1 999 998; one 2-frame line brings it to 2 000 008? Use
+    // 222 221 one-frame lines (1 999 989) plus one stack of 3 frames (3 + 8 = 11) = 2 000 000.
+    const lines: string[] = [];
+    for (let i = 0; i < 222_221; i++) lines.push(`f${i} 1`);
+    lines.push("g;h;i 1");
+    const parsed = (await parseStream("collapsed", stream(lines.join("\n"), 1 << 20), OPTS))
+      .dataset as ProfileData;
+    expect(parsed.samples.length).toBe(222_222);
+    expect(parsed.truncation.truncated).toBe(false);
+    writeFileSync(join(cwd, "s.json"), v2Text(parsed));
+    const loaded = await parseFile("s.json", {
+      cwd,
+      limits: FILE_LIMITS,
+      maxBytes: MAX_FILE_BYTES,
+    });
+    expect(loaded.dataset).toEqual(parsed);
+  }, 60_000);
+});
+
 describe("size", () => {
   it("2 000 samples over 50 distinct depth-30 stacks: version 2 is at most 10% of version 1", () => {
     const names = Array.from({ length: 100 }, (_, i) =>

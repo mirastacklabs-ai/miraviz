@@ -2059,7 +2059,7 @@ export declare function writeSnapshot(path: string, s: SnapshotFile, cwd: string
   byte-identical. Readers accept 1 (any kind; the old profile shape is read as before) and 2 (profile only); any other
   version is `E_PARSE` "unsupported snapshot format version (expected 1 or 2)". `names` are in first-seen order while
   walking `stacks`; `stacks` are in first-seen order while walking `samples`, frames root first; every index is an
-  integer, in range and in first-seen order, and every entry is used, so the encoding is canonical. Hard bounds on every
+  integer, in range and in first-seen order, every entry is used and no name or stack repeats, so the encoding is canonical up to JSON number spelling (`-0` is rejected; `1.0` and `1e0` read as `1`). Hard bounds on every
   read path (source and file entries), each checked before the allocation or walk it limits, each `E_PARSE` with a
   pointer: `names` ≤ MAX_TOTAL_FRAMES entries of ≤ 2·MAX_FRAME_NAME+1 UTF-16 units; `stacks` ≤ MAX_TOTAL_FRAMES /
   SAMPLE_FRAME_COST (250 000) entries of ≤ MAX_STACK_DEPTH indexes with Σ(length + SAMPLE_FRAME_COST) ≤ MAX_TOTAL_FRAMES;

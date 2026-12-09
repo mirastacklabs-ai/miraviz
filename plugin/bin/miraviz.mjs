@@ -8693,7 +8693,7 @@ var deserializeDataset = (d) => {
   if (d.kind === "profile" && "names" in d) {
     const built = d.stacks.map(
       (st, i) => st.map((k, j) => {
-        const n = d.names[k];
+        const n = Number.isInteger(k) ? d.names[k] : void 0;
         if (n === void 0) {
           throw new MiravizError("E_PARSE", `stacks[${i}][${j}] is not a valid name index`);
         }
@@ -8703,7 +8703,7 @@ var deserializeDataset = (d) => {
     return {
       kind: "profile",
       samples: d.samples.map((s, i) => {
-        const stack = built[s.stack];
+        const stack = Number.isInteger(s.stack) ? built[s.stack] : void 0;
         if (stack === void 0) {
           throw new MiravizError("E_PARSE", `samples[${i}].stack is not a valid stack index`);
         }
@@ -17476,8 +17476,11 @@ function indexedProfile(o, p, b, cuts) {
   const np = at(p, "names");
   const rawNames = arr(o["names"], np);
   if (rawNames.length > MAX_TOTAL_FRAMES) fail2(np, `has more than ${MAX_TOTAL_FRAMES} entries`);
+  const seenNames = /* @__PURE__ */ new Set();
   const names2 = rawNames.map((n, i) => {
     const name = str(n, at(np, i), SNAPSHOT_MAX_NAME_UNITS);
+    if (seenNames.has(name)) fail2(at(np, i), "repeats an earlier name");
+    seenNames.add(name);
     if (b === void 0) return name;
     const c = b.cutFrameName(name);
     if (c !== name) cuts.name = true;
@@ -17489,6 +17492,7 @@ function indexedProfile(o, p, b, cuts) {
   let budget = MAX_TOTAL_FRAMES;
   let nextName = 0;
   const lens = [];
+  const seenStacks = /* @__PURE__ */ new Set();
   const stacks = rawStacks.map((st, i) => {
     const stp = at(sp, i);
     const a = arr(st, stp);
@@ -17496,14 +17500,19 @@ function indexedProfile(o, p, b, cuts) {
     if (a.length + SAMPLE_FRAME_COST > budget) fail2(stp, "exceeds the profile frame budget");
     budget -= a.length + SAMPLE_FRAME_COST;
     lens.push(a.length);
-    return a.map((k, j) => {
+    const ids = a.map((k, j) => {
       const kp = at(stp, j);
       const n = int(k, kp);
+      if (Object.is(n, -0)) fail2(kp, "must be written as 0");
       if (n < 0 || n >= names2.length) fail2(kp, "is not a valid name index");
       if (n > nextName) fail2(kp, "is out of first-seen order");
       if (n === nextName) nextName++;
       return n;
     });
+    const key = ids.join(",");
+    if (seenStacks.has(key)) fail2(stp, "repeats an earlier stack");
+    seenStacks.add(key);
+    return ids;
   });
   if (nextName !== names2.length) fail2(np, `entry ${nextName} is not used by any stack`);
   const mp = at(p, "samples");
@@ -17516,6 +17525,7 @@ function indexedProfile(o, p, b, cuts) {
     const so = obj(s, smp, ["stack", "value"]);
     const kp = at(smp, "stack");
     const k = int(so["stack"], kp);
+    if (Object.is(k, -0)) fail2(kp, "must be written as 0");
     if (k < 0 || k >= stacks.length) fail2(kp, "is not a valid stack index");
     if (k > nextStack) fail2(kp, "is out of first-seen order");
     if (k === nextStack) nextStack++;
@@ -17809,7 +17819,7 @@ function withFile(e2, path2) {
   const d = e2.diagnostics[0];
   if (e2.diagnostics.length !== 1 || d === void 0 || d.code !== "E_PARSE") return e2;
   return new MiravizError("E_PARSE", `"${path2}" is not valid miraviz-snapshot: ${d.message}`, {
-    suggestion: "check the export; re-export from the source",
+    suggestion: d.pointer === "/miravizSnapshot" ? "upgrade miraviz, or re-fetch the snapshot with this version" : "check the export; re-export from the source",
     file: path2,
     ...d.pointer !== "" ? { pointer: d.pointer } : {}
   });

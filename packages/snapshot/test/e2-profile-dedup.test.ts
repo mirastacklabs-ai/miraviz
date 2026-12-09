@@ -208,6 +208,30 @@ const hostile: Array<[string, () => Uint8Array, string]> = [
     () => v2({ samples: [{ stack: "0", value: 1 }] }),
     "/data/samples/0/stack",
   ],
+  ["repeated name", () => v2({ names: ["a", "a"] }), "/data/names/1"],
+  [
+    "repeated stack",
+    () =>
+      v2({
+        stacks: [
+          [0, 1],
+          [0, 1],
+        ],
+        samples: [
+          { stack: 0, value: 1 },
+          { stack: 1, value: 1 },
+        ],
+      }),
+    "/data/stacks/1",
+  ],
+  [
+    "negative zero index",
+    () =>
+      new TextEncoder().encode(
+        new TextDecoder().decode(v2({ stacks: [[0, 1]] })).replace("[0,1]", "[-0,1]"),
+      ),
+    "/data/stacks/0/0",
+  ],
   ["unused name", () => v2({ names: ["a", "b", "c"] }), "/data/names"],
   ["unused stack", () => v2({ stacks: [[0, 1], [1]] }), "/data/stacks"],
   ["name index out of first-seen order", () => v2({ stacks: [[1, 0]] }), "/data/stacks/0/0"],
@@ -231,8 +255,13 @@ const hostile: Array<[string, () => Uint8Array, string]> = [
   ],
   [
     "stacks over the frame budget",
-    () => v2({ names: ["a"], stacks: new Array(20).fill(0).map(() => new Array(100_000).fill(0)) }),
-    "/data/stacks/19",
+    () =>
+      v2({
+        names: ["a"],
+        // 21 distinct stacks (lengths 100 000 down to 99 980): the 21st crosses 2 000 000.
+        stacks: Array.from({ length: 21 }, (_, i) => new Array(100_000 - i).fill(0)),
+      }),
+    "/data/stacks/20",
   ],
   [
     "samples over 250 000",
@@ -352,5 +381,36 @@ describe("types", () => {
   it("SerializedDataset accepts indexed profile data", () => {
     const d: SerializedDataset = serializeDataset(prof([]));
     expect(d.kind).toBe("profile");
+  });
+});
+
+describe("Q02-Q04", () => {
+  it("deserializeDataset rejects a non-integer or out-of-range index with E_PARSE", () => {
+    const bad = (d: unknown) => () => deserializeDataset(d as SerializedDataset);
+    const base = { kind: "profile", names: ["a"], unit: "count", truncation: NONE };
+    expect(bad({ ...base, stacks: [[0.5]], samples: [{ stack: 0, value: 1 }] })).toThrow(
+      /E_PARSE|not a valid/,
+    );
+    expect(bad({ ...base, stacks: [[0]], samples: [{ stack: 1.5, value: 1 }] })).toThrow();
+    expect(bad({ ...base, stacks: [[-1]], samples: [] })).toThrow();
+  });
+  it("a version error suggests upgrading or re-fetching; other errors keep the old suggestion", async () => {
+    mkdirSync(join(cwd, ".miraviz"));
+    writeFileSync(join(cwd, ".miraviz/v3.json"), v2({}, 3));
+    const e = (await readSnapshot(".miraviz/v3.json", cwd).catch((x: unknown) => x)) as {
+      diagnostics: Array<{ suggestion?: string; message: string }>;
+    };
+    expect(e.diagnostics[0]!.suggestion).toMatch(/upgrade miraviz|re-fetch/);
+    expect(e.diagnostics[0]!.message).toContain("expected 1 or 2");
+    writeFileSync(join(cwd, ".miraviz/bad.json"), v2({ stacks: [[0, 5]] }));
+    const o = (await readSnapshot(".miraviz/bad.json", cwd).catch((x: unknown) => x)) as {
+      diagnostics: Array<{ suggestion?: string }>;
+    };
+    expect(o.diagnostics[0]!.suggestion).toBe("check the export; re-export from the source");
+  });
+  it("a name of exactly 2 049 units passes, 2 050 fails", () => {
+    const ok = v2({ names: ["a", "b".repeat(2049)] });
+    expect(parseSnapshotBytes(ok).data.kind).toBe("profile");
+    expect(() => parseSnapshotBytes(v2({ names: ["a", "b".repeat(2050)] }))).toThrow();
   });
 });
