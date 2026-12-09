@@ -7970,10 +7970,22 @@ function isFetchError(e2) {
 }
 
 // ../core/src/helpers/stream.ts
-var MEMBER_LIMIT = 1024 * 1024;
+var MAX_MEMBER_BYTES = 1024 * 1024;
+var MEMBER_LIMIT = MAX_MEMBER_BYTES;
 var MAX_DEPTH = 512;
 var MAX_ELEMENT_BYTES = 128 * 1024 * 1024;
 var MAX_ELEMENT_VALUES = 1 << 24;
+var BYTES_CAP = "value larger than ";
+var UNITS_CAP = "value holds more than ";
+var capErrors = /* @__PURE__ */ new WeakSet();
+function isValueCapError(e2) {
+  return e2 instanceof MiravizError && capErrors.has(e2);
+}
+function capError(detail) {
+  const e2 = parseError(detail);
+  capErrors.add(e2);
+  return e2;
+}
 var clip = (s, n = 100) => s.length > n ? `${s.slice(0, n)}\u2026` : s;
 function parseError(detail) {
   return new MiravizError("E_PARSE", `invalid JSON: ${detail}`);
@@ -8047,6 +8059,14 @@ var Source = class {
   /** Reads one complete JSON value starting at the next non-whitespace character. The value is kept as
    *  chunk pieces and joined once, so a very large value costs linear time. `limit` is in UTF-8 bytes. */
   async readValue(limit) {
+    return this.parse(await this.scan(limit, true));
+  }
+  /** Scans past one complete JSON value keeping nothing: no pieces, no JSON.parse, no byte or unit counting
+   *  (the depth check stays). */
+  async skipValue() {
+    await this.scan(0, false);
+  }
+  async scan(limit, keep) {
     const c0 = await this.peek();
     if (c0 === null) throw parseError("unexpected end of input");
     const container = c0 === "{" || c0 === "[";
@@ -8057,9 +8077,9 @@ var Source = class {
     let inStr = false;
     let esc = false;
     let started = false;
-    const tooBig = () => parseError(`value larger than ${limit} bytes`);
+    const tooBig = () => capError(`${BYTES_CAP}${limit} bytes`);
     let units = 0;
-    const tooMany = () => parseError(`value holds more than ${MAX_ELEMENT_VALUES} value units (objects count 4)`);
+    const tooMany = () => capError(`${UNITS_CAP}${MAX_ELEMENT_VALUES} value units (objects count 4)`);
     for (; ; ) {
       const buf = this.buf;
       let p = this.pos;
@@ -8074,10 +8094,12 @@ var Source = class {
           } else if (ch === 34) inStr = true;
           else if (ch === 123 || ch === 91) {
             if (++depth > MAX_DEPTH) throw parseError("nesting too deep");
-            units += ch === 123 ? 4 : 1;
-            if (units > MAX_ELEMENT_VALUES) throw tooMany();
+            if (keep) {
+              units += ch === 123 ? 4 : 1;
+              if (units > MAX_ELEMENT_VALUES) throw tooMany();
+            }
           } else if (ch === 44) {
-            if (++units > MAX_ELEMENT_VALUES) throw tooMany();
+            if (keep && ++units > MAX_ELEMENT_VALUES) throw tooMany();
           } else if (ch === 125 || ch === 93) {
             if (--depth === 0) {
               end2 = p + 1;
@@ -8108,19 +8130,21 @@ var Source = class {
           }
         }
       }
-      const piece = buf.slice(this.pos, end2 >= 0 ? end2 : buf.length);
-      bytes2 += Buffer.byteLength(piece);
-      if (bytes2 > limit) throw tooBig();
-      pieces.push(piece);
+      if (keep) {
+        const piece = buf.slice(this.pos, end2 >= 0 ? end2 : buf.length);
+        bytes2 += Buffer.byteLength(piece);
+        if (bytes2 > limit) throw tooBig();
+        pieces.push(piece);
+      }
       if (end2 >= 0) {
         this.pos = end2;
-        return this.parse(pieces.join(""));
+        return pieces.join("");
       }
       this.buf = "";
       this.pos = 0;
       if (!await this.fill()) {
         if (container || isString2) throw parseError("unexpected end of input");
-        return this.parse(pieces.join(""));
+        return pieces.join("");
       }
     }
   }
@@ -8189,6 +8213,77 @@ async function* streamJsonArray(input, arrayPaths, opts) {
     await src.close();
   }
 }
+var JsonReader = class {
+  src;
+  /** One flag per open container: true until its first member or item has been read. */
+  first = [];
+  constructor(input, opts) {
+    this.src = new Source(input, opts.maxBytes);
+  }
+  /** The next non-whitespace character, not consumed. */
+  async peek() {
+    const c = await this.src.peek();
+    if (c === null) throw parseError("unexpected end of input");
+    return c;
+  }
+  /** Consumes the `{` or `[` that starts the next value. */
+  async enter() {
+    const c = await this.peek();
+    if (c !== "{" && c !== "[") throw parseError("expected an object or an array");
+    this.src.pos++;
+    this.first.push(true);
+    return c;
+  }
+  /** The next key of the current object, or undefined once its `}` is consumed. */
+  async nextKey(maxKeyBytes) {
+    if (!this.first.pop()) {
+      const n = await this.peek();
+      this.src.pos++;
+      if (n === "}") return void 0;
+      if (n !== ",") throw parseError('expected "," or "}" in object');
+    } else if (await this.peek() === "}") {
+      this.src.pos++;
+      return void 0;
+    }
+    this.first.push(false);
+    if (await this.peek() !== '"') throw parseError("expected a string key");
+    const name = await this.value(maxKeyBytes);
+    if (await this.peek() !== ":") throw parseError(`expected ":" after key "${clip(name)}"`);
+    this.src.pos++;
+    return name;
+  }
+  /** True when another item of the current array follows; false once its `]` is consumed. */
+  async nextItem() {
+    if (!this.first.pop()) {
+      const n = await this.peek();
+      this.src.pos++;
+      if (n === "]") return false;
+      if (n !== ",") throw parseError('expected "," or "]" in array');
+    } else if (await this.peek() === "]") {
+      this.src.pos++;
+      return false;
+    }
+    this.first.push(false);
+    return true;
+  }
+  /** Reads the next whole value (at most `maxBytes`, never above MAX_ELEMENT_BYTES). */
+  async value(maxBytes) {
+    return this.src.readValue(Math.min(maxBytes, MAX_ELEMENT_BYTES));
+  }
+  /** Scans past the next value without parsing it. */
+  async skip() {
+    await this.src.skipValue();
+  }
+  /** Checks that nothing but whitespace follows the document. */
+  async end() {
+    if (await this.src.peek() !== null)
+      throw parseError("unexpected data after the JSON document");
+  }
+  /** Releases the underlying iterator. */
+  async close() {
+    await this.src.close();
+  }
+};
 function concat(parts, last) {
   if (parts.length === 0) return last;
   const total = parts.reduce((n, p) => n + p.byteLength, last.byteLength);
@@ -14808,6 +14903,7 @@ var NumList = class {
   }
 };
 var MAX_PROFILE_ENTRIES = 1 << 22;
+var MAX_EVENTED_ENTRIES = 1 << 22;
 var MAX_CPUPROFILE_SAMPLES = 1 << 25;
 function scaled2(value, scale4, unit, format2) {
   if (!Number.isFinite(value)) throw parseError2(format2, "sample value is not a finite number");
@@ -15947,221 +16043,449 @@ function bad6(detail) {
 }
 var isObj2 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 var SCHEMA = /"\$schema"\s*:\s*"[^"]*speedscope[^"]*"/;
-var speedscopeAdapter = {
-  format: "speedscope",
-  kind: "profile",
-  detect({ head }) {
-    try {
-      return SCHEMA.test(headText2(head));
-    } catch {
+var changed = () => bad6("the input changed while it was read");
+var FrameTable = class {
+  names = [];
+  cut = [];
+  canon = [];
+  firstByName = /* @__PURE__ */ new Map();
+  get length() {
+    return this.names.length;
+  }
+  add(f2, idx) {
+    if (!isObj2(f2) || typeof f2.name !== "string") throw bad6(`frame ${idx} has no name`);
+    if (this.names.length >= MAX_PROFILE_ENTRIES)
+      throw bad6(`more than ${MAX_PROFILE_ENTRIES} frames`);
+    const c = cutFrameName(f2.name);
+    const i = this.names.length;
+    this.names.push(c);
+    this.cut.push(c !== f2.name);
+    const first = this.firstByName.get(c);
+    if (first === void 0) this.firstByName.set(c, i);
+    this.canon.push(first ?? i);
+  }
+};
+function frameOf(ft, i, where) {
+  if (typeof i !== "number" || !Number.isInteger(i) || i < 0 || i >= ft.length) {
+    throw bad6(`${where} references an unknown frame`);
+  }
+  return ft.canon[i];
+}
+function num2(v, where) {
+  if (typeof v !== "number" || !Number.isFinite(v)) throw bad6(`${where} is not a finite number`);
+  return v;
+}
+var Collector = class {
+  constructor(ft) {
+    this.ft = ft;
+  }
+  ft;
+  samples = [];
+  total = 0;
+  depthCut = false;
+  nameCut = false;
+  spent = false;
+  budget = MAX_TOTAL_FRAMES;
+  /** Charges a new sample of `len` frames; false (and flagged) when the budget refuses it. */
+  charge(len2) {
+    if (this.spent) return false;
+    if (len2 + SAMPLE_FRAME_COST > this.budget) {
+      this.spent = true;
+      this.depthCut = true;
       return false;
     }
-  },
-  async parse(input, opts) {
-    const frames = [];
-    const cut3 = [];
-    const canon2 = [];
-    const firstByName = /* @__PURE__ */ new Map();
-    let haveFrames = false;
-    let profile2;
-    for await (const ev of streamJsonArray(input, [["shared", "frames"], ["profiles"]], {
-      maxBytes: opts.maxBytes
-    })) {
-      const [k0, k1, idx] = ev.path;
-      if (k0 === "shared" && k1 === "frames" && typeof idx === "number") {
-        const f2 = ev.value;
-        if (!isObj2(f2) || typeof f2.name !== "string") throw bad6(`frame ${idx} has no name`);
-        if (frames.length >= MAX_PROFILE_ENTRIES)
-          throw bad6(`more than ${MAX_PROFILE_ENTRIES} frames`);
-        const c = cutFrameName(f2.name);
-        const i = frames.length;
-        frames.push(c);
-        cut3.push(c !== f2.name);
-        const first = firstByName.get(c);
-        if (first === void 0) firstByName.set(c, i);
-        canon2.push(first ?? i);
-        haveFrames = true;
-      } else if (k0 === "profiles" && typeof k1 === "number" && profile2 === void 0) {
-        if (!isObj2(ev.value)) throw bad6("profile is not an object");
-        profile2 = ev.value;
-        if (haveFrames) break;
-      }
+    this.budget -= len2 + SAMPLE_FRAME_COST;
+    return true;
+  }
+  named(ids, len2) {
+    const stack = new Array(len2);
+    for (let j = 0; j < len2; j++) {
+      const f2 = ids[j];
+      stack[j] = this.ft.names[f2];
+      if (this.ft.cut[f2]) this.nameCut = true;
     }
-    if (profile2 === void 0) throw bad6("no profiles");
-    if (!haveFrames) throw bad6("no shared.frames");
-    const { unit, scale: scale4 } = unitInfo(typeof profile2.unit === "string" ? profile2.unit : "none");
-    const frameOf = (i, where) => {
-      if (typeof i !== "number" || !Number.isInteger(i) || i < 0 || i >= frames.length) {
-        throw bad6(`${where} references an unknown frame`);
-      }
-      return canon2[i];
-    };
-    const num3 = (v, where) => {
-      if (typeof v !== "number" || !Number.isFinite(v))
-        throw bad6(`${where} is not a finite number`);
-      return v;
-    };
-    const samples2 = [];
-    let total = 0;
-    let depthCut = false;
-    let nameCut = false;
-    let spent = false;
-    let frameBudget = MAX_TOTAL_FRAMES;
-    const charge = (len2) => {
-      if (spent) return false;
-      if (len2 + SAMPLE_FRAME_COST > frameBudget) {
-        spent = true;
-        depthCut = true;
-        return false;
-      }
-      frameBudget -= len2 + SAMPLE_FRAME_COST;
-      return true;
-    };
-    const named = (ids, len2) => {
-      const stack = new Array(len2);
-      for (let j = 0; j < len2; j++) {
-        const f2 = ids[j];
-        stack[j] = frames[f2];
-        if (cut3[f2]) nameCut = true;
-      }
-      return stack;
-    };
-    if (profile2.type === "sampled") {
-      const s = profile2.samples;
-      const w = profile2.weights;
-      if (!Array.isArray(s)) throw bad6("sampled profile has no samples");
-      if (w !== void 0 && (!Array.isArray(w) || w.length !== s.length)) {
-        throw bad6("weights do not match samples");
-      }
-      const table = new ProbeTable();
-      const walks = [];
-      const walk2 = new Int32Array(MAX_STACK_DEPTH);
-      for (let i = 0; i < s.length; i++) {
-        const st = s[i];
-        if (!Array.isArray(st)) throw bad6(`sample ${i} is not an array`);
-        const value = scaled2(
-          w === void 0 ? 1 : num3(w[i], `weight ${i}`),
-          scale4,
-          unit,
-          "speedscope"
-        );
-        if (value <= 0 || st.length === 0) continue;
-        const len2 = Math.min(st.length, MAX_STACK_DEPTH);
-        let h = FNV_SEED;
-        for (let j = 0; j < st.length; j++) {
-          const f2 = frameOf(st[j], `sample ${i}`);
-          if (j < len2) {
-            walk2[j] = f2;
-            h = fnvStep(h, f2);
-          }
-        }
-        h = fnvStep(h, len2);
-        const hit = table.find(h, (k) => {
-          const kw = walks[k];
-          if (kw.length !== len2) return false;
-          for (let j = 0; j < len2; j++) if (kw[j] !== walk2[j]) return false;
-          return true;
-        });
-        if (hit >= 0) {
-          total = addSafe(total, value, "speedscope");
-          samples2[hit].value += value;
-          if (st.length > MAX_STACK_DEPTH) depthCut = true;
-          continue;
-        }
-        if (!charge(len2)) continue;
-        if (st.length > MAX_STACK_DEPTH) depthCut = true;
-        total = addSafe(total, value, "speedscope");
-        const at2 = samples2.length;
-        samples2.push({ stack: named(walk2, len2), value });
-        walks.push(walk2.slice(0, len2));
-        table.add(h, at2);
-      }
-    } else if (profile2.type === "evented") {
-      const evs = profile2.events;
-      if (!Array.isArray(evs)) throw bad6("evented profile has no events");
-      const nodeParent = new IntList();
-      const nodeFrame = new IntList();
-      const nodeDepth = new IntList();
-      const nodeSample = new IntList();
-      const table = new ProbeTable();
-      const open8 = new IntList();
-      let cur = -1;
-      let prev = 0;
-      let started = false;
-      const stackOf = (node) => {
-        const len2 = nodeDepth.at(node);
-        const ids = new Int32Array(len2);
-        for (let c = node, j = len2 - 1; c >= 0; c = nodeParent.at(c), j--) ids[j] = nodeFrame.at(c);
-        return named(ids, len2);
-      };
-      const flush = (at2) => {
-        const value = scaled2(at2 - prev, scale4, unit, "speedscope");
-        prev = at2;
-        if (cur < 0 || value <= 0) return;
-        let k = nodeSample.at(cur);
-        if (k < 0) {
-          if (!charge(nodeDepth.at(cur))) return;
-          k = samples2.length;
-          samples2.push({ stack: stackOf(cur), value: 0 });
-          nodeSample.set(cur, k);
-        }
-        total = addSafe(total, value, "speedscope");
-        samples2[k].value += value;
-        if (open8.length > MAX_STACK_DEPTH) depthCut = true;
-      };
-      for (let i = 0; i < evs.length; i++) {
-        const e2 = evs[i];
-        if (!isObj2(e2)) throw bad6(`event ${i} is not an object`);
-        const at2 = num3(e2.at, `event ${i} at`);
-        if (started && at2 < prev) throw bad6(`event ${i} is out of time order`);
-        if (started) flush(at2);
-        else {
-          prev = at2;
-          started = true;
-        }
-        const f2 = frameOf(e2.frame, `event ${i}`);
-        if (e2.type === "O") {
-          open8.push(f2);
-          if (open8.length > MAX_STACK_DEPTH) continue;
-          const parent = cur;
-          const h = fnvStep(fnvStep(FNV_SEED, parent), f2);
-          let child = table.find(h, (c) => nodeParent.at(c) === parent && nodeFrame.at(c) === f2);
-          if (child < 0) {
-            child = nodeParent.length;
-            nodeParent.push(parent);
-            nodeFrame.push(f2);
-            nodeDepth.push(open8.length);
-            nodeSample.push(-1);
-            table.add(h, child);
-          }
-          cur = child;
-        } else if (e2.type === "C") {
-          if (open8.length === 0 || open8.at(open8.length - 1) !== f2) {
-            throw bad6(`event ${i} closes a frame that is not open`);
-          }
-          if (open8.length <= MAX_STACK_DEPTH) cur = nodeParent.at(cur);
-          open8.pop();
-        } else throw bad6(`event ${i} has an unknown type`);
-      }
-      if (started && typeof profile2.endValue === "number" && Number.isFinite(profile2.endValue)) {
-        if (profile2.endValue > prev) flush(profile2.endValue);
-      }
-    } else {
-      const t = profile2.type;
-      const shown2 = typeof t === "string" ? JSON.stringify(t.length > 100 ? `${t.slice(0, 100)}\u2026` : t) : t === null || t === void 0 ? String(t ?? null) : typeof t;
-      throw bad6(`unsupported profile type ${shown2}`);
-    }
+    return stack;
+  }
+  result(unit) {
     return {
       format: "speedscope",
       dataset: {
         kind: "profile",
-        samples: samples2,
+        samples: this.samples,
         unit,
-        truncation: profileTruncation(depthCut, nameCut)
+        truncation: profileTruncation(this.depthCut, this.nameCut)
       }
     };
   }
 };
+function sampledStep(ft, col, unit, scale4, weighted) {
+  const table = new ProbeTable();
+  const walks = [];
+  const walk2 = new Int32Array(MAX_STACK_DEPTH);
+  return (i, st, w) => {
+    if (!Array.isArray(st)) throw bad6(`sample ${i} is not an array`);
+    const value = scaled2(weighted ? num2(w, `weight ${i}`) : 1, scale4, unit, "speedscope");
+    if (value <= 0 || st.length === 0) return;
+    const len2 = Math.min(st.length, MAX_STACK_DEPTH);
+    let h = FNV_SEED;
+    for (let j = 0; j < st.length; j++) {
+      const f2 = frameOf(ft, st[j], `sample ${i}`);
+      if (j < len2) {
+        walk2[j] = f2;
+        h = fnvStep(h, f2);
+      }
+    }
+    h = fnvStep(h, len2);
+    const hit = table.find(h, (k) => {
+      const kw = walks[k];
+      if (kw.length !== len2) return false;
+      for (let j = 0; j < len2; j++) if (kw[j] !== walk2[j]) return false;
+      return true;
+    });
+    if (hit >= 0) {
+      col.total = addSafe(col.total, value, "speedscope");
+      col.samples[hit].value += value;
+      if (st.length > MAX_STACK_DEPTH) col.depthCut = true;
+      return;
+    }
+    if (!col.charge(len2)) return;
+    if (st.length > MAX_STACK_DEPTH) col.depthCut = true;
+    col.total = addSafe(col.total, value, "speedscope");
+    const at2 = col.samples.length;
+    col.samples.push({ stack: col.named(walk2, len2), value });
+    walks.push(walk2.slice(0, len2));
+    table.add(h, at2);
+  };
+}
+function eventedStep(ft, col, unit, scale4) {
+  const nodeParent = new IntList();
+  const nodeFrame = new IntList();
+  const nodeDepth = new IntList();
+  const nodeSample = new IntList();
+  const table = new ProbeTable();
+  const open8 = new IntList();
+  let cur = -1;
+  let prev = 0;
+  let started = false;
+  const stackOf = (node) => {
+    const len2 = nodeDepth.at(node);
+    const ids = new Int32Array(len2);
+    for (let c = node, j = len2 - 1; c >= 0; c = nodeParent.at(c), j--) ids[j] = nodeFrame.at(c);
+    return col.named(ids, len2);
+  };
+  const flush = (at2) => {
+    const value = scaled2(at2 - prev, scale4, unit, "speedscope");
+    prev = at2;
+    if (cur < 0 || value <= 0) return;
+    let k = nodeSample.at(cur);
+    if (k < 0) {
+      if (!col.charge(nodeDepth.at(cur))) return;
+      k = col.samples.length;
+      col.samples.push({ stack: stackOf(cur), value: 0 });
+      nodeSample.set(cur, k);
+    }
+    col.total = addSafe(col.total, value, "speedscope");
+    col.samples[k].value += value;
+    if (open8.length > MAX_STACK_DEPTH) col.depthCut = true;
+  };
+  return {
+    step(i, ev) {
+      if (!isObj2(ev)) throw bad6(`event ${i} is not an object`);
+      const at2 = num2(ev.at, `event ${i} at`);
+      if (started && at2 < prev) throw bad6(`event ${i} is out of time order`);
+      if (started) flush(at2);
+      else {
+        prev = at2;
+        started = true;
+      }
+      const f2 = frameOf(ft, ev.frame, `event ${i}`);
+      if (ev.type === "O") {
+        if (open8.length >= MAX_EVENTED_ENTRIES) {
+          throw bad6(`more than ${MAX_EVENTED_ENTRIES} open frames`);
+        }
+        open8.push(f2);
+        if (open8.length > MAX_STACK_DEPTH) return;
+        const parent = cur;
+        const h = fnvStep(fnvStep(FNV_SEED, parent), f2);
+        let child = table.find(h, (c) => nodeParent.at(c) === parent && nodeFrame.at(c) === f2);
+        if (child < 0) {
+          if (nodeParent.length >= MAX_EVENTED_ENTRIES) {
+            throw bad6(`more than ${MAX_EVENTED_ENTRIES} distinct open stacks`);
+          }
+          child = nodeParent.length;
+          nodeParent.push(parent);
+          nodeFrame.push(f2);
+          nodeDepth.push(open8.length);
+          nodeSample.push(-1);
+          table.add(h, child);
+        }
+        cur = child;
+      } else if (ev.type === "C") {
+        if (open8.length === 0 || open8.at(open8.length - 1) !== f2) {
+          throw bad6(`event ${i} closes a frame that is not open`);
+        }
+        if (open8.length <= MAX_STACK_DEPTH) cur = nodeParent.at(cur);
+        open8.pop();
+      } else throw bad6(`event ${i} has an unknown type`);
+    },
+    end(endValue) {
+      if (started && endValue !== void 0 && Number.isFinite(endValue)) {
+        if (endValue > prev) flush(endValue);
+      }
+    }
+  };
+}
+function showType(t) {
+  return typeof t === "string" ? JSON.stringify(t.length > 100 ? `${t.slice(0, 100)}\u2026` : t) : t === null || t === void 0 ? String(t ?? null) : typeof t;
+}
+async function parseWhole(input, opts, wholeBytes) {
+  const ft = new FrameTable();
+  let profile2;
+  for await (const ev of streamJsonArray(input, [["shared", "frames"], ["profiles"]], {
+    maxBytes: opts.maxBytes,
+    maxElementBytes: wholeBytes
+  })) {
+    const [k0, k1, idx] = ev.path;
+    if (k0 === "shared" && k1 === "frames" && typeof idx === "number") {
+      ft.add(ev.value, idx);
+    } else if (k0 === "profiles" && typeof k1 === "number" && profile2 === void 0) {
+      if (!isObj2(ev.value)) throw bad6("profile is not an object");
+      profile2 = ev.value;
+      if (ft.length > 0) break;
+    }
+  }
+  if (profile2 === void 0) throw bad6("no profiles");
+  if (ft.length === 0) throw bad6("no shared.frames");
+  const { unit, scale: scale4 } = unitInfo(typeof profile2.unit === "string" ? profile2.unit : "none");
+  const col = new Collector(ft);
+  if (profile2.type === "sampled") {
+    const s = profile2.samples;
+    const w = profile2.weights;
+    if (!Array.isArray(s)) throw bad6("sampled profile has no samples");
+    if (w !== void 0 && (!Array.isArray(w) || w.length !== s.length)) {
+      throw bad6("weights do not match samples");
+    }
+    const step = sampledStep(ft, col, unit, scale4, w !== void 0);
+    for (let i = 0; i < s.length; i++) {
+      step(i, s[i], w === void 0 ? void 0 : w[i]);
+    }
+  } else if (profile2.type === "evented") {
+    const evs = profile2.events;
+    if (!Array.isArray(evs)) throw bad6("evented profile has no events");
+    const ev = eventedStep(ft, col, unit, scale4);
+    for (let i = 0; i < evs.length; i++) ev.step(i, evs[i]);
+    ev.end(typeof profile2.endValue === "number" ? profile2.endValue : void 0);
+  } else {
+    throw bad6(`unsupported profile type ${showType(profile2.type)}`);
+  }
+  return col.result(unit);
+}
+async function countElements(r) {
+  await r.enter();
+  let n = 0;
+  while (await r.nextItem()) {
+    await r.value(MAX_ELEMENT_BYTES);
+    n++;
+  }
+  return n;
+}
+async function scanHead(r) {
+  const head = { ft: new FrameTable(), profilesAt: -1 };
+  if (await r.peek() !== "{") {
+    await r.value(MAX_MEMBER_BYTES);
+    await r.end();
+    return head;
+  }
+  await r.enter();
+  for (let ord = 0; ; ord++) {
+    const key = await r.nextKey(MAX_MEMBER_BYTES);
+    if (key === void 0) break;
+    const c = await r.peek();
+    if (key === "shared" && c === "{") {
+      await r.enter();
+      for (let k = await r.nextKey(MAX_MEMBER_BYTES); k !== void 0; k = await r.nextKey(MAX_MEMBER_BYTES)) {
+        if (k === "frames" && await r.peek() === "[") {
+          await r.enter();
+          for (let idx = 0; await r.nextItem(); idx++) {
+            head.ft.add(await r.value(MAX_ELEMENT_BYTES), idx);
+          }
+        } else await r.value(MAX_MEMBER_BYTES);
+      }
+    } else if (key === "profiles" && c === "[") {
+      await r.enter();
+      while (await r.nextItem()) {
+        if (head.profile !== void 0) {
+          await r.value(MAX_ELEMENT_BYTES);
+          continue;
+        }
+        if (await r.peek() !== "{") {
+          await r.value(MAX_ELEMENT_BYTES);
+          throw bad6("profile is not an object");
+        }
+        head.profilesAt = ord;
+        head.profile = await scanProfile(r);
+        if (head.ft.length > 0) return head;
+      }
+    } else await r.value(MAX_MEMBER_BYTES);
+  }
+  await r.end();
+  return head;
+}
+async function scanProfile(r) {
+  const p = {
+    type: { kind: "other", shown: showType(void 0) },
+    unit: void 0,
+    endValue: void 0,
+    samples: void 0,
+    weights: void 0,
+    events: void 0
+  };
+  await r.enter();
+  for (let ord = 0; ; ord++) {
+    const key = await r.nextKey(MAX_MEMBER_BYTES);
+    if (key === void 0) break;
+    if (key === "samples" || key === "weights" || key === "events") {
+      if (await r.peek() === "[") p[key] = { ord, count: await countElements(r) };
+      else {
+        await r.value(MAX_ELEMENT_BYTES);
+        p[key] = "other";
+      }
+      continue;
+    }
+    const v = await r.value(MAX_ELEMENT_BYTES);
+    if (key === "type") {
+      p.type = {
+        kind: v === "sampled" ? "sampled" : v === "evented" ? "evented" : "other",
+        shown: showType(v)
+      };
+    } else if (key === "unit") p.unit = typeof v === "string" ? v : void 0;
+    else if (key === "endValue") p.endValue = typeof v === "number" ? v : void 0;
+  }
+  return p;
+}
+async function expect(r, c) {
+  if (await r.peek() !== c) throw changed();
+  await r.enter();
+}
+async function seek(r, profilesAt, ord, name) {
+  await expect(r, "{");
+  for (let i = 0; ; i++) {
+    const key = await r.nextKey(MAX_MEMBER_BYTES);
+    if (key === void 0) throw changed();
+    if (i < profilesAt) {
+      await r.skip();
+      continue;
+    }
+    if (key !== "profiles") throw changed();
+    await expect(r, "[");
+    if (!await r.nextItem()) throw changed();
+    await expect(r, "{");
+    for (let j = 0; ; j++) {
+      const k = await r.nextKey(MAX_MEMBER_BYTES);
+      if (k === void 0) throw changed();
+      if (j === ord) {
+        if (k !== name) throw changed();
+        await expect(r, "[");
+        return;
+      }
+      await r.skip();
+    }
+  }
+}
+async function nextOf(r) {
+  if (!await r.nextItem()) throw changed();
+  return r.value(MAX_ELEMENT_BYTES);
+}
+async function parseStreamed(opts) {
+  const reread = opts.reread;
+  const open8 = async (at2, profilesAt, name) => {
+    const r = new JsonReader(reread(), { maxBytes: opts.maxBytes });
+    try {
+      await seek(r, profilesAt, at2.ord, name);
+    } catch (e2) {
+      await r.close();
+      throw e2;
+    }
+    return r;
+  };
+  const first = new JsonReader(reread(), { maxBytes: opts.maxBytes });
+  let head;
+  try {
+    head = await scanHead(first);
+  } finally {
+    await first.close();
+  }
+  const profile2 = head.profile;
+  if (profile2 === void 0) throw bad6("no profiles");
+  const ft = head.ft;
+  if (ft.length === 0) throw bad6("no shared.frames");
+  const { unit, scale: scale4 } = unitInfo(profile2.unit ?? "none");
+  const col = new Collector(ft);
+  if (profile2.type.kind === "sampled") {
+    const s = profile2.samples;
+    const w = profile2.weights;
+    if (s === void 0 || s === "other") throw bad6("sampled profile has no samples");
+    if (w !== void 0 && (w === "other" || w.count !== s.count)) {
+      throw bad6("weights do not match samples");
+    }
+    const step = sampledStep(ft, col, unit, scale4, w !== void 0);
+    if (s.count > 0) {
+      const rs = await open8(s, head.profilesAt, "samples");
+      let rw;
+      try {
+        if (w !== void 0) rw = await open8(w, head.profilesAt, "weights");
+        for (let i = 0; i < s.count; i++) {
+          const st = await nextOf(rs);
+          step(i, st, rw === void 0 ? void 0 : await nextOf(rw));
+        }
+        if (await rs.nextItem()) throw changed();
+        if (rw !== void 0 && await rw.nextItem()) throw changed();
+      } finally {
+        await rs.close();
+        await rw?.close();
+      }
+    }
+  } else if (profile2.type.kind === "evented") {
+    const evs = profile2.events;
+    if (evs === void 0 || evs === "other") throw bad6("evented profile has no events");
+    const ev = eventedStep(ft, col, unit, scale4);
+    if (evs.count > 0) {
+      const re = await open8(evs, head.profilesAt, "events");
+      try {
+        for (let i = 0; i < evs.count; i++) ev.step(i, await nextOf(re));
+        if (await re.nextItem()) throw changed();
+      } finally {
+        await re.close();
+      }
+    }
+    ev.end(profile2.endValue);
+  } else {
+    throw bad6(`unsupported profile type ${profile2.type.shown}`);
+  }
+  return col.result(unit);
+}
+function createSpeedscopeAdapter(o = {}) {
+  return {
+    format: "speedscope",
+    kind: "profile",
+    detect({ head }) {
+      try {
+        return SCHEMA.test(headText2(head));
+      } catch {
+        return false;
+      }
+    },
+    async parse(input, opts) {
+      try {
+        return await parseWhole(input, opts, o.wholeProfileBytes);
+      } catch (e2) {
+        if (opts.reread === void 0 || !isValueCapError(e2)) throw e2;
+        return parseStreamed(opts);
+      }
+    }
+  };
+}
+var speedscopeAdapter = createSpeedscopeAdapter();
 
 // ../adapters/src/formats/log-common.ts
 function epochToMs(n) {
@@ -17100,7 +17424,7 @@ var csv = {
       } catch {
         throw bad7(`line ${row.line}: "${header[timeCol]}" is not a valid time`);
       }
-      const num3 = (cell, col) => {
+      const num4 = (cell, col) => {
         try {
           return sampleValue(cell, "value");
         } catch {
@@ -17108,7 +17432,7 @@ var csv = {
         }
       };
       if (valueCol >= 0) {
-        const value = num3(cells[valueCol], header[valueCol]);
+        const value = num4(cells[valueCol], header[valueCol]);
         const tupleKey = labelCols.map((c) => cells[c.index]).join("\0");
         let b = longCache.get(tupleKey);
         if (b === void 0) {
@@ -17125,7 +17449,7 @@ var csv = {
       } else {
         for (const c of wide) {
           if (c.builder === null) continue;
-          c.builder.push(ts2, num3(cells[c.index], header[c.index]));
+          c.builder.push(ts2, num4(cells[c.index], header[c.index]));
         }
       }
     }
@@ -17327,12 +17651,12 @@ function str(v, p, max3 = 1e6, min3 = 0) {
   if (v.length < min3 || v.length > max3) return fail2(p, `length must be ${min3}..${max3}`);
   return v;
 }
-function num2(v, p) {
+function num3(v, p) {
   if (typeof v !== "number" || !Number.isFinite(v)) return fail2(p, "must be a finite number");
   return v;
 }
 function int(v, p) {
-  const n = num2(v, p);
+  const n = num3(v, p);
   if (!Number.isInteger(n)) fail2(p, "must be an integer");
   return n;
 }
@@ -17363,7 +17687,7 @@ var labelValue = (x, p) => str(x, p);
 function attrValue2(x, p) {
   if (typeof x === "string") return x;
   if (typeof x === "boolean") return x;
-  return num2(x, p);
+  return num3(x, p);
 }
 function truncation(v, p) {
   const o = obj(v, p, ["truncated", "hits"]);
@@ -17389,7 +17713,7 @@ function metricSeries(v, p, maxPoints, cut3) {
     const pp = at(at(p, "points"), i);
     const a = arr(pt, pp);
     if (a.length !== 2) fail2(pp, "must be [tsMs, value]");
-    const value = a[1] === null ? null : num2(a[1], at(pp, 1));
+    const value = a[1] === null ? null : num3(a[1], at(pp, 1));
     return [ts(a[0], at(pp, 0)), value];
   });
   return { labels: record(o["labels"], at(p, "labels"), labelValue), points: points2 };
@@ -17449,7 +17773,7 @@ function sample(v, p, b, cuts) {
     if (c !== name) cuts.name = true;
     return c;
   });
-  const value = num2(o["value"], at(p, "value"));
+  const value = num3(o["value"], at(p, "value"));
   if (value < 0) fail2(at(p, "value"), "must not be negative");
   return { stack, value };
 }
@@ -17532,7 +17856,7 @@ function indexedProfile(o, p, b, cuts) {
     const cost = lens[k] + SAMPLE_FRAME_COST;
     if (cost > sampleBudget) fail2(smp, "exceeds the profile frame budget");
     sampleBudget -= cost;
-    const value = num2(so["value"], at(smp, "value"));
+    const value = num3(so["value"], at(smp, "value"));
     if (value < 0) fail2(at(smp, "value"), "must not be negative");
     return { stack: k, value };
   });
@@ -17596,7 +17920,7 @@ function data(v, p, b, version = 1) {
       }
       let step;
       if (m2["step"] !== void 0) {
-        step = num2(m2["step"], at(mp, "step"));
+        step = num3(m2["step"], at(mp, "step"));
         if (step <= 0) fail2(at(mp, "step"), "must be greater than 0");
       }
       return {
@@ -18484,6 +18808,7 @@ import { constants as constants7 } from "fs";
 import { open as open6, realpath as realpath3 } from "fs/promises";
 import { isAbsolute as isAbsolute6, relative as relative7, resolve as resolve12, sep as sep7 } from "path";
 var HEAD_BYTES = 65536;
+var READ_CHUNK = 256 * 1024;
 function supportedFormats() {
   return ADAPTERS.map((a) => a.format).join(", ");
 }
@@ -18496,6 +18821,25 @@ var parseStream = async (format2, input, opts) => {
   }
   return adapter.parse(countBytes(input, opts.maxBytes), opts);
 };
+async function* readFrom(fh) {
+  const next = (at2) => {
+    const buf = Buffer.allocUnsafe(READ_CHUNK);
+    return fh.read(buf, 0, READ_CHUNK, at2).then(({ bytesRead }) => ({ buf, n: bytesRead }));
+  };
+  let pos = 0;
+  let pending = next(pos);
+  try {
+    for (; ; ) {
+      const { buf, n } = await pending;
+      if (n === 0) return;
+      pos += n;
+      pending = next(pos);
+      yield buf.subarray(0, n);
+    }
+  } finally {
+    await pending.catch(() => void 0);
+  }
+}
 var isUp = (rel) => rel === ".." || rel.startsWith(".." + sep7) || isAbsolute6(rel);
 var inside3 = (root, p) => !isUp(relative7(root, p));
 function display(cwd, abs2) {
@@ -18590,22 +18934,21 @@ var parseFile = async (rawPath, opts) => {
         file: path2
       });
     }
-    const stream = fh.createReadStream({ start: 0, autoClose: false });
+    const stream = readFrom(fh);
+    const reread = () => countBytes(readFrom(fh), opts.maxBytes);
     try {
       if (format2 === "miraviz-snapshot") {
         const snap = await parseSnapshotStream(countBytes(stream, opts.maxBytes), opts.limits);
         const dataset = applyTypeOverride(deserializeDataset(snap.data), opts.metricTypeOverride);
         return { dataset, provenance: snap.provenance };
       }
-      const parsed = await parseStream(format2, stream, opts);
+      const parsed = await parseStream(format2, stream, { ...opts, reread });
       return {
         dataset: parsed.dataset,
         provenance: { type: "file", file: path2, format: parsed.format }
       };
     } catch (e2) {
       throw rewrite(mapFsError(e2, path2, opts.cwd), path2, format2, opts.maxBytes);
-    } finally {
-      stream.destroy();
     }
   } catch (e2) {
     throw mapFsError(e2, path2, opts.cwd);
@@ -19594,12 +19937,12 @@ var jaegerConnector = {
     const range2 = requireRange(source, "jaeger", req.range);
     const api = await detectApi(source, http, signal);
     const limit = searchLimit(limits, query);
-    const num3 = limitPlusOne(limit);
+    const num4 = limitPlusOne(limit);
     const f2 = searchFields(source, query);
     if (api === "v3") {
       const params2 = {
         "query.service_name": service,
-        "query.num_traces": num3,
+        "query.num_traces": num4,
         "query.start_time_min": new Date(Math.round(range2.fromMs)).toISOString(),
         "query.start_time_max": new Date(Math.round(range2.toMs)).toISOString()
       };
@@ -19626,7 +19969,7 @@ var jaegerConnector = {
     }
     const params = {
       service,
-      limit: num3,
+      limit: num4,
       start: String(Math.round(range2.fromMs) * 1e3),
       end: String(Math.round(range2.toMs) * 1e3)
     };
@@ -39222,13 +39565,13 @@ function applyMediaQuery(query, ecWidth, ecHeight) {
   });
   return applicable;
 }
-function compare(real, expect, operator) {
+function compare(real, expect2, operator) {
   if (operator === "min") {
-    return real >= expect;
+    return real >= expect2;
   } else if (operator === "max") {
-    return real <= expect;
+    return real <= expect2;
   } else {
-    return real === expect;
+    return real === expect2;
   }
 }
 function indicesEquals(indices1, indices2) {
@@ -44081,8 +44424,8 @@ function normalizeSymbolOffset(symbolOffset, symbolSize) {
 }
 
 // ../../node_modules/.pnpm/zrender@5.6.1/node_modules/zrender/lib/canvas/helper.js
-function isSafeNum(num3) {
-  return isFinite(num3);
+function isSafeNum(num4) {
+  return isFinite(num4);
 }
 function createLinearGradient(ctx, obj2, rect) {
   var x = obj2.x == null ? 0 : obj2.x;

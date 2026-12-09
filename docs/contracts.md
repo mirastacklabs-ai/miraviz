@@ -135,6 +135,22 @@ export declare function streamJsonArray(input: AsyncIterable<Uint8Array>, arrayP
 //   MAX_ELEMENT_VALUES value units (`{` = 4, `[` and `,` = 1, outside strings), else E_PARSE "… value units"
 export declare const MAX_ELEMENT_BYTES: number;   // 134217728
 export declare const MAX_ELEMENT_VALUES: number;  // 16777216
+export declare const MAX_MEMBER_BYTES: number;     // 1048576: every member outside the streamed arrays
+/** True only for the D-129 value-cap errors above as raised by core's scanner (marked on the instance; an error with the same text built elsewhere is not one). */
+export declare function isValueCapError(e: unknown): boolean;
+/** Pull reader over one JSON document (E3, D-185): the caller walks objects and arrays itself, same scanner and caps as
+ *  streamJsonArray. Consume each value (value() or skip()) before the next nextKey()/nextItem(). Throws like streamJsonArray. */
+export declare class JsonReader {
+  constructor(input: AsyncIterable<Uint8Array>, opts: { maxBytes: number });
+  peek(): Promise<string>;                                    // next non-whitespace char; E_PARSE at end of input
+  enter(): Promise<'{' | '['>;                                // consumes the opening bracket; E_PARSE when not a container
+  nextKey(maxKeyBytes: number): Promise<string | undefined>;  // key and ':' consumed; undefined once '}' is consumed
+  nextItem(): Promise<boolean>;                               // false once ']' is consumed
+  value(maxBytes: number): Promise<JsonValue>;                // one whole value, <= min(maxBytes, MAX_ELEMENT_BYTES)
+  skip(): Promise<void>;                                      // scans past one value: no JSON.parse, no byte or unit counts
+  end(): Promise<void>;                                       // E_PARSE "unexpected data after the JSON document"
+  close(): Promise<void>;                                     // releases the iterator
+}
 export declare function readJsonLines(input: AsyncIterable<Uint8Array>, opts: { maxBytes: number; maxLineBytes: number }): AsyncIterable<JsonValue>;
 
 /** Minimal protobuf wire-format reader/writer (PR1 pprof, PR4 Pyroscope request). */
@@ -786,6 +802,7 @@ export interface ParseOptions {
   maxBytes: number;                     // MAX_FILE_BYTES for files; limits.maxResponseBytes for HTTP bodies
   metricTypeOverride?: MetricType;      // spec metricType
   fieldMap?: LogFieldMap;               // es-search / ndjson-logs only; set by the elasticsearch connector
+  reread?: () => AsyncIterable<Uint8Array>;   // fresh stream of the same input from byte 0 (D-185); parseFile only
 }
 export interface ParsedDataset { dataset: Dataset; format: FormatId }
 
@@ -794,7 +811,8 @@ export interface Adapter {
   readonly kind: Kind | 'any';          // 'any' only for miraviz-snapshot
   detect(input: DetectInput): boolean;  // pure, synchronous, never throws
   /** Streams the input and never holds more than one record plus the output model.
-   *  Throws MiravizError: E_FILE_TOO_LARGE once cumulative bytes > maxBytes; E_PARSE on malformed input. */
+   *  Throws MiravizError: E_FILE_TOO_LARGE once cumulative bytes > maxBytes; E_PARSE on malformed input.
+   *  An adapter may call `opts.reread()` for more passes (speedscope, D-185). */
   parse(input: AsyncIterable<Uint8Array>, opts: ParseOptions): Promise<ParsedDataset>;
 }
 
@@ -878,6 +896,12 @@ Key sniffing on the ≤ 64 KiB head may use a tolerant prefix scan. A wrong gues
   `bytes`, else `count`. Sampled samples with the same stack (by frame name) are summed (D-130): matched exactly through
   a 32-bit-hash index that grows on a full bucket; a stack stays unmerged only when 8 kept stacks share its full hash
   (as pprof) or the index is at 2^22 buckets with its bucket full. Evented open stacks are matched the same way.
+  **Large files (D-185):** a file always parses first as above. Only when that fails on a value cap (`isValueCapError`) and
+  `opts.reread` exists (`parseFile`) does it parse again streamed, any key order (`samples` before `weights`, `shared` after
+  `profiles`), through `JsonReader`: one pass for the frame table and the position and length of profile 0's arrays, then one
+  pass per array used; duplicate keys: the last wins; a second pass that disagrees is `E_PARSE` "the input changed while it was
+  read". Evented profiles are also bounded by `MAX_EVENTED_ENTRIES` = 4 194 304 open frames and as many distinct open stacks
+  (`E_PARSE`).
 - **collapsed and speedscope bounds (D-130):** as pprof / `.cpuprofile` (D-115): root-most 100 000 frames
   (`maxStackDepth`), every new distinct stack charged its length + 8 against the 2 000 000-frame budget (past it, new
   stacks are dropped and flagged and later ones only merge), speedscope `shared.frames` ≤ 4 194 304 (`E_PARSE`).
@@ -2579,6 +2603,9 @@ it was chosen; it is named below.
   `E_PARSE`. `compileFilterRegex` runs the filter scan checks, which now reject an unbalanced `)` (§1.4, §3.7).
   `parseFile` opens data files with `O_NONBLOCK`, so a FIFO is `E_FILE_NOT_FOUND` "(not a regular file)" at once. `count_over_time`
   zero-fills only safe-integer bucket ranges.
+- **E3 (D-185):** core exports `MAX_MEMBER_BYTES`, `isValueCapError` and `JsonReader` (§1.4); `ParseOptions.reread` (§5.1) is set by
+  `parseFile` (positional reads on its one descriptor); speedscope retries a value-cap failure in streamed mode and bounds evented
+  open frames and stacks by `MAX_EVENTED_ENTRIES` (§5.1.2).
 - **LG1:** §5.1 'one record' = one element of the array streamed by `streamJsonArray` (e.g. one `resourceLogs` element, one Loki stream); such an element is held whole.
 - **A4 review (D-18):** `filter` regexes compile via `compileFilterRegex` with V8's linear engine (§1.4, §3.7). A leading
   UTF-8 BOM is ignored by `parseSpec`. The `$defs` key is the literal `query/<type>` (pointer `#/$defs/query~1<type>`,

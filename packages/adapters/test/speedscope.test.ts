@@ -1,12 +1,26 @@
-import { describe, expect, it } from "vitest";
-import { speedscopeAdapter } from "../src/formats/speedscope.js";
-import { OPTS, chunks } from "./helpers.js";
+import { beforeEach, describe, expect, it } from "vitest";
+import { createSpeedscopeAdapter, speedscopeAdapter } from "../src/formats/speedscope.js";
+import { OPTS, chunks, rr } from "./helpers.js";
 
 const SCHEMA = "https://www.speedscope.app/file-format-schema.json";
 const frames = [{ name: "main" }, { name: "work" }, { name: "leaf" }];
 const doc = (profiles: unknown[], shared: unknown = { frames }) =>
   JSON.stringify({ $schema: SCHEMA, shared, profiles });
-const parse = (t: string, opts = OPTS) => speedscopeAdapter.parse(chunks(t, 11), opts);
+// Every case runs in both modes: the whole path, and the streamed path (the whole path's cap lowered to 1 byte so
+// every input falls back to it, D-185).
+const MODES = [
+  ["whole", speedscopeAdapter, false],
+  ["streamed", createSpeedscopeAdapter({ wholeProfileBytes: 1 }), true],
+] as const;
+let adapter = speedscopeAdapter;
+let streamed = false;
+let lastRr: ReturnType<typeof rr> | undefined;
+const withRe = (t: string, size: number, opts: typeof OPTS): typeof OPTS => {
+  if (!streamed) return opts;
+  lastRr = rr(t, size);
+  return { ...opts, reread: lastRr.reread };
+};
+const parse = (t: string, opts = OPTS) => adapter.parse(chunks(t, 11), withRe(t, 11, opts));
 const code = (p: Promise<unknown>) =>
   p.then(
     () => "ok",
@@ -15,7 +29,18 @@ const code = (p: Promise<unknown>) =>
 const samplesOf = async (t: string) =>
   (await parse(t)).dataset as { samples: unknown[]; unit: string };
 
-describe("speedscope adapter", () => {
+describe.each(MODES)("speedscope adapter (%s)", (_name, ad, st) => {
+  beforeEach(() => {
+    adapter = ad;
+    streamed = st;
+  });
+  it("reads the input again only in the streamed mode", async () => {
+    lastRr = undefined;
+    await parse(doc([{ type: "sampled", unit: "none", samples: [[0]], weights: [1] }]));
+    const seen = lastRr as ReturnType<typeof rr> | undefined;
+    if (streamed) expect(seen?.calls()).toBe(3);
+    else expect(seen).toBeUndefined();
+  });
   it("sampled profile with weights, first profile only, unit scaling", async () => {
     const t = doc([
       {
@@ -97,7 +122,7 @@ describe("speedscope adapter", () => {
   it("is deterministic across chunking", async () => {
     const t = doc([{ type: "sampled", unit: "none", samples: [[0, 1]], weights: [1] }]);
     expect(JSON.stringify(await parse(t))).toBe(
-      JSON.stringify(await speedscopeAdapter.parse(chunks(t, 1), OPTS)),
+      JSON.stringify(await adapter.parse(chunks(t, 1), withRe(t, 1, OPTS))),
     );
   });
   it.each([
@@ -130,11 +155,9 @@ describe("speedscope adapter", () => {
   });
   it("detects by $schema", () => {
     const h = (t: string) => ({ head: new TextEncoder().encode(t) });
-    expect(speedscopeAdapter.detect(h(doc([])))).toBe(true);
-    expect(speedscopeAdapter.detect(h('{"$schema": "https://example.com/other.json"}'))).toBe(
-      false,
-    );
-    expect(speedscopeAdapter.detect(h('{"nodes":[]}'))).toBe(false);
+    expect(adapter.detect(h(doc([])))).toBe(true);
+    expect(adapter.detect(h('{"$schema": "https://example.com/other.json"}'))).toBe(false);
+    expect(adapter.detect(h('{"nodes":[]}'))).toBe(false);
   });
 
   it("frame names over 1024 code points are cut and flagged only when a kept stack holds one (Q03)", async () => {

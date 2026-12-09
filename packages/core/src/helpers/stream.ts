@@ -6,7 +6,8 @@ import type { JsonValue } from "../contracts/render.js";
 export type { JsonStreamEvent } from "../contracts/helpers.js";
 
 /** Other members (outside the streamed arrays) must each be at most this many UTF-8 bytes. */
-const MEMBER_LIMIT = 1024 * 1024;
+export const MAX_MEMBER_BYTES = 1024 * 1024;
+const MEMBER_LIMIT = MAX_MEMBER_BYTES;
 const MAX_DEPTH = 512;
 /** Hard ceiling on one streamed array element, in UTF-8 bytes (D-129). An element is joined and handed to JSON.parse
  *  whole; past ~2^27 array entries V8 aborts the process ("invalid size error"), which no try/catch can catch, so
@@ -20,6 +21,26 @@ export const MAX_ELEMENT_BYTES = 128 * 1024 * 1024;
 export const MAX_ELEMENT_VALUES = 1 << 24;
 
 /** An untrusted text cut to at most `n` UTF-16 units for a message (D-129, Q09). */
+const BYTES_CAP = "value larger than ";
+const UNITS_CAP = "value holds more than ";
+
+/** The D-129 value-cap errors this module has made. A marker on the instance, not on its text or its serialized
+ *  form, so an error built by hand with the same message is not one. */
+const capErrors = new WeakSet<MiravizError>();
+
+/** True for the D-129 value caps ("value larger than N bytes", "value holds more than N value units") raised by this
+ *  module's scanner, and nothing else: the only errors a caller may answer by reading the same input another way
+ *  (speedscope, D-185). */
+export function isValueCapError(e: unknown): boolean {
+  return e instanceof MiravizError && capErrors.has(e);
+}
+
+function capError(detail: string): MiravizError {
+  const e = parseError(detail);
+  capErrors.add(e);
+  return e;
+}
+
 const clip = (s: string, n = 100): string => (s.length > n ? `${s.slice(0, n)}…` : s);
 
 function parseError(detail: string): MiravizError {
@@ -103,6 +124,16 @@ class Source {
   /** Reads one complete JSON value starting at the next non-whitespace character. The value is kept as
    *  chunk pieces and joined once, so a very large value costs linear time. `limit` is in UTF-8 bytes. */
   async readValue(limit: number): Promise<JsonValue> {
+    return this.parse((await this.scan(limit, true)) as string);
+  }
+
+  /** Scans past one complete JSON value keeping nothing: no pieces, no JSON.parse, no byte or unit counting
+   *  (the depth check stays). */
+  async skipValue(): Promise<void> {
+    await this.scan(0, false);
+  }
+
+  private async scan(limit: number, keep: boolean): Promise<string> {
     const c0 = await this.peek();
     if (c0 === null) throw parseError("unexpected end of input");
     const container = c0 === "{" || c0 === "[";
@@ -113,10 +144,10 @@ class Source {
     let inStr = false;
     let esc = false;
     let started = false;
-    const tooBig = (): MiravizError => parseError(`value larger than ${limit} bytes`);
+    const tooBig = (): MiravizError => capError(`${BYTES_CAP}${limit} bytes`);
     let units = 0;
     const tooMany = (): MiravizError =>
-      parseError(`value holds more than ${MAX_ELEMENT_VALUES} value units (objects count 4)`);
+      capError(`${UNITS_CAP}${MAX_ELEMENT_VALUES} value units (objects count 4)`);
     for (;;) {
       const buf = this.buf;
       let p = this.pos;
@@ -131,10 +162,12 @@ class Source {
           } else if (ch === 34) inStr = true;
           else if (ch === 123 || ch === 91) {
             if (++depth > MAX_DEPTH) throw parseError("nesting too deep");
-            units += ch === 123 ? 4 : 1;
-            if (units > MAX_ELEMENT_VALUES) throw tooMany();
+            if (keep) {
+              units += ch === 123 ? 4 : 1;
+              if (units > MAX_ELEMENT_VALUES) throw tooMany();
+            }
           } else if (ch === 44) {
-            if (++units > MAX_ELEMENT_VALUES) throw tooMany();
+            if (keep && ++units > MAX_ELEMENT_VALUES) throw tooMany();
           } else if (ch === 125 || ch === 93) {
             if (--depth === 0) {
               end = p + 1;
@@ -173,19 +206,21 @@ class Source {
           }
         }
       }
-      const piece = buf.slice(this.pos, end >= 0 ? end : buf.length);
-      bytes += Buffer.byteLength(piece);
-      if (bytes > limit) throw tooBig();
-      pieces.push(piece);
+      if (keep) {
+        const piece = buf.slice(this.pos, end >= 0 ? end : buf.length);
+        bytes += Buffer.byteLength(piece);
+        if (bytes > limit) throw tooBig();
+        pieces.push(piece);
+      }
       if (end >= 0) {
         this.pos = end;
-        return this.parse(pieces.join(""));
+        return pieces.join("");
       }
       this.buf = "";
       this.pos = 0;
       if (!(await this.fill())) {
         if (container || isString) throw parseError("unexpected end of input");
-        return this.parse(pieces.join(""));
+        return pieces.join("");
       }
     }
   }
@@ -269,6 +304,90 @@ export async function* streamJsonArray(
     if ((await src.peek()) !== null) throw parseError("unexpected data after the JSON document");
   } finally {
     await src.close();
+  }
+}
+
+/** Pull reader over a JSON document (E3, D-185): the caller walks objects and arrays itself, reading or skipping
+ *  each value, with the same scanner and caps as `streamJsonArray`. The caller consumes each value (value() or skip())
+ *  before the next nextKey()/nextItem(). */
+export class JsonReader {
+  private readonly src: Source;
+  /** One flag per open container: true until its first member or item has been read. */
+  private readonly first: boolean[] = [];
+
+  constructor(input: AsyncIterable<Uint8Array>, opts: { maxBytes: number }) {
+    this.src = new Source(input, opts.maxBytes);
+  }
+
+  /** The next non-whitespace character, not consumed. */
+  async peek(): Promise<string> {
+    const c = await this.src.peek();
+    if (c === null) throw parseError("unexpected end of input");
+    return c;
+  }
+
+  /** Consumes the `{` or `[` that starts the next value. */
+  async enter(): Promise<"{" | "["> {
+    const c = await this.peek();
+    if (c !== "{" && c !== "[") throw parseError("expected an object or an array");
+    this.src.pos++;
+    this.first.push(true);
+    return c;
+  }
+
+  /** The next key of the current object, or undefined once its `}` is consumed. */
+  async nextKey(maxKeyBytes: number): Promise<string | undefined> {
+    if (!this.first.pop()) {
+      const n = await this.peek();
+      this.src.pos++;
+      if (n === "}") return undefined;
+      if (n !== ",") throw parseError('expected "," or "}" in object');
+    } else if ((await this.peek()) === "}") {
+      this.src.pos++;
+      return undefined;
+    }
+    this.first.push(false);
+    if ((await this.peek()) !== '"') throw parseError("expected a string key");
+    const name = (await this.value(maxKeyBytes)) as string;
+    if ((await this.peek()) !== ":") throw parseError(`expected ":" after key "${clip(name)}"`);
+    this.src.pos++;
+    return name;
+  }
+
+  /** True when another item of the current array follows; false once its `]` is consumed. */
+  async nextItem(): Promise<boolean> {
+    if (!this.first.pop()) {
+      const n = await this.peek();
+      this.src.pos++;
+      if (n === "]") return false;
+      if (n !== ",") throw parseError('expected "," or "]" in array');
+    } else if ((await this.peek()) === "]") {
+      this.src.pos++;
+      return false;
+    }
+    this.first.push(false);
+    return true;
+  }
+
+  /** Reads the next whole value (at most `maxBytes`, never above MAX_ELEMENT_BYTES). */
+  async value(maxBytes: number): Promise<JsonValue> {
+    return this.src.readValue(Math.min(maxBytes, MAX_ELEMENT_BYTES));
+  }
+
+  /** Scans past the next value without parsing it. */
+  async skip(): Promise<void> {
+    await this.src.skipValue();
+  }
+
+  /** Checks that nothing but whitespace follows the document. */
+  async end(): Promise<void> {
+    if ((await this.src.peek()) !== null)
+      throw parseError("unexpected data after the JSON document");
+  }
+
+  /** Releases the underlying iterator. */
+  async close(): Promise<void> {
+    await this.src.close();
   }
 }
 

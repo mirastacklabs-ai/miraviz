@@ -109,6 +109,8 @@ export class NumList {
 /** Entries per table of one profile (pprof strings, functions, locations, sample types; `.cpuprofile` nodes). More is
  *  E_PARSE. Bounds the index memory to a few tens of MB per table whatever the input (D-115). */
 export const MAX_PROFILE_ENTRIES = 1 << 22;
+/** Open frames and trie nodes an evented speedscope profile may hold (D-185); the whole-profile path never meets it. */
+export const MAX_EVENTED_ENTRIES = 1 << 22;
 
 /** Samples (and timeDeltas) of one `.cpuprofile`. More is E_PARSE; keeps both arrays far below V8's array-length
  *  limit (D-115). */

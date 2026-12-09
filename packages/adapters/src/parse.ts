@@ -18,6 +18,7 @@ import { ADAPTERS } from "./registry.js";
 import { countBytes, formatBytes } from "./util/bytes.js";
 
 const HEAD_BYTES = 65536;
+const READ_CHUNK = 256 * 1024;
 
 function supportedFormats(): string {
   return ADAPTERS.map((a) => a.format).join(", ");
@@ -32,6 +33,30 @@ export const parseStream: ParseStreamFn = async (format, input, opts) => {
   }
   return adapter.parse(countBytes(input, opts.maxBytes), opts);
 };
+
+/** The file from byte 0 as chunks, by positional reads on one open handle, one read always in flight while the
+ *  consumer works on the previous chunk. Unlike `fh.createReadStream`, stopping early (return/destroy) never closes the
+ *  handle, so several streams over the file may come and go (D-185). */
+async function* readFrom(fh: FileHandle): AsyncGenerator<Uint8Array> {
+  const next = (at: number): Promise<{ buf: Buffer; n: number }> => {
+    const buf = Buffer.allocUnsafe(READ_CHUNK);
+    return fh.read(buf, 0, READ_CHUNK, at).then(({ bytesRead }) => ({ buf, n: bytesRead }));
+  };
+  let pos = 0;
+  let pending = next(pos);
+  try {
+    for (;;) {
+      const { buf, n } = await pending;
+      if (n === 0) return;
+      pos += n;
+      pending = next(pos);
+      yield buf.subarray(0, n);
+    }
+  } finally {
+    // Stopped early or failed: the read still in flight must not surface as an unhandled rejection.
+    await pending.catch(() => undefined);
+  }
+}
 
 const isUp = (rel: string): boolean =>
   rel === ".." || rel.startsWith(".." + sep) || isAbsolute(rel);
@@ -145,7 +170,9 @@ export const parseFile: ParseFileFn = async (rawPath, opts) => {
       });
     }
 
-    const stream = fh.createReadStream({ start: 0, autoClose: false });
+    const stream = readFrom(fh);
+    // A fresh stream from byte 0 for adapters that read the input again (D-185), on the same descriptor.
+    const reread = (): AsyncIterable<Uint8Array> => countBytes(readFrom(fh), opts.maxBytes);
     try {
       if (format === "miraviz-snapshot") {
         // A snapshot carries its own SourceProvenance (contracts §5.1, §7).
@@ -153,15 +180,13 @@ export const parseFile: ParseFileFn = async (rawPath, opts) => {
         const dataset = applyTypeOverride(deserializeDataset(snap.data), opts.metricTypeOverride);
         return { dataset, provenance: snap.provenance };
       }
-      const parsed = await parseStream(format, stream, opts);
+      const parsed = await parseStream(format, stream, { ...opts, reread });
       return {
         dataset: parsed.dataset,
         provenance: { type: "file", file: path, format: parsed.format },
       };
     } catch (e) {
       throw rewrite(mapFsError(e, path, opts.cwd), path, format, opts.maxBytes);
-    } finally {
-      stream.destroy();
     }
   } catch (e) {
     throw mapFsError(e, path, opts.cwd);
