@@ -115,26 +115,23 @@ Bold ETA = milestone complete. Milestone acceptance criteria are in [plan.md §1
 | M8 | Docs, eval, release | Wed 16 Dec | ✅ (verified 08 Dec: `@mirastacklabs/miraviz@0.1.0` on npm with verified provenance, wiki 11 pages, marketplace bundle on main; C6 #58 fresh install: first file chart ~2 s, first live chart ~4 s scripted incl. source setup; skill eval C2 #51) |
 | M9 | Day-0 skills (D-167, D-168) | Wed 09 Dec | ✅ (verified 2026-12-09: every skill present and usable right after npm or marketplace install, incl. live discovery; verified headless) |
 
-## Session handoff (2026-12-08, orchestrator session 6: build complete)
+## Session handoff (2026-12-09, orchestrator session 7: M9 complete)
 
-**State:** every task in the tracker and every milestone M0–M8 is ✅. 0.1.0 is released:
-`@mirastacklabs/miraviz` on npm (provenance), GitHub Wiki, Claude plugin marketplace (`mirastacklabs-ai/miraviz`).
-Workspace clean: no worktrees, no open PRs, no `miraviz-it-*` containers.
+**State:** every task and every milestone M0–M9 is ✅. 0.2.0 is released and verified (day-0 skills, `sources discover`,
+heatmap zoom sync): `@mirastacklabs/miraviz@0.2.0` is npm `latest` with provenance, the GitHub Wiki is updated, and the
+marketplace bundle (`mirastacklabs-ai/miraviz`) is on main. Workspace clean: no worktrees, no open PRs, no containers.
 
-**Release setup (done by the user, 2026-12-08):** `release` environment (main only, user is required reviewer, created
-by the orchestrator via `gh`); npm trusted publisher (allowed action `npm stage publish` only) and "Require 2FA and
-disallow tokens"; first-publish `NPM_TOKEN` revoked on npm and deleted from GitHub. Later releases: docs/release.md
-(changeset → `release:version` PR → rebuild + commit the tracked bundle → dispatch `release.yml` → approve the run →
-approve the staged version on npmjs.com with 2FA).
+**Release setup:** `release` environment (main only, user is required reviewer); npm trusted publisher for
+`release.yml` (stage-only, 2FA, tokens disallowed; a missing trusted publisher gives `ENEEDAUTH`, D-182); publish job on
+Node 24 + npm 12.2.2 (D-181). Steps: docs/release.md.
 
 **Open for the user (no blocker):**
-- Review the orchestrator decisions D-115..D-164 in DECISIONS.md (user decisions: D-139..D-142, D-157, D-158, D-165,
-  D-166).
-- Follow-ups noted, not scheduled: the skill has no label/metric discovery step for live sources (C2: live cases needed
-  exploratory fetches); C2 l01 drew "current queue depth" as a ranking (case kept strict); heatmaps are not in the
-  zoom-sync group (contract time-axis list); speedscope inputs over ~16M frame refs are refused (C3a bound);
-  `/miraviz:visualize` was not exercised in a signed-in Claude session on a fresh machine (C6); PRs that change bundled
-  code must rebuild and re-commit `plugin/bin` + `plugin/examples` (D-162, CI `check-generated`).
+- Review the orchestrator decisions D-169 and D-171..D-182 in DECISIONS.md (user decisions: D-167, D-168).
+- Optional: a `v0.2.0` git tag / GitHub release (the workflow creates neither).
+- Follow-ups noted, not scheduled: C2 l01 drew "current queue depth" as a ranking (case kept strict); speedscope inputs
+  over ~16M frame refs are refused (C3a bound); Q08 cpuprofile id hashing (D-180 keeps it); PRs that change bundled code
+  must rebuild and re-commit `plugin/bin` + `plugin/examples` (D-162, CI `check-generated`). Resolved by M9: live-source
+  discovery (D2), heatmap zoom sync (D1), fresh-machine skill run (D4 + D-139 re-test).
 
 ## Handoff notes (cross-task)
 
