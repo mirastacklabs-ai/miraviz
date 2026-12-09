@@ -7577,6 +7577,11 @@ var DISCOVER_KINDS = Object.freeze({
   pyroscope: Object.freeze(["profile-types", "labels", "label-values"]),
   "pprof-http": Object.freeze(["profile-types"])
 });
+var MAX_STACK_DEPTH = 1e5;
+var MAX_TOTAL_FRAMES = 2e6;
+var SAMPLE_FRAME_COST = 8;
+var MAX_FRAME_NAME = 1024;
+var SNAPSHOT_MAX_NAME_UNITS = 2 * MAX_FRAME_NAME + 1;
 
 // ../core/src/registry.ts
 function err(code, exit, http, message, suggestion) {
@@ -8735,7 +8740,43 @@ function ns(v, what) {
   }
   return BigInt(v);
 }
+function snapshotFormatOf(d) {
+  return d.kind === "profile" && "names" in d ? 2 : 1;
+}
+function serializeProfile(d) {
+  const nameIds = /* @__PURE__ */ new Map();
+  const names2 = [];
+  const stackIds = /* @__PURE__ */ new Map();
+  const byArray = /* @__PURE__ */ new Map();
+  const stacks = [];
+  const samples2 = [];
+  for (const s of d.samples) {
+    let id = byArray.get(s.stack);
+    if (id === void 0) {
+      const ids = s.stack.map((n) => {
+        let k = nameIds.get(n);
+        if (k === void 0) {
+          k = names2.length;
+          nameIds.set(n, k);
+          names2.push(n);
+        }
+        return k;
+      });
+      const key = ids.join(",");
+      id = stackIds.get(key);
+      if (id === void 0) {
+        id = stacks.length;
+        stackIds.set(key, id);
+        stacks.push(ids);
+      }
+      byArray.set(s.stack, id);
+    }
+    samples2.push({ stack: id, value: s.value });
+  }
+  return { kind: "profile", names: names2, stacks, samples: samples2, unit: d.unit, truncation: d.truncation };
+}
 var serializeDataset = (d) => {
+  if (d.kind === "profile") return serializeProfile(d);
   if (d.kind !== "trace") return d;
   return {
     kind: "trace",
@@ -8744,6 +8785,29 @@ var serializeDataset = (d) => {
   };
 };
 var deserializeDataset = (d) => {
+  if (d.kind === "profile" && "names" in d) {
+    const built = d.stacks.map(
+      (st, i) => st.map((k, j) => {
+        const n = Number.isInteger(k) ? d.names[k] : void 0;
+        if (n === void 0) {
+          throw new MiravizError("E_PARSE", `stacks[${i}][${j}] is not a valid name index`);
+        }
+        return n;
+      })
+    );
+    return {
+      kind: "profile",
+      samples: d.samples.map((s, i) => {
+        const stack = Number.isInteger(s.stack) ? built[s.stack] : void 0;
+        if (stack === void 0) {
+          throw new MiravizError("E_PARSE", `samples[${i}].stack is not a valid stack index`);
+        }
+        return { stack, value: s.value };
+      }),
+      unit: d.unit,
+      truncation: d.truncation
+    };
+  }
   if (d.kind !== "trace") return d;
   return {
     kind: "trace",
@@ -12452,8 +12516,9 @@ async function fetch2(deps, specPath, opts) {
           }
         );
         const flavor = p.def.flavor;
+        const data2 = serializeDataset(result.dataset);
         const file = {
-          miravizSnapshot: 1,
+          miravizSnapshot: snapshotFormatOf(data2),
           miravizVersion: deps.version,
           spec: { file: specFile, dataId: p.id },
           provenance: {
@@ -12466,7 +12531,7 @@ async function fetch2(deps, specPath, opts) {
             fetchedAt,
             format: result.format
           },
-          data: serializeDataset(result.dataset)
+          data: data2
         };
         const target = deps.snapshots.path(cwd, resolve2(cwd, specPath), p.id);
         await checkWriteTarget(cwd, target);
@@ -13643,8 +13708,9 @@ async function liveSaveSnapshot(ctx, req, signal) {
     if (l?.source === void 0 || e2 === void 0 || !("source" in e2)) continue;
     const { name, def: def2, format: format2, timeless } = l.source;
     const flavor = def2.flavor;
+    const data3 = serializeDataset(l.dataset);
     const file = {
-      miravizSnapshot: 1,
+      miravizSnapshot: snapshotFormatOf(data3),
       miravizVersion: deps.version,
       spec: { file: specFile, dataId: id },
       provenance: {
@@ -13657,7 +13723,7 @@ async function liveSaveSnapshot(ctx, req, signal) {
         fetchedAt,
         format: format2
       },
-      data: serializeDataset(l.dataset)
+      data: data3
     };
     const target = resolve7(deps.snapshots.path(cwd, specAbs, id));
     outputs.push({
@@ -14794,11 +14860,7 @@ function unitInfo(unit) {
       return { unit: "count", scale: 1 };
   }
 }
-var MAX_STACK_DEPTH = 1e5;
-var MAX_TOTAL_FRAMES = 2e6;
-var SAMPLE_FRAME_COST = 8;
 var MERGE_PROBE_CAP = 8;
-var MAX_FRAME_NAME = 1024;
 function cutFrameName(name) {
   if (name.length <= MAX_FRAME_NAME) return name;
   let cp = 0;
@@ -17732,6 +17794,75 @@ function samples(v, p, b, cuts) {
   }
   return out2;
 }
+var MAX_V2_STACKS = Math.floor(MAX_TOTAL_FRAMES / SAMPLE_FRAME_COST);
+var MAX_V2_SAMPLES = MAX_V2_STACKS;
+function indexedProfile(o, p, b, cuts) {
+  const np = at(p, "names");
+  const rawNames = arr(o["names"], np);
+  if (rawNames.length > MAX_TOTAL_FRAMES) fail2(np, `has more than ${MAX_TOTAL_FRAMES} entries`);
+  const seenNames = /* @__PURE__ */ new Set();
+  const names2 = rawNames.map((n, i) => {
+    const name = str(n, at(np, i), SNAPSHOT_MAX_NAME_UNITS);
+    if (seenNames.has(name)) fail2(at(np, i), "repeats an earlier name");
+    seenNames.add(name);
+    if (b === void 0) return name;
+    const c = b.cutFrameName(name);
+    if (c !== name) cuts.name = true;
+    return c;
+  });
+  const sp = at(p, "stacks");
+  const rawStacks = arr(o["stacks"], sp);
+  if (rawStacks.length > MAX_V2_STACKS) fail2(sp, `has more than ${MAX_V2_STACKS} entries`);
+  let budget = MAX_TOTAL_FRAMES;
+  let nextName = 0;
+  const lens = [];
+  const seenStacks = /* @__PURE__ */ new Set();
+  const stacks = rawStacks.map((st, i) => {
+    const stp = at(sp, i);
+    const a = arr(st, stp);
+    if (a.length > MAX_STACK_DEPTH) fail2(stp, `has more than ${MAX_STACK_DEPTH} entries`);
+    if (a.length + SAMPLE_FRAME_COST > budget) fail2(stp, "exceeds the profile frame budget");
+    budget -= a.length + SAMPLE_FRAME_COST;
+    lens.push(a.length);
+    const ids = a.map((k, j) => {
+      const kp = at(stp, j);
+      const n = int(k, kp);
+      if (Object.is(n, -0)) fail2(kp, "must be written as 0");
+      if (n < 0 || n >= names2.length) fail2(kp, "is not a valid name index");
+      if (n > nextName) fail2(kp, "is out of first-seen order");
+      if (n === nextName) nextName++;
+      return n;
+    });
+    const key = ids.join(",");
+    if (seenStacks.has(key)) fail2(stp, "repeats an earlier stack");
+    seenStacks.add(key);
+    return ids;
+  });
+  if (nextName !== names2.length) fail2(np, `entry ${nextName} is not used by any stack`);
+  const mp = at(p, "samples");
+  const rawSamples = arr(o["samples"], mp);
+  if (rawSamples.length > MAX_V2_SAMPLES) fail2(mp, `has more than ${MAX_V2_SAMPLES} entries`);
+  let sampleBudget = MAX_TOTAL_FRAMES;
+  let nextStack = 0;
+  const samples2 = rawSamples.map((s, i) => {
+    const smp = at(mp, i);
+    const so = obj(s, smp, ["stack", "value"]);
+    const kp = at(smp, "stack");
+    const k = int(so["stack"], kp);
+    if (Object.is(k, -0)) fail2(kp, "must be written as 0");
+    if (k < 0 || k >= stacks.length) fail2(kp, "is not a valid stack index");
+    if (k > nextStack) fail2(kp, "is out of first-seen order");
+    if (k === nextStack) nextStack++;
+    const cost = lens[k] + SAMPLE_FRAME_COST;
+    if (cost > sampleBudget) fail2(smp, "exceeds the profile frame budget");
+    sampleBudget -= cost;
+    const value = num3(so["value"], at(smp, "value"));
+    if (value < 0) fail2(at(smp, "value"), "must not be negative");
+    return { stack: k, value };
+  });
+  if (nextStack !== stacks.length) fail2(sp, `entry ${nextStack} is not used by any sample`);
+  return { names: names2, stacks, samples: samples2 };
+}
 function spans(v, p, b, hits) {
   const raw = arr(v, p);
   if (b === void 0) return raw.map((s, i) => span(s, at(p, i)));
@@ -17759,7 +17890,7 @@ function spans(v, p, b, hits) {
   if (traceCut) hits.push({ limit: "maxTracesPerSearch", max: b.limits.maxTracesPerSearch });
   return out2;
 }
-function data(v, p, b) {
+function data(v, p, b, version = 1) {
   if (typeof v !== "object" || v === null || Array.isArray(v)) return fail2(p, "must be an object");
   const kind = oneOf(v["kind"], at(p, "kind"), [
     "metric",
@@ -17826,6 +17957,19 @@ function data(v, p, b) {
       return { kind, spans: kept, truncation: mergeTruncation(own, hits) };
     }
     case "profile": {
+      if (version === 2) {
+        const o2 = obj(v, p, ["kind", "names", "stacks", "samples", "unit", "truncation"]);
+        const own2 = truncation(o2["truncation"], at(p, "truncation"));
+        const cuts2 = { depth: false, name: false };
+        const t = indexedProfile(o2, p, b, cuts2);
+        const added2 = b !== void 0 ? b.profileTruncation(false, cuts2.name).hits : [];
+        return {
+          kind,
+          ...t,
+          unit: oneOf(o2["unit"], at(p, "unit"), PROFILE_UNITS),
+          truncation: mergeTruncation(own2, added2)
+        };
+      }
       const o = obj(v, p, ["kind", "samples", "unit", "truncation"]);
       const own = truncation(o["truncation"], at(p, "truncation"));
       const cuts = { depth: false, name: false };
@@ -17930,13 +18074,16 @@ function provenance(v, p) {
 }
 function snapshot(v, b) {
   const o = obj(v, "", ["miravizSnapshot", "miravizVersion", "spec", "provenance", "data"]);
-  if (o["miravizSnapshot"] !== 1)
-    fail2("/miravizSnapshot", "unsupported snapshot format version (expected 1)");
+  const version = o["miravizSnapshot"];
+  if (version !== 1 && version !== 2)
+    fail2("/miravizSnapshot", "unsupported snapshot format version (expected 1 or 2)");
+  if (version === 2 && o["data"]?.kind !== "profile")
+    fail2("/miravizSnapshot", "format version 2 is only for profile data");
   const sp = obj(o["spec"], "/spec", ["file", "dataId"]);
   const dataId = str(sp["dataId"], "/spec/dataId", 48, 1);
   if (!ID2.test(dataId)) fail2("/spec/dataId", "must be a kebab-case id");
   const prov = provenance(o["provenance"], "/provenance");
-  const d = data(o["data"], "/data", b);
+  const d = data(o["data"], "/data", b, version);
   if (!KINDS_OF_CONNECTOR[prov.connector].includes(d.kind)) {
     fail2("/provenance/connector", `${prov.connector} does not produce ${d.kind} data`);
   }
@@ -17944,7 +18091,7 @@ function snapshot(v, b) {
     fail2("/provenance/format", `${prov.format} does not produce ${d.kind} data`);
   }
   return {
-    miravizSnapshot: 1,
+    miravizSnapshot: version,
     miravizVersion: str(o["miravizVersion"], "/miravizVersion", 64, 1),
     spec: { file: str(sp["file"], "/spec/file", 1024, 1), dataId },
     provenance: prov,
@@ -17996,7 +18143,7 @@ function withFile(e2, path2) {
   const d = e2.diagnostics[0];
   if (e2.diagnostics.length !== 1 || d === void 0 || d.code !== "E_PARSE") return e2;
   return new MiravizError("E_PARSE", `"${path2}" is not valid miraviz-snapshot: ${d.message}`, {
-    suggestion: "check the export; re-export from the source",
+    suggestion: d.pointer === "/miravizSnapshot" ? "upgrade miraviz, or re-fetch the snapshot with this version" : "check the export; re-export from the source",
     file: path2,
     ...d.pointer !== "" ? { pointer: d.pointer } : {}
   });

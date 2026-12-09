@@ -26,7 +26,10 @@ export function withFile(e: unknown, path: string): unknown {
   const d = e.diagnostics[0];
   if (e.diagnostics.length !== 1 || d === undefined || d.code !== "E_PARSE") return e;
   return new MiravizError("E_PARSE", `"${path}" is not valid miraviz-snapshot: ${d.message}`, {
-    suggestion: "check the export; re-export from the source",
+    suggestion:
+      d.pointer === "/miravizSnapshot"
+        ? "upgrade miraviz, or re-fetch the snapshot with this version"
+        : "check the export; re-export from the source",
     file: path,
     ...(d.pointer !== "" ? { pointer: d.pointer } : {}),
   });

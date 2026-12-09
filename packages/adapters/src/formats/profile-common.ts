@@ -1,5 +1,11 @@
 // Helpers shared by the profile adapters (PR1). The byte cap is MT1's shared `countBytes`.
-import { MiravizError } from "@miraviz/core";
+import { MAX_FRAME_NAME, MAX_STACK_DEPTH, MiravizError } from "@miraviz/core";
+export {
+  MAX_FRAME_NAME,
+  MAX_STACK_DEPTH,
+  MAX_TOTAL_FRAMES,
+  SAMPLE_FRAME_COST,
+} from "@miraviz/core";
 import type { ProfileUnit, Truncation } from "@miraviz/core";
 import { countBytes } from "../util/bytes.js";
 
@@ -47,27 +53,11 @@ export function unitInfo(unit: string): { unit: ProfileUnit; scale: number } {
   }
 }
 
-/** Deepest stack kept from any profile format (frames). A deeper stack is cut to its root-most frames and flagged
- *  with `STACK_DEPTH_TRUNCATION` (plan §5.3, D-115). */
-export const MAX_STACK_DEPTH = 100_000;
-
-/** Frame budget of one profile: every kept (distinct) sample costs its kept stack length plus SAMPLE_FRAME_COST
- *  (after inlined-line expansion). A new sample past the budget is dropped and flagged with `maxStackDepth`; later
- *  samples only merge into kept ones (D-115). */
-export const MAX_TOTAL_FRAMES = 2_000_000;
-
-/** Fixed budget charge per kept sample, for the per-sample overhead (object, array) beyond its frames (D-115). */
-export const SAMPLE_FRAME_COST = 8;
-
 /** Stored samples compared per merge-hash bucket (D-115). A bucket keeps at most this many samples; a sample that
  *  matches none of a full bucket is kept as a new distinct sample (charged like any other) and not added to it, so
  *  constructed hash collisions cost O(MERGE_PROBE_CAP) per sample, never a scan of every colliding sample. Identical
  *  stacks may then stay unmerged, which changes no flame graph or total. Deterministic (no seed). */
 export const MERGE_PROBE_CAP = 8;
-
-/** Longest frame name kept, in code points. A longer name keeps its first MAX_FRAME_NAME code points plus "…" and
- *  flags `maxFrameNameLength` (D-115). */
-export const MAX_FRAME_NAME = 1024;
 
 /** `name` cut to MAX_FRAME_NAME code points plus "…", or `name` itself when it fits. */
 export function cutFrameName(name: string): string {

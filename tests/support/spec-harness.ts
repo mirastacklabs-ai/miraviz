@@ -5,7 +5,12 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseFile } from "../../packages/adapters/src/index.js";
-import { FILE_LIMITS, MAX_FILE_BYTES, serializeDataset } from "../../packages/core/src/index.js";
+import {
+  FILE_LIMITS,
+  MAX_FILE_BYTES,
+  serializeDataset,
+  snapshotFormatOf,
+} from "../../packages/core/src/index.js";
 import type { ConnectorType, LogFieldMap, QueryObject } from "../../packages/core/src/index.js";
 import { run } from "../../packages/cli/src/index.js";
 import { snapshotPath, writeSnapshot } from "../../packages/snapshot/src/index.js";
@@ -86,10 +91,11 @@ async function writeSnapshots(dir: string, specFile: string, body: string): Prom
     });
     if (loaded.provenance.type !== "file") throw new Error("expected a file provenance");
     const path = snapshotPath(dir, join(dir, specFile), id);
+    const data = serializeDataset(loaded.dataset);
     await writeSnapshot(
       path,
       {
-        miravizSnapshot: 1,
+        miravizSnapshot: snapshotFormatOf(data),
         miravizVersion: "0.0.0",
         spec: { file: specFile, dataId: id },
         provenance: {
@@ -108,7 +114,7 @@ async function writeSnapshots(dir: string, specFile: string, body: string): Prom
           fetchedAt: "2023-11-14T22:15:00.000Z",
           format: loaded.provenance.format,
         },
-        data: serializeDataset(loaded.dataset),
+        data,
       },
       dir,
     );
