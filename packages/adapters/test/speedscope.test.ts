@@ -14,8 +14,12 @@ const MODES = [
 ] as const;
 let adapter = speedscopeAdapter;
 let streamed = false;
-const withRe = (t: string, size: number, opts: typeof OPTS): typeof OPTS =>
-  streamed ? { ...opts, reread: rr(t, size).reread } : opts;
+let lastRr: ReturnType<typeof rr> | undefined;
+const withRe = (t: string, size: number, opts: typeof OPTS): typeof OPTS => {
+  if (!streamed) return opts;
+  lastRr = rr(t, size);
+  return { ...opts, reread: lastRr.reread };
+};
 const parse = (t: string, opts = OPTS) => adapter.parse(chunks(t, 11), withRe(t, 11, opts));
 const code = (p: Promise<unknown>) =>
   p.then(
@@ -29,6 +33,13 @@ describe.each(MODES)("speedscope adapter (%s)", (_name, ad, st) => {
   beforeEach(() => {
     adapter = ad;
     streamed = st;
+  });
+  it("reads the input again only in the streamed mode", async () => {
+    lastRr = undefined;
+    await parse(doc([{ type: "sampled", unit: "none", samples: [[0]], weights: [1] }]));
+    const seen = lastRr as ReturnType<typeof rr> | undefined;
+    if (streamed) expect(seen?.calls()).toBe(3);
+    else expect(seen).toBeUndefined();
   });
   it("sampled profile with weights, first profile only, unit scaling", async () => {
     const t = doc([

@@ -22,9 +22,15 @@ const MODES = [
 ] as const;
 let adapter = speedscopeAdapter;
 let streamed = false;
+let calls = 0;
 const ss = (profile: object, fr: object[] = frames) => {
   const t = JSON.stringify({ $schema: SCHEMA, shared: { frames: fr }, profiles: [profile] });
-  return adapter.parse(chunks(t, 13), streamed ? { ...OPTS, reread: rr(t, 13).reread } : OPTS);
+  const r = rr(t, 13);
+  const reread = (): AsyncIterable<Uint8Array> => {
+    calls++;
+    return r.reread();
+  };
+  return adapter.parse(chunks(t, 13), streamed ? { ...OPTS, reread } : OPTS);
 };
 const col = (text: string) => collapsedAdapter.parse(chunks(text, 5), OPTS);
 const out = (r: { dataset: unknown }) => (r.dataset as { samples: S[] }).samples;
@@ -38,9 +44,11 @@ describe.each(MODES)("speedscope sampled (%s)", (_n, ad, st) => {
   beforeEach(() => {
     adapter = ad;
     streamed = st;
+    calls = 0;
   });
   it("cuts to the root-most frames and flags", async () => {
     const r = await ss({ type: "sampled", unit: "none", samples: [[0, 1, 2, 3, 4]] });
+    expect(calls > 0).toBe(st); // the streamed mode took the second path
     expect(out(r)).toEqual([{ stack: ["a", "b", "c", "d"], value: 1 }]);
     expect(r.dataset.truncation.hits).toEqual([DEPTH]);
   });

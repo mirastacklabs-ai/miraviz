@@ -136,7 +136,7 @@ export declare function streamJsonArray(input: AsyncIterable<Uint8Array>, arrayP
 export declare const MAX_ELEMENT_BYTES: number;   // 134217728
 export declare const MAX_ELEMENT_VALUES: number;  // 16777216
 export declare const MAX_MEMBER_BYTES: number;     // 1048576: every member outside the streamed arrays
-/** True for the two D-129 value-cap errors above (E_PARSE "value larger than N bytes" / "… value units"); nothing else. */
+/** True only for the D-129 value-cap errors above as raised by core's scanner (marked on the instance; an error with the same text built elsewhere is not one). */
 export declare function isValueCapError(e: unknown): boolean;
 /** Pull reader over one JSON document (E3, D-185): the caller walks objects and arrays itself, same scanner and caps as
  *  streamJsonArray. Consume each value (value() or skip()) before the next nextKey()/nextItem(). Throws like streamJsonArray. */

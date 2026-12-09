@@ -100,6 +100,14 @@ describe("JsonReader", () => {
     expect(isValueCapError(await caught(reader("[1,").value(100)))).toBe(false);
     expect(isValueCapError(await caught(reader("[1 2]").value(100)))).toBe(false);
     expect(isValueCapError(new Error("value larger than 5 bytes"))).toBe(false);
+    // same code and same text, built by hand: not a cap error (the marker is on the instance, not the text)
+    const e1b = c1 as MiravizError;
+    const twin = new MiravizError(e1b.diagnostics);
+    expect(twin.diagnostics).toEqual(e1b.diagnostics);
+    expect(isValueCapError(twin)).toBe(false);
+    expect(
+      isValueCapError(new MiravizError("E_PARSE", "invalid JSON: value larger than 5 bytes")),
+    ).toBe(false);
     expect(isValueCapError(undefined)).toBe(false);
     expect(isValueCapError(new MiravizError("E_FILE_TOO_LARGE", "value larger than 5 bytes"))).toBe(
       false,

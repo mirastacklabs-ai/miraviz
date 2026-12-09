@@ -7972,11 +7972,14 @@ var MAX_ELEMENT_BYTES = 128 * 1024 * 1024;
 var MAX_ELEMENT_VALUES = 1 << 24;
 var BYTES_CAP = "value larger than ";
 var UNITS_CAP = "value holds more than ";
+var capErrors = /* @__PURE__ */ new WeakSet();
 function isValueCapError(e2) {
-  if (!(e2 instanceof MiravizError)) return false;
-  const d = e2.diagnostics[0];
-  if (d === void 0 || d.code !== "E_PARSE") return false;
-  return d.message.startsWith(`invalid JSON: ${BYTES_CAP}`) || d.message.startsWith(`invalid JSON: ${UNITS_CAP}`);
+  return e2 instanceof MiravizError && capErrors.has(e2);
+}
+function capError(detail) {
+  const e2 = parseError(detail);
+  capErrors.add(e2);
+  return e2;
 }
 var clip = (s, n = 100) => s.length > n ? `${s.slice(0, n)}\u2026` : s;
 function parseError(detail) {
@@ -8069,9 +8072,9 @@ var Source = class {
     let inStr = false;
     let esc = false;
     let started = false;
-    const tooBig = () => parseError(`${BYTES_CAP}${limit} bytes`);
+    const tooBig = () => capError(`${BYTES_CAP}${limit} bytes`);
     let units = 0;
-    const tooMany = () => parseError(`${UNITS_CAP}${MAX_ELEMENT_VALUES} value units (objects count 4)`);
+    const tooMany = () => capError(`${UNITS_CAP}${MAX_ELEMENT_VALUES} value units (objects count 4)`);
     for (; ; ) {
       const buf = this.buf;
       let p = this.pos;
@@ -16302,7 +16305,7 @@ async function expect(r, c) {
   if (await r.peek() !== c) throw changed();
   await r.enter();
 }
-async function seek(r, profilesAt, ord) {
+async function seek(r, profilesAt, ord, name) {
   await expect(r, "{");
   for (let i = 0; ; i++) {
     const key = await r.nextKey(MAX_MEMBER_BYTES);
@@ -16319,6 +16322,7 @@ async function seek(r, profilesAt, ord) {
       const k = await r.nextKey(MAX_MEMBER_BYTES);
       if (k === void 0) throw changed();
       if (j === ord) {
+        if (k !== name) throw changed();
         await expect(r, "[");
         return;
       }
@@ -16332,10 +16336,10 @@ async function nextOf(r) {
 }
 async function parseStreamed(opts) {
   const reread = opts.reread;
-  const open8 = async (at2, profilesAt) => {
+  const open8 = async (at2, profilesAt, name) => {
     const r = new JsonReader(reread(), { maxBytes: opts.maxBytes });
     try {
-      await seek(r, profilesAt, at2.ord);
+      await seek(r, profilesAt, at2.ord, name);
     } catch (e2) {
       await r.close();
       throw e2;
@@ -16364,10 +16368,10 @@ async function parseStreamed(opts) {
     }
     const step = sampledStep(ft, col, unit, scale4, w !== void 0);
     if (s.count > 0) {
-      const rs = await open8(s, head.profilesAt);
+      const rs = await open8(s, head.profilesAt, "samples");
       let rw;
       try {
-        if (w !== void 0) rw = await open8(w, head.profilesAt);
+        if (w !== void 0) rw = await open8(w, head.profilesAt, "weights");
         for (let i = 0; i < s.count; i++) {
           const st = await nextOf(rs);
           step(i, st, rw === void 0 ? void 0 : await nextOf(rw));
@@ -16384,7 +16388,7 @@ async function parseStreamed(opts) {
     if (evs === void 0 || evs === "other") throw bad6("evented profile has no events");
     const ev = eventedStep(ft, col, unit, scale4);
     if (evs.count > 0) {
-      const re = await open8(evs, head.profilesAt);
+      const re = await open8(evs, head.profilesAt, "events");
       try {
         for (let i = 0; i < evs.count; i++) ev.step(i, await nextOf(re));
         if (await re.nextItem()) throw changed();
@@ -18657,7 +18661,7 @@ import { constants as constants7 } from "fs";
 import { open as open6, realpath as realpath3 } from "fs/promises";
 import { isAbsolute as isAbsolute6, relative as relative7, resolve as resolve12, sep as sep7 } from "path";
 var HEAD_BYTES = 65536;
-var READ_CHUNK = 65536;
+var READ_CHUNK = 256 * 1024;
 function supportedFormats() {
   return ADAPTERS.map((a) => a.format).join(", ");
 }
@@ -18671,13 +18675,22 @@ var parseStream = async (format2, input, opts) => {
   return adapter.parse(countBytes(input, opts.maxBytes), opts);
 };
 async function* readFrom(fh) {
-  let pos = 0;
-  for (; ; ) {
+  const next = (at2) => {
     const buf = Buffer.allocUnsafe(READ_CHUNK);
-    const { bytesRead } = await fh.read(buf, 0, READ_CHUNK, pos);
-    if (bytesRead === 0) return;
-    pos += bytesRead;
-    yield buf.subarray(0, bytesRead);
+    return fh.read(buf, 0, READ_CHUNK, at2).then(({ bytesRead }) => ({ buf, n: bytesRead }));
+  };
+  let pos = 0;
+  let pending = next(pos);
+  try {
+    for (; ; ) {
+      const { buf, n } = await pending;
+      if (n === 0) return;
+      pos += n;
+      pending = next(pos);
+      yield buf.subarray(0, n);
+    }
+  } finally {
+    await pending.catch(() => void 0);
   }
 }
 var isUp = (rel) => rel === ".." || rel.startsWith(".." + sep7) || isAbsolute6(rel);

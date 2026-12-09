@@ -24,16 +24,21 @@ export const MAX_ELEMENT_VALUES = 1 << 24;
 const BYTES_CAP = "value larger than ";
 const UNITS_CAP = "value holds more than ";
 
-/** True for the D-129 value caps ("value larger than N bytes", "value holds more than N value units"): the only
- *  errors a caller may answer by reading the same input another way (speedscope, D-185). */
+/** The D-129 value-cap errors this module has made. A marker on the instance, not on its text or its serialized
+ *  form, so an error built by hand with the same message is not one. */
+const capErrors = new WeakSet<MiravizError>();
+
+/** True for the D-129 value caps ("value larger than N bytes", "value holds more than N value units") raised by this
+ *  module's scanner, and nothing else: the only errors a caller may answer by reading the same input another way
+ *  (speedscope, D-185). */
 export function isValueCapError(e: unknown): boolean {
-  if (!(e instanceof MiravizError)) return false;
-  const d = e.diagnostics[0];
-  if (d === undefined || d.code !== "E_PARSE") return false;
-  return (
-    d.message.startsWith(`invalid JSON: ${BYTES_CAP}`) ||
-    d.message.startsWith(`invalid JSON: ${UNITS_CAP}`)
-  );
+  return e instanceof MiravizError && capErrors.has(e);
+}
+
+function capError(detail: string): MiravizError {
+  const e = parseError(detail);
+  capErrors.add(e);
+  return e;
 }
 
 const clip = (s: string, n = 100): string => (s.length > n ? `${s.slice(0, n)}…` : s);
@@ -139,10 +144,10 @@ class Source {
     let inStr = false;
     let esc = false;
     let started = false;
-    const tooBig = (): MiravizError => parseError(`${BYTES_CAP}${limit} bytes`);
+    const tooBig = (): MiravizError => capError(`${BYTES_CAP}${limit} bytes`);
     let units = 0;
     const tooMany = (): MiravizError =>
-      parseError(`${UNITS_CAP}${MAX_ELEMENT_VALUES} value units (objects count 4)`);
+      capError(`${UNITS_CAP}${MAX_ELEMENT_VALUES} value units (objects count 4)`);
     for (;;) {
       const buf = this.buf;
       let p = this.pos;

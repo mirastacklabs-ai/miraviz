@@ -12,15 +12,20 @@ const streamed = (t: string, size = 5) =>
 const outcome = (p: Promise<unknown>) =>
   p.then(
     (r) => JSON.stringify(r),
-    (e: { diagnostics: Array<{ code: string }> }) => `E:${e.diagnostics[0]?.code}`,
+    (e: { diagnostics: Array<{ code: string; message: string }> }) =>
+      `E:${e.diagnostics[0]?.code}:${e.diagnostics[0]?.message}`,
   );
-/** Both modes must give the same result (byte for byte) or the same error code. */
-async function same(text: string): Promise<string> {
+/** Both modes must give the same result (byte for byte) or the same error (code and text). */
+async function same(text: string, codeOnly = false): Promise<string> {
   const a = await outcome(whole(text));
   const b = await outcome(streamed(text));
-  expect(b).toBe(a);
+  // JSON syntax errors are worded by JSON.parse over a different span (the profile vs one element) and by the
+  // reader without the path; their code is the contract.
+  if (codeOnly) expect(b.split(":", 2).join(":")).toBe(a.split(":", 2).join(":"));
+  else expect(b).toBe(a);
   return a;
 }
+const SYNTAX = ["malformed JSON inside an unused events", "missing comma"];
 const j = JSON.stringify;
 const prof = (extra: object = {}) => ({
   type: "sampled",
@@ -204,12 +209,14 @@ describe("streamed mode hostile input", () => {
     ],
     ["profile not an object", j({ shared: sh, profiles: [5] })],
     ["root not an object", "[1,2]"],
+    ["root a string", '"x"'],
+    ["root an object that is not speedscope", '{"a":[1,{"b":2}]}'],
     ["root a scalar", "7"],
     ["truncated", `{"shared":${j(sh)},"profiles":[{"type":"sampled","samples":[[0],`],
     ["missing comma", `{"shared":${j(sh)} "profiles":[]}`],
   ];
   it.each(cases)("E_PARSE in both modes: %s", async (name, text) => {
-    expect(await same(text)).toBe("E:E_PARSE");
+    expect(await same(text, SYNTAX.includes(name))).toMatch(/^E:E_PARSE:/);
     if (name === "a long type") {
       const e = await streamed(text).catch((x: { diagnostics: Array<{ message: string }> }) => x);
       expect(
@@ -314,5 +321,28 @@ describe("streamed mode trigger", () => {
     expect((e as { diagnostics: Array<{ code: string }> }).diagnostics[0]?.code).toBe(
       "E_FILE_TOO_LARGE",
     );
+  });
+});
+
+describe("streamed mode: pass 2 checks the member it seeks to (Q01)", () => {
+  const fr = JSON.stringify(frames);
+  const mk = (a: string, b: string) =>
+    `{"shared":{"frames":${fr}},"profiles":[{"type":"sampled","unit":"none","${a}":[[0],[1]],"${b}":[1,2]}]}`;
+  const run = async (first: string, second: string) => {
+    let n = 0;
+    const reread = () => chunks(++n === 1 ? first : second, 9);
+    return outcome(forced.parse(chunks(first, 9), { ...OPTS, reread }));
+  };
+  it("a different key at the recorded ordinal is E_PARSE changed", async () => {
+    const r = await run(mk("samples", "weights"), mk("foo", "weights"));
+    expect(r).toMatch(/^E:E_PARSE:.*changed while it was read/);
+  });
+  it("swapped samples and weights with the same counts is E_PARSE changed", async () => {
+    const swapped = `{"shared":{"frames":${fr}},"profiles":[{"type":"sampled","unit":"none","weights":[[0],[1]],"samples":[1,2]}]}`;
+    const r = await run(mk("samples", "weights"), swapped);
+    expect(r).toMatch(/^E:E_PARSE:.*changed while it was read/);
+  });
+  it("an unchanged input is fine", async () => {
+    expect(await run(mk("samples", "weights"), mk("samples", "weights"))).not.toMatch(/^E:/);
   });
 });

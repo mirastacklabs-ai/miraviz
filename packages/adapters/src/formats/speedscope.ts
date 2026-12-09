@@ -443,7 +443,7 @@ async function expect(r: JsonReader, c: "{" | "["): Promise<void> {
 }
 
 /** Pass 2: a fresh reader, moved to just inside the array at member `ord` of profile 0 (skipping what precedes). */
-async function seek(r: JsonReader, profilesAt: number, ord: number): Promise<void> {
+async function seek(r: JsonReader, profilesAt: number, ord: number, name: string): Promise<void> {
   await expect(r, "{");
   for (let i = 0; ; i++) {
     const key = await r.nextKey(MAX_MEMBER_BYTES);
@@ -460,6 +460,7 @@ async function seek(r: JsonReader, profilesAt: number, ord: number): Promise<voi
       const k = await r.nextKey(MAX_MEMBER_BYTES);
       if (k === undefined) throw changed();
       if (j === ord) {
+        if (k !== name) throw changed();
         await expect(r, "[");
         return;
       }
@@ -476,10 +477,10 @@ async function nextOf(r: JsonReader): Promise<JsonValue> {
 
 async function parseStreamed(opts: ParseOptions): Promise<ParsedDataset> {
   const reread = opts.reread as () => AsyncIterable<Uint8Array>;
-  const open = async (at: ArrayAt, profilesAt: number): Promise<JsonReader> => {
+  const open = async (at: ArrayAt, profilesAt: number, name: string): Promise<JsonReader> => {
     const r = new JsonReader(reread(), { maxBytes: opts.maxBytes });
     try {
-      await seek(r, profilesAt, at.ord);
+      await seek(r, profilesAt, at.ord, name);
     } catch (e) {
       await r.close();
       throw e;
@@ -509,10 +510,10 @@ async function parseStreamed(opts: ParseOptions): Promise<ParsedDataset> {
     }
     const step = sampledStep(ft, col, unit, scale, w !== undefined);
     if (s.count > 0) {
-      const rs = await open(s, head.profilesAt);
+      const rs = await open(s, head.profilesAt, "samples");
       let rw: JsonReader | undefined;
       try {
-        if (w !== undefined) rw = await open(w, head.profilesAt);
+        if (w !== undefined) rw = await open(w, head.profilesAt, "weights");
         for (let i = 0; i < s.count; i++) {
           const st = await nextOf(rs);
           step(i, st, rw === undefined ? undefined : await nextOf(rw));
@@ -529,7 +530,7 @@ async function parseStreamed(opts: ParseOptions): Promise<ParsedDataset> {
     if (evs === undefined || evs === "other") throw bad("evented profile has no events");
     const ev = eventedStep(ft, col, unit, scale);
     if (evs.count > 0) {
-      const re = await open(evs, head.profilesAt);
+      const re = await open(evs, head.profilesAt, "events");
       try {
         for (let i = 0; i < evs.count; i++) ev.step(i, await nextOf(re));
         if (await re.nextItem()) throw changed();
