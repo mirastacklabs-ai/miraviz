@@ -99,8 +99,8 @@ Status legend: ⬜ todo · 🟡 in progress · 🔍 in review · ✅ done · ⛔
 | D5 | M9 | Release 0.2.0 (**user approves publish**) | sonnet | 1 | D4 | — | Wed 09 Dec | ✅ | [#65](https://github.com/mirastacklabs-ai/miraviz/pull/65), [#66](https://github.com/mirastacklabs-ai/miraviz/pull/66); npm 0.2.0 |
 | E1 | M10 | Tag `v0.1.0` on the 0.1.0 release commit `14574ec` (D-183) | haiku | 0.1 | — | — | Wed 09 Dec | ✅ | tag `v0.1.0` |
 | E2 | M10 | Profile snapshots store each distinct stack once; old snapshots still load (D-183) | opus | 3 | — | — | Wed 09 Dec | ✅ | [#68](https://github.com/mirastacklabs-ai/miraviz/pull/68) |
-| E3 | M10 | speedscope: stream the sample arrays so inputs past ~16M frame refs are read; all D-115/D-130 bounds kept (D-183) | opus | 3 | — | — | Wed 09 Dec | 🔍 | [#67](https://github.com/mirastacklabs-ai/miraviz/pull/67) |
-| E4 | M10 | Release 0.3.0 (**user approves publish**) | sonnet | 1 | E2, E3 | — | Thu 10 Dec | ⬜ | |
+| E3 | M10 | speedscope: stream the sample arrays so inputs past ~16M frame refs are read; all D-115/D-130 bounds kept (D-183) | opus | 3 | — | — | Wed 09 Dec | ✅ | [#67](https://github.com/mirastacklabs-ai/miraviz/pull/67) |
+| E4 | M10 | Release 0.3.0 (**user approves publish**) | sonnet | 1 | E2, E3 | — | Thu 10 Dec | 🟡 | |
 
 Bold ETA = milestone complete. Milestone acceptance criteria are in [plan.md §13](plan.md#13-milestones-each--prs-with-green-ci-acceptance-criteria-in-bold).
 
@@ -173,6 +173,7 @@ Things a task must pick up from earlier work. Repeat the relevant lines in each 
 
 | Date | Change |
 |---|---|
+| 2026-12-09 | E3 merged (#67, D-185) after merging E2 into it (173 files, 3769 tests; CI green). Review fixes: pass 2 checks the member key, typed cap-error marker, `parseFile` read-ahead (measured: pprof 0.74→0.82 s, CSV 2.22→2.29 s, NDJSON 1.44→1.39 s, noise ±15%). E4 (release 0.3.0) started; publishing waits for user approval. |
 | 2026-12-09 | E2 merged (#68, D-184): profile snapshots are format v2 (names + stacks tables, hard read bounds, duplicates rejected); v1 snapshots load byte-identically (gallery 14/14 identical); profiles integration 18/18. Review: no P0/P1; Q01–Q04 fixed. Open P3: the `parseFile` path (parse.ts) still gives the old suggestion for a snapshot version error (E2 Q03 fixed only `readSnapshot`). E3 (#67) review: no P0/P1; Q01, Q02, Q05, Q07, Q08 fixed (Q03, Q04, Q06 accepted); now merging main. |
 | 2026-12-09 | User approved the follow-ups (D-183): new milestone M10. E1 `v0.1.0` tag pushed (on `14574ec`, no GitHub release). E2 and E3 started (Opus plans, Sonnet implements); E4 release 0.3.0 after them, ETA Thu 10 Dec. |
 | 2026-12-06 | Baseline: parallel agent execution, 4 lanes, target finish Wed 16 Dec 2026. |
