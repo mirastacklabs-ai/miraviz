@@ -16,12 +16,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { canonicalJson } from "@miraviz/core";
-import type { Dataset, SnapshotFile } from "@miraviz/core";
+import type { Dataset, SerializedDataset, SnapshotFile } from "@miraviz/core";
 import {
   deserializeDataset,
   parseSnapshotBytes,
   readSnapshot,
   serializeDataset,
+  snapshotFormatOf,
   snapshotPath,
   writeSnapshot,
 } from "../src/index.js";
@@ -54,7 +55,7 @@ const PROV_OF: Record<string, object> = {
 };
 const wrap = (data: unknown): SnapshotFile =>
   ({
-    miravizSnapshot: 1,
+    miravizSnapshot: snapshotFormatOf(data as SerializedDataset),
     miravizVersion: "0.0.0",
     spec: { file: "a/x.miraviz.json", dataId: "latency" },
     provenance: { ...prov, ...PROV_OF[(data as { kind: string }).kind] },

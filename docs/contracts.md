@@ -142,6 +142,12 @@ export interface ProtoField { field: number; wireType: 0 | 1 | 2 | 5; value: big
 export interface ProtoReader { next(): ProtoField | null; pos: number }
 export declare function protoReader(buf: Uint8Array): ProtoReader;
 export declare function protoWrite(fields: Array<{ field: number; value: string | bigint | Uint8Array }>): Uint8Array;   // varint/len-delimited only
+
+/** Profile bounds (D-115), exported from core (D-184; `@miraviz/adapters/profile-common` re-exports them): */
+export declare const MAX_STACK_DEPTH: number;        // 100_000
+export declare const MAX_TOTAL_FRAMES: number;       // 2_000_000
+export declare const SAMPLE_FRAME_COST: number;      // 8
+export declare const MAX_FRAME_NAME: number;         // 1024 code points
 ```
 
 ---
@@ -2005,12 +2011,23 @@ Table columns:
 ```ts
 // @miraviz/snapshot
 export interface SerializedSpan extends Omit<Span, 'startNs' | 'endNs'> { startNs: string; endNs: string }   // decimal integer strings
+export type SnapshotFormatVersion = 1 | 2;
+/** Version-2 profile data (D-184): each distinct frame name and each distinct stack once. */
+export interface SerializedProfileData {
+  kind: 'profile';
+  names: string[];                                        // first-seen order while walking `stacks`
+  stacks: number[][];                                     // first-seen order while walking `samples`; indexes into `names`, root first
+  samples: Array<{ stack: number; value: number }>;       // one per in-memory sample; index into `stacks`; values never merged
+  unit: ProfileUnit;
+  truncation: Truncation;
+}
 export type SerializedDataset =
-  | MetricData | LogData | ProfileData
+  | MetricData | LogData | ProfileData          // ProfileData: the version-1 shape, still read as before
+  | SerializedProfileData
   | { kind: 'trace'; spans: SerializedSpan[]; truncation: Truncation };
 
 export interface SnapshotFile {
-  miravizSnapshot: 1;                      // format version; the detection key (plan §5.2)
+  miravizSnapshot: SnapshotFormatVersion;  // format version; the detection key (plan §5.2); 2 iff data is SerializedProfileData (D-184)
   miravizVersion: string;                  // CLI version that wrote it
   spec: { file: string; dataId: string };  // spec path relative to cwd (POSIX), data entry id
   provenance: SourceProvenance;            // §2: source, connector, flavor, query, range, fetchedAt, format
@@ -2021,9 +2038,10 @@ export declare function snapshotPath(cwd: string, specPath: string, dataId: stri
 //   → <cwd>/.miraviz/snapshots/<spec path relative to cwd, POSIX, minus a trailing ".miraviz.json" only>/<dataId>.json
 //   e.g. a/x.miraviz.json → .miraviz/snapshots/a/x/latency.json; a/x.json → .miraviz/snapshots/a/x.json/latency.json
 //   (other extensions are kept, so a/x.json and a/x.miraviz.json never share a directory; b/x.miraviz.json never collides)
-export declare function serializeDataset(d: Dataset): SerializedDataset;
-export declare function deserializeDataset(d: SerializedDataset): Dataset;
-/** E_FILE_NOT_FOUND, E_FILE_TOO_LARGE (MAX_FILE_BYTES), E_PARSE: bad JSON, duplicate keys, miravizSnapshot !== 1, or a
+export declare function serializeDataset(d: Dataset): SerializedDataset;       // profiles are written indexed (SerializedProfileData), D-184
+export declare function deserializeDataset(d: SerializedDataset): Dataset;     // expands SerializedProfileData; samples sharing a stack index share one array
+export declare function snapshotFormatOf(d: SerializedDataset): SnapshotFormatVersion;   // 2 for SerializedProfileData, else 1
+/** E_FILE_NOT_FOUND, E_FILE_TOO_LARGE (MAX_FILE_BYTES), E_PARSE: bad JSON, duplicate keys, miravizSnapshot not 1 or 2, version 2 with non-profile data, or a
  *  structural mismatch with SnapshotFile (checked field by field: types, enums, required keys; label/attr records
  *  built with nullProtoRecord). */
 export declare function readSnapshot(path: string, cwd: string): Promise<SnapshotFile>;   // realpath under cwd else E_PATH (ELOOP too); regular files only (D-32)
@@ -2037,6 +2055,18 @@ export declare function writeSnapshot(path: string, s: SnapshotFile, cwd: string
 // parseSnapshotBytes(bytes, bounds?: SnapshotBounds) takes them from @miraviz/adapters; readSnapshot (source entries) passes none.
 // serializeDataset lives in @miraviz/core (D-35).
 ```
+- **Profile snapshots (version 2, D-184).** Only profile snapshots carry `miravizSnapshot: 2`; every other kind stays 1,
+  byte-identical. Readers accept 1 (any kind; the old profile shape is read as before) and 2 (profile only); any other
+  version is `E_PARSE` "unsupported snapshot format version (expected 1 or 2)". `names` are in first-seen order while
+  walking `stacks`; `stacks` are in first-seen order while walking `samples`, frames root first; every index is an
+  integer, in range and in first-seen order, and every entry is used, so the encoding is canonical. Hard bounds on every
+  read path (source and file entries), each checked before the allocation or walk it limits, each `E_PARSE` with a
+  pointer: `names` ≤ MAX_TOTAL_FRAMES entries of ≤ 2·MAX_FRAME_NAME+1 UTF-16 units; `stacks` ≤ MAX_TOTAL_FRAMES /
+  SAMPLE_FRAME_COST (250 000) entries of ≤ MAX_STACK_DEPTH indexes with Σ(length + SAMPLE_FRAME_COST) ≤ MAX_TOTAL_FRAMES;
+  `samples` ≤ 250 000 entries with Σ over samples of (its stack's length + SAMPLE_FRAME_COST) ≤ MAX_TOTAL_FRAMES (the
+  expansion bound). File entries also apply `cutFrameName` to `names` (flagged `maxFrameNameLength`); depth and budget
+  overruns are `E_PARSE`, not the D-145 cut, because fetch never writes them. Older builds reject version 2 with their
+  existing `E_PARSE`.
 - Snapshots never contain secrets: `provenance` has the source **name** only, never the URL, headers or env values.
 - A snapshot is found by path (spec path + data id). Its `spec.file` and `spec.dataId` must match the spec being
   validated or rendered, else `E_NO_SNAPSHOT` "snapshot was fetched for a different spec or entry" (D-65). Only a missing file (ENOENT) counts as not fetched; other read failures are `E_PATH`. `render` and `validate` use the
@@ -2299,7 +2329,7 @@ export declare function fnv1a32(s: string): number;
 - **Ordering:** label keys sorted; series sorted by canonical label string (`{k="v",…}`, keys sorted, values escaped
   as JSON strings); log entries ts desc (stable); spans pre-order (§5.7); flame children by name; label/service lists
   as defined in §5.4; data entries and panels in spec order (JSON key order of the spec file); diagnostics per §5.6;
-  SVG attributes sorted. Every comparison is by UTF-16 code units, never by locale.
+  SVG attributes sorted; profile snapshot `names`/`stacks`: first-seen order (§7). Every comparison is by UTF-16 code units, never by locale.
 - **Hashing:** FNV-1a 32-bit over UTF-16 code units, for colour picks only.
 - **HTML:** fixed template (§5.8) with no generation timestamp, no random ids (ids derive from panel ids), and generator
   meta = version only. ECharts is pinned to an exact version (no `^`/`~`) and has `animation: false`.

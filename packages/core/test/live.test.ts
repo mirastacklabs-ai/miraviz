@@ -467,6 +467,10 @@ describe("saveSnapshot (all or nothing)", () => {
     });
     const cpu = JSON.parse(readFileSync(join(snapDir(), "cpu.json"), "utf8"));
     expect(cpu.provenance.range).toBeNull();
+    // D-184: a saved profile is an indexed (version 2) snapshot; the other kinds stay version 1.
+    expect(cpu.miravizSnapshot).toBe(2);
+    expect(Array.isArray(cpu.data.names)).toBe(true);
+    expect(errs.miravizSnapshot).toBe(1);
     const html = readFileSync(join(cwd, "s.html"), "utf8");
     const page = rec.pages.at(-1)!;
     expect(page.mode).toBe("snapshot");

@@ -66,3 +66,22 @@ export const DISCOVER_KINDS: Readonly<Record<ConnectorType, readonly DiscoverKin
     pyroscope: Object.freeze(["profile-types", "labels", "label-values"]),
     "pprof-http": Object.freeze(["profile-types"]),
   } satisfies Record<ConnectorType, readonly DiscoverKind[]>);
+
+/** Deepest stack kept from any profile format (frames). A deeper stack is cut to its root-most frames and flagged
+ *  with `STACK_DEPTH_TRUNCATION` (plan §5.3, D-115). */
+export const MAX_STACK_DEPTH = 100_000;
+
+/** Frame budget of one profile: every kept (distinct) sample costs its kept stack length plus SAMPLE_FRAME_COST
+ *  (after inlined-line expansion). A new sample past the budget is dropped and flagged with `maxStackDepth`; later
+ *  samples only merge into kept ones (D-115). */
+export const MAX_TOTAL_FRAMES = 2_000_000;
+
+/** Fixed budget charge per kept sample, for the per-sample overhead (object, array) beyond its frames (D-115). */
+export const SAMPLE_FRAME_COST = 8;
+
+/** Longest frame name kept, in code points. A longer name keeps its first MAX_FRAME_NAME code points plus "…" and
+ *  flags `maxFrameNameLength` (D-115). */
+export const MAX_FRAME_NAME = 1024;
+
+/** Longest frame name in a version-2 profile snapshot, in UTF-16 units: MAX_FRAME_NAME astral code points plus "…" (D-184). */
+export const SNAPSHOT_MAX_NAME_UNITS = 2 * MAX_FRAME_NAME + 1;

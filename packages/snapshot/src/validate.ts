@@ -2,7 +2,11 @@
 // Records keyed by untrusted strings (labels, attrs) are rebuilt with nullProtoRecord.
 import {
   MAX_MS,
+  MAX_STACK_DEPTH,
+  MAX_TOTAL_FRAMES,
   MiravizError,
+  SAMPLE_FRAME_COST,
+  SNAPSHOT_MAX_NAME_UNITS,
   canonicalJson,
   checkQueryShape,
   nullProtoRecord,
@@ -20,8 +24,10 @@ import type {
   QueryObject,
   ResolvedRangeJson,
   SerializedDataset,
+  SerializedProfileData,
   SerializedSpan,
   SnapshotFile,
+  SnapshotFormatVersion,
   SourceProvenance,
   Truncation,
 } from "@miraviz/core";
@@ -317,6 +323,75 @@ function samples(
   return out;
 }
 
+/** D-184 hard bounds on a version-2 profile, on every read path. */
+const MAX_V2_STACKS = Math.floor(MAX_TOTAL_FRAMES / SAMPLE_FRAME_COST);
+const MAX_V2_SAMPLES = MAX_V2_STACKS;
+
+/** A version-2 profile (D-184): names, then stacks (each charged before its elements are read), then samples (each
+ *  charged by its stack's length, the expansion bound), then every entry must be used, in first-seen order. */
+function indexedProfile(
+  o: Obj,
+  p: string,
+  b: SnapshotBounds | undefined,
+  cuts: ProfileCuts,
+): Pick<SerializedProfileData, "names" | "stacks" | "samples"> {
+  const np = at(p, "names");
+  const rawNames = arr(o["names"], np);
+  if (rawNames.length > MAX_TOTAL_FRAMES) fail(np, `has more than ${MAX_TOTAL_FRAMES} entries`);
+  const names = rawNames.map((n, i) => {
+    const name = str(n, at(np, i), SNAPSHOT_MAX_NAME_UNITS);
+    if (b === undefined) return name;
+    const c = b.cutFrameName(name);
+    if (c !== name) cuts.name = true;
+    return c;
+  });
+  const sp = at(p, "stacks");
+  const rawStacks = arr(o["stacks"], sp);
+  if (rawStacks.length > MAX_V2_STACKS) fail(sp, `has more than ${MAX_V2_STACKS} entries`);
+  let budget = MAX_TOTAL_FRAMES;
+  let nextName = 0;
+  const lens: number[] = [];
+  const stacks = rawStacks.map((st, i) => {
+    const stp = at(sp, i);
+    const a = arr(st, stp);
+    if (a.length > MAX_STACK_DEPTH) fail(stp, `has more than ${MAX_STACK_DEPTH} entries`);
+    if (a.length + SAMPLE_FRAME_COST > budget) fail(stp, "exceeds the profile frame budget");
+    budget -= a.length + SAMPLE_FRAME_COST;
+    lens.push(a.length);
+    return a.map((k, j) => {
+      const kp = at(stp, j);
+      const n = int(k, kp);
+      if (n < 0 || n >= names.length) fail(kp, "is not a valid name index");
+      if (n > nextName) fail(kp, "is out of first-seen order");
+      if (n === nextName) nextName++;
+      return n;
+    });
+  });
+  if (nextName !== names.length) fail(np, `entry ${nextName} is not used by any stack`);
+  const mp = at(p, "samples");
+  const rawSamples = arr(o["samples"], mp);
+  if (rawSamples.length > MAX_V2_SAMPLES) fail(mp, `has more than ${MAX_V2_SAMPLES} entries`);
+  let sampleBudget = MAX_TOTAL_FRAMES;
+  let nextStack = 0;
+  const samples = rawSamples.map((s, i) => {
+    const smp = at(mp, i);
+    const so = obj(s, smp, ["stack", "value"]);
+    const kp = at(smp, "stack");
+    const k = int(so["stack"], kp);
+    if (k < 0 || k >= stacks.length) fail(kp, "is not a valid stack index");
+    if (k > nextStack) fail(kp, "is out of first-seen order");
+    if (k === nextStack) nextStack++;
+    const cost = (lens[k] as number) + SAMPLE_FRAME_COST;
+    if (cost > sampleBudget) fail(smp, "exceeds the profile frame budget");
+    sampleBudget -= cost;
+    const value = num(so["value"], at(smp, "value"));
+    if (value < 0) fail(at(smp, "value"), "must not be negative");
+    return { stack: k, value };
+  });
+  if (nextStack !== stacks.length) fail(sp, `entry ${nextStack} is not used by any sample`);
+  return { names, stacks, samples };
+}
+
 /** Spans under the trace caps (first `maxTracesPerSearch` traces in file order, first `maxSpansPerTrace` spans of
  *  each): a span over a cap is skipped before it is validated or copied. */
 function spans(
@@ -352,7 +427,12 @@ function spans(
   return out;
 }
 
-function data(v: unknown, p: string, b?: SnapshotBounds): SerializedDataset {
+function data(
+  v: unknown,
+  p: string,
+  b?: SnapshotBounds,
+  version: SnapshotFormatVersion = 1,
+): SerializedDataset {
   if (typeof v !== "object" || v === null || Array.isArray(v)) return fail(p, "must be an object");
   const kind = oneOf((v as Obj)["kind"], at(p, "kind"), [
     "metric",
@@ -420,6 +500,19 @@ function data(v: unknown, p: string, b?: SnapshotBounds): SerializedDataset {
       return { kind, spans: kept, truncation: mergeTruncation(own, hits) };
     }
     case "profile": {
+      if (version === 2) {
+        const o2 = obj(v, p, ["kind", "names", "stacks", "samples", "unit", "truncation"]);
+        const own2 = truncation(o2["truncation"], at(p, "truncation"));
+        const cuts2: ProfileCuts = { depth: false, name: false };
+        const t = indexedProfile(o2, p, b, cuts2);
+        const added2 = b !== undefined ? b.profileTruncation(false, cuts2.name).hits : [];
+        return {
+          kind,
+          ...t,
+          unit: oneOf(o2["unit"], at(p, "unit"), PROFILE_UNITS),
+          truncation: mergeTruncation(own2, added2),
+        };
+      }
       const o = obj(v, p, ["kind", "samples", "unit", "truncation"]);
       const own = truncation(o["truncation"], at(p, "truncation"));
       const cuts: ProfileCuts = { depth: false, name: false };
@@ -532,13 +625,16 @@ function provenance(v: unknown, p: string): SourceProvenance {
 /** Throws `Bad` (internal); callers convert it to E_PARSE. */
 function snapshot(v: unknown, b?: SnapshotBounds): SnapshotFile {
   const o = obj(v, "", ["miravizSnapshot", "miravizVersion", "spec", "provenance", "data"]);
-  if (o["miravizSnapshot"] !== 1)
-    fail("/miravizSnapshot", "unsupported snapshot format version (expected 1)");
+  const version = o["miravizSnapshot"];
+  if (version !== 1 && version !== 2)
+    fail("/miravizSnapshot", "unsupported snapshot format version (expected 1 or 2)");
+  if (version === 2 && (o["data"] as { kind?: unknown } | null)?.kind !== "profile")
+    fail("/miravizSnapshot", "format version 2 is only for profile data");
   const sp = obj(o["spec"], "/spec", ["file", "dataId"]);
   const dataId = str(sp["dataId"], "/spec/dataId", 48, 1);
   if (!ID.test(dataId)) fail("/spec/dataId", "must be a kebab-case id");
   const prov = provenance(o["provenance"], "/provenance");
-  const d = data(o["data"], "/data", b);
+  const d = data(o["data"], "/data", b, version as SnapshotFormatVersion);
   if (!KINDS_OF_CONNECTOR[prov.connector].includes(d.kind)) {
     fail("/provenance/connector", `${prov.connector} does not produce ${d.kind} data`);
   }
@@ -546,7 +642,7 @@ function snapshot(v: unknown, b?: SnapshotBounds): SnapshotFile {
     fail("/provenance/format", `${prov.format} does not produce ${d.kind} data`);
   }
   return {
-    miravizSnapshot: 1,
+    miravizSnapshot: version as SnapshotFormatVersion,
     miravizVersion: str(o["miravizVersion"], "/miravizVersion", 64, 1),
     spec: { file: str(sp["file"], "/spec/file", 1024, 1), dataId },
     provenance: prov,

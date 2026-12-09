@@ -289,6 +289,45 @@ describe("fetch: success", () => {
     ).toBeNull();
   });
 
+  it("D-184: a fetched profile is a deterministic version-2 snapshot without secrets", async () => {
+    setup(
+      spec({
+        data: { pf: { source: "pprof", query: { profile: "heap" } } },
+        panels: [
+          { id: "p1", title: "P", intent: "trend", data: "pf", chart: "line", rationale: "r" },
+        ],
+      }),
+    );
+    const pf = join(cwd, ".miraviz/snapshots/s/pf.json");
+    const rich: Dataset = {
+      kind: "profile",
+      samples: [
+        { stack: ["main", "a"], value: 1 },
+        { stack: ["main", "b"], value: 2 },
+        { stack: ["main", "a"], value: 3 },
+      ],
+      unit: "count",
+      truncation: NONE,
+    };
+    const run1 = await exec(["fetch", "s.miraviz.json"], { h: () => ok(rich, "pprof") });
+    expect(run1.code).toBe(0);
+    const first = readFileSync(pf);
+    const run2 = await exec(["fetch", "s.miraviz.json"], { h: () => ok(rich, "pprof") });
+    expect(run2.code).toBe(0);
+    expect(readFileSync(pf).equals(first)).toBe(true);
+    const text = first.toString("utf8");
+    const parsed = JSON.parse(text);
+    expect(parsed.miravizSnapshot).toBe(2);
+    expect(parsed.data.names).toEqual(["main", "a", "b"]);
+    expect(parsed.data.stacks).toEqual([
+      [0, 1],
+      [0, 2],
+    ]);
+    expect(text).not.toContain(SECRET);
+    expect(text).not.toContain("app.test");
+    expect((await readSnapshot(pf, cwd)).data.kind).toBe("profile");
+  });
+
   it("spec without time works when only pprof-http entries exist (D-12)", async () => {
     const s = spec({ data: { pf: { source: "pprof", query: { profile: "cpu", seconds: 5 } } } });
     delete s["time"];
