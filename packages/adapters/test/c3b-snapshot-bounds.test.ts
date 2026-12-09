@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { FILE_LIMITS, MAX_FILE_BYTES, canonicalJson } from "@miraviz/core";
+import { FILE_LIMITS, MAX_FILE_BYTES, canonicalJson, snapshotFormatOf } from "@miraviz/core";
 import type { FetchLimits, LogData, MetricData, ProfileData, TraceData } from "@miraviz/core";
 import { parseFile, parseStream } from "../src/index.js";
 import {
@@ -31,7 +31,7 @@ const PROV: Record<string, object> = {
 };
 function snapshot(data: { kind: string } & Record<string, unknown>): string {
   return canonicalJson({
-    miravizSnapshot: 1,
+    miravizSnapshot: snapshotFormatOf(data as never),
     miravizVersion: "0.0.0",
     spec: { file: "s.miraviz.json", dataId: "d" },
     provenance: {

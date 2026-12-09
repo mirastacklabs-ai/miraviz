@@ -13,7 +13,7 @@ import type {
   SnapshotFile,
 } from "../contracts/index.js";
 import { MiravizError, isMiravizError } from "../errors.js";
-import { serializeDataset } from "../serialize.js";
+import { serializeDataset, snapshotFormatOf } from "../serialize.js";
 import { buildLivePanel } from "./live-build.js";
 import {
   checkRequest,
@@ -219,8 +219,9 @@ export async function liveSaveSnapshot(
     if (l?.source === undefined || e === undefined || !("source" in e)) continue;
     const { name, def, format, timeless } = l.source;
     const flavor = (def as { flavor?: string }).flavor;
+    const data = serializeDataset(l.dataset);
     const file = {
-      miravizSnapshot: 1,
+      miravizSnapshot: snapshotFormatOf(data),
       miravizVersion: deps.version,
       spec: { file: specFile, dataId: id },
       provenance: {
@@ -233,7 +234,7 @@ export async function liveSaveSnapshot(
         fetchedAt,
         format,
       },
-      data: serializeDataset(l.dataset),
+      data,
     } as unknown as SnapshotFile;
     const target = resolve(deps.snapshots.path(cwd, specAbs, id));
     outputs.push({

@@ -3,9 +3,10 @@ import { readFileSync, readdirSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { FILE_LIMITS, protoReader } from "../../../packages/core/src/index.js";
+import { FILE_LIMITS, deserializeDataset, protoReader } from "../../../packages/core/src/index.js";
 import type { ProfileData } from "../../../packages/core/src/index.js";
 import { pprofAdapter } from "../../../packages/adapters/src/index.js";
+import { parseSnapshotBytes } from "../../../packages/snapshot/src/index.js";
 import { buildFlameTree } from "../../../packages/render-flame/src/index.js";
 import {
   FULL,
@@ -35,8 +36,18 @@ interface Snap {
   data: { kind: string; unit: string; samples: Array<{ stack: string[]; value: number }> };
 }
 let cwd: string;
-const snap = (spec: string, id: string): Snap =>
-  JSON.parse(readFileSync(join(cwd, ".miraviz/snapshots", spec, `${id}.json`), "utf8")) as Snap;
+const snapPath = (spec: string, id: string): string =>
+  join(cwd, ".miraviz/snapshots", spec, `${id}.json`);
+/** Reads a snapshot as the product does (validated, version 2 profiles expanded). */
+const snap = (spec: string, id: string): Snap => {
+  const f = parseSnapshotBytes(readFileSync(snapPath(spec, id)));
+  const d = deserializeDataset(f.data) as ProfileData;
+  return {
+    miravizSnapshot: f.miravizSnapshot,
+    provenance: f.provenance,
+    data: { kind: d.kind, unit: d.unit, samples: d.samples },
+  } as unknown as Snap;
+};
 const sum = (s: Snap): number => s.data.samples.reduce((a, x) => a + x.value, 0);
 
 beforeAll(async () => {
@@ -75,7 +86,7 @@ function renderOffline(spec: string, out: string): void {
 d("Pyroscope fetch -> render (needs scripts/it.sh test profiles)", () => {
   it("the snapshot holds exactly the seeded stacks merged over every profile", () => {
     const s = snap("pyro", "cpu");
-    expect(s.miravizSnapshot).toBe(1);
+    expect(s.miravizSnapshot).toBe(2);
     expect(s.provenance).toMatchObject({ source: "pyro", connector: "pyroscope", format: "pprof" });
     expect(s.data.kind).toBe("profile");
     expect(s.data.unit).toBe("cpu-ns");
@@ -86,6 +97,15 @@ d("Pyroscope fetch -> render (needs scripts/it.sh test profiles)", () => {
     }
     expect(merged).toEqual(seededStacks(PROFILE_COUNT));
     expect(sum(s)).toBe(seededTotal(PROFILE_COUNT));
+  });
+
+  it("D-184: the file stores each name and stack once and holds no secret or endpoint", () => {
+    const text = readFileSync(snapPath("pyro", "cpu"), "utf8");
+    const raw = JSON.parse(text) as { data: { names: string[]; stacks: number[][] } };
+    expect(new Set(raw.data.names).size).toBe(raw.data.names.length);
+    expect(new Set(raw.data.stacks.map((x) => x.join(","))).size).toBe(raw.data.stacks.length);
+    expect(text).not.toContain(SECRET);
+    expect(text).not.toContain(endpoints()["pyroscope"] as string);
   });
 
   it("render needs no network: HTML and SVG carry the seeded frames and totals", () => {

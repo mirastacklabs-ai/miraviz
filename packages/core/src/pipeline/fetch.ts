@@ -24,7 +24,7 @@ import type {
 import { MiravizError, isFetchError, isMiravizError } from "../errors.js";
 import { ERROR_CODES } from "../registry.js";
 import { sanitizeText } from "../helpers/text.js";
-import { serializeDataset } from "../serialize.js";
+import { serializeDataset, snapshotFormatOf } from "../serialize.js";
 import { SOURCES_FILE } from "../sources/index.js";
 import { didYouMean, didYouMeanText } from "../spec/did-you-mean.js";
 import { parseSpec } from "../spec/parse-spec.js";
@@ -407,8 +407,9 @@ export async function fetch(
           },
         );
         const flavor = (p.def as { flavor?: string }).flavor;
+        const data = serializeDataset(result.dataset);
         const file: SnapshotFile = {
-          miravizSnapshot: 1,
+          miravizSnapshot: snapshotFormatOf(data),
           miravizVersion: deps.version,
           spec: { file: specFile, dataId: p.id },
           provenance: {
@@ -421,7 +422,7 @@ export async function fetch(
             fetchedAt,
             format: result.format,
           },
-          data: serializeDataset(result.dataset),
+          data,
         };
         const target = deps.snapshots.path(cwd, resolve(cwd, specPath), p.id);
         await checkWriteTarget(cwd, target);

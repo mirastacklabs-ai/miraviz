@@ -400,7 +400,7 @@ describe("profile errors (failure envelope under --json, stderr lines otherwise)
     const r = await exec(["profile", "s.json", "--json"]);
     expect(r.code).toBe(0);
     expect(r.out).toContain('"miraviz-snapshot"');
-    put("bad-s.json", { miravizSnapshot: 2 });
+    put("bad-s.json", { miravizSnapshot: 3 });
     const bad = await exec(["profile", "bad-s.json", "--json"]);
     expect(failure(bad.out).code).toBe("E_PARSE");
     expect(bad.code).toBe(2);
