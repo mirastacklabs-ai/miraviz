@@ -1,7 +1,7 @@
 // C3 review part B (C3a): hostile-input bounds at real sizes. Assertions are structural; the generous test timeouts
 // only guard against the quadratic or unbounded paths these fixtures used to hit.
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { closeSync, mkdtempSync, openSync, rmSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -346,4 +346,33 @@ describe("re-review Q07 FIFO message", () => {
     expect(e.code).toBe("E_FILE_NOT_FOUND");
     expect(e.message).toBe('file "p.csv" not found (not a regular file)');
   }, 10_000);
+});
+
+describe("E3 (D-185) a speedscope file past the whole-profile value cap", () => {
+  let cwd: string;
+  beforeEach(() => {
+    cwd = mkdtempSync(join(tmpdir(), "miraviz-e3-"));
+  });
+  afterEach(() => rmSync(cwd, { recursive: true, force: true }));
+  it("~8.5M one-frame samples (over 2^24 value units) are read through parseFile by streaming", async () => {
+    const n = 8_500_000;
+    const fd = openSync(join(cwd, "big.json"), "w");
+    try {
+      writeSync(
+        fd,
+        `{"$schema":"${SCHEMA}","shared":{"frames":[{"name":"main"}]},"profiles":[{"type":"sampled","unit":"none","samples":[`,
+      );
+      const block = "[0],".repeat(100_000);
+      for (let i = 0; i < n / 100_000 - 1; i++) writeSync(fd, block);
+      writeSync(fd, "[0]".concat(",[0]".repeat(99_999), "]}]}"));
+    } finally {
+      closeSync(fd);
+    }
+    const r = await parseFile("big.json", { cwd, limits: FILE_LIMITS, maxBytes: MAX_FILE_BYTES });
+    expect(r.dataset).toMatchObject({
+      kind: "profile",
+      unit: "count",
+      samples: [{ stack: ["main"], value: n }],
+    });
+  }, 120_000);
 });

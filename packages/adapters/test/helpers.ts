@@ -9,6 +9,21 @@ export async function* chunks(data: Uint8Array | string, size = 7): AsyncGenerat
   for (let i = 0; i < b.length; i += size) yield b.subarray(i, i + size);
 }
 
+/** `reread` for a text: a fresh stream from byte 0 each call, plus how many times it was called. */
+export function rr(
+  text: string,
+  size = 7,
+): { reread: () => AsyncIterable<Uint8Array>; calls: () => number } {
+  let n = 0;
+  return {
+    reread: () => {
+      n++;
+      return chunks(text, size);
+    },
+    calls: () => n,
+  };
+}
+
 export const one = (data: Uint8Array | string): AsyncIterable<Uint8Array> => chunks(data, 1 << 30);
 
 type F = { field: number; value: string | bigint | Uint8Array };

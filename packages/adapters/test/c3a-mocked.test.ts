@@ -1,9 +1,9 @@
 // C3 Q02/Q04 (D-130): the D-115 bounds in speedscope and collapsed, scaled down. The depth cap is mocked to 4,
 // the frame budget to 40 (each new stack costs its length + 8) and the frame table to 6 entries.
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { collapsedAdapter } from "../src/formats/collapsed.js";
-import { speedscopeAdapter } from "../src/formats/speedscope.js";
-import { OPTS, chunks } from "./helpers.js";
+import { createSpeedscopeAdapter, speedscopeAdapter } from "../src/formats/speedscope.js";
+import { OPTS, chunks, rr } from "./helpers.js";
 
 vi.mock("../src/formats/profile-common.js", async (orig) => ({
   ...(await orig<typeof import("../src/formats/profile-common.js")>()),
@@ -16,11 +16,16 @@ type S = { stack: string[]; value: number };
 const SCHEMA = "https://www.speedscope.app/file-format-schema.json";
 const DEPTH = { limit: "maxStackDepth", max: 100_000 }; // profileTruncation reports the real cap
 const frames = ["a", "b", "c", "d", "e", "f"].map((name) => ({ name }));
-const ss = (profile: object, fr: object[] = frames) =>
-  speedscopeAdapter.parse(
-    chunks(JSON.stringify({ $schema: SCHEMA, shared: { frames: fr }, profiles: [profile] }), 13),
-    OPTS,
-  );
+const MODES = [
+  ["whole", speedscopeAdapter, false],
+  ["streamed", createSpeedscopeAdapter({ wholeProfileBytes: 1 }), true],
+] as const;
+let adapter = speedscopeAdapter;
+let streamed = false;
+const ss = (profile: object, fr: object[] = frames) => {
+  const t = JSON.stringify({ $schema: SCHEMA, shared: { frames: fr }, profiles: [profile] });
+  return adapter.parse(chunks(t, 13), streamed ? { ...OPTS, reread: rr(t, 13).reread } : OPTS);
+};
 const col = (text: string) => collapsedAdapter.parse(chunks(text, 5), OPTS);
 const out = (r: { dataset: unknown }) => (r.dataset as { samples: S[] }).samples;
 const code = (p: Promise<unknown>) =>
@@ -29,7 +34,11 @@ const code = (p: Promise<unknown>) =>
     (e: { diagnostics: Array<{ code: string }> }) => e.diagnostics[0]?.code,
   );
 
-describe("speedscope sampled", () => {
+describe.each(MODES)("speedscope sampled (%s)", (_n, ad, st) => {
+  beforeEach(() => {
+    adapter = ad;
+    streamed = st;
+  });
   it("cuts to the root-most frames and flags", async () => {
     const r = await ss({ type: "sampled", unit: "none", samples: [[0, 1, 2, 3, 4]] });
     expect(out(r)).toEqual([{ stack: ["a", "b", "c", "d"], value: 1 }]);
@@ -53,7 +62,11 @@ describe("speedscope sampled", () => {
   });
 });
 
-describe("speedscope evented", () => {
+describe.each(MODES)("speedscope evented (%s)", (_n, ad, st) => {
+  beforeEach(() => {
+    adapter = ad;
+    streamed = st;
+  });
   const ev = (type: "O" | "C", frame: number, at: number) => ({ type, frame, at });
   it("merges reopened stacks through the trie, in first-seen order", async () => {
     const events = [

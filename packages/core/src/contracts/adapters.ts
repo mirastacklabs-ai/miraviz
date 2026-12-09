@@ -16,6 +16,9 @@ export interface ParseOptions {
   maxBytes: number;
   metricTypeOverride?: MetricType;
   fieldMap?: LogFieldMap;
+  /** A fresh stream of the same input from byte 0, for an adapter that needs another pass (speedscope, D-185).
+   *  Given by `parseFile` only; absent for `parseStream`. */
+  reread?: () => AsyncIterable<Uint8Array>;
 }
 export interface ParsedDataset {
   dataset: Dataset;
