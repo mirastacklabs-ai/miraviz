@@ -7924,6 +7924,12 @@ function nullProtoRecord(entries2) {
   return out2;
 }
 var thousands = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+function truncationNotice(hit) {
+  if (hit.limit === "spansWithoutTimestamp") {
+    return `skipped ${hit.max} ${hit.max === 1 ? "span" : "spans"} without a timestamp`;
+  }
+  return `data truncated at ${hit.limit}=${hit.max}`;
+}
 function logTableNotice(t, fetchTruncated = false) {
   if (!t.truncated) return null;
   return `showing ${thousands(t.rows.length)} of ${thousands(t.totalRows)} lines${fetchTruncated ? " (fetch hit a limit)" : ""}`;
@@ -11864,11 +11870,24 @@ var LOG_CHARTS = [
   "scatter",
   "boxplot"
 ];
+function axisOf(p, position) {
+  if (p.chart === "line-dual-axis") return position === 0 ? "y" : "y2";
+  if (p.chart === "scatter") return position === 0 ? "x" : "y";
+  return "y";
+}
 function axisScale(p, position) {
-  const e2 = p.encoding;
-  if (p.chart === "line-dual-axis") return (position === 0 ? e2?.y : e2?.y2)?.scale;
-  if (p.chart === "scatter") return (position === 0 ? e2?.x : e2?.y)?.scale;
-  return e2?.y?.scale;
+  return p.encoding?.[axisOf(p, position)]?.scale;
+}
+function hasNonPositive(output) {
+  const series = output.series;
+  if (!Array.isArray(series)) return false;
+  for (const s of series) {
+    if (!Array.isArray(s.points)) continue;
+    for (const pt of s.points) {
+      if (pt[1] !== null && pt[1] <= 0) return true;
+    }
+  }
+  return false;
 }
 var logScale = {
   id: "log-scale",
@@ -11876,14 +11895,25 @@ var logScale = {
   phase: "semantic",
   check: (ctx) => eachPanel(ctx, (p, i) => {
     if (!LOG_CHARTS.includes(p.chart)) return void 0;
-    let worst = 0;
+    const axes = /* @__PURE__ */ new Map();
     (ctx.panels.find((s) => s.panelIndex === i)?.inputs ?? []).forEach((input, pos) => {
       const o = input.outcome;
       const shape = o !== null && o.ok ? o.steps[o.steps.length - 1] : void 0;
-      if (shape === void 0 || shape.kind !== "metric") return;
+      if (o === null || !o.ok || shape === void 0 || shape.kind !== "metric") return;
+      const axis = axisOf(p, pos);
+      const a = axes.get(axis) ?? { worst: 0, outputs: [] };
+      axes.set(axis, a);
+      a.outputs.push(o.output);
       const span2 = shape.spanOrders ?? 0;
-      if (span2 > MAX_SPAN_ORDERS && axisScale(p, pos) !== "log") worst = Math.max(worst, span2);
+      if (span2 > MAX_SPAN_ORDERS && axisScale(p, pos) !== "log")
+        a.worst = Math.max(a.worst, span2);
     });
+    let worst = 0;
+    for (const a of axes.values()) {
+      if (a.worst > MAX_SPAN_ORDERS && !a.outputs.some(hasNonPositive)) {
+        worst = Math.max(worst, a.worst);
+      }
+    }
     if (worst === 0) return void 0;
     return makeDiagnostic(
       ctx,
@@ -13181,7 +13211,7 @@ function buildPanel(stages, theme2, panel, inputs, opts) {
   const widget = widgetOf(panel.chart);
   const dataIds = inputs.map((i) => i.dataId);
   const truncation2 = unionTruncation(inputs);
-  const notices = truncation2.hits.map((h) => `data truncated at ${h.limit}=${h.max}`);
+  const notices = truncation2.hits.map(truncationNotice);
   const warnings = inputs.filter((i) => i.data.truncation.truncated).map((i) => ({
     code: "W_TRUNCATED",
     severity: "warning",
@@ -14241,6 +14271,7 @@ var TraceCollector = class {
   spans = [];
   perTrace = /* @__PURE__ */ new Map();
   hits = /* @__PURE__ */ new Set();
+  skipped = 0;
   add(span2) {
     const seen = this.perTrace.get(span2.traceId);
     if (seen === void 0) {
@@ -14257,12 +14288,13 @@ var TraceCollector = class {
     }
     this.spans.push(span2);
   }
+  /** D-189: a span dropped for lacking a timestamp; reported as the `spansWithoutTimestamp` count. */
+  skip() {
+    this.skipped++;
+  }
   finish() {
-    const names2 = [...this.hits].sort();
-    const truncation2 = {
-      truncated: names2.length > 0,
-      hits: names2.map((limit) => ({ limit, max: this.limits[limit] }))
-    };
+    const hits = [...this.hits].map((limit) => ({ limit, max: this.limits[limit] })).concat(this.skipped > 0 ? [{ limit: "spansWithoutTimestamp", max: this.skipped }] : []).sort((a, b) => a.limit < b.limit ? -1 : a.limit > b.limit ? 1 : 0);
+    const truncation2 = { truncated: hits.length > 0, hits };
     return { kind: "trace", spans: this.spans, truncation: truncation2 };
   }
 };
@@ -14776,7 +14808,8 @@ function detect3(input) {
 }
 function readSpan(s, out2) {
   if (!isObject2(s)) throw parseFail(FORMAT3, "a span is not an object");
-  const startNs = microsToNs(s["timestamp"], "timestamp", FORMAT3);
+  const noTimestamp = s["timestamp"] === void 0 || s["timestamp"] === null;
+  const startNs = noTimestamp ? 0n : microsToNs(s["timestamp"], "timestamp", FORMAT3);
   const duration = s["duration"] === void 0 ? 0n : microsToNs(s["duration"], "duration", FORMAT3);
   const endpoint = s["localEndpoint"];
   const service = isObject2(endpoint) && typeof endpoint["serviceName"] === "string" ? endpoint["serviceName"] : "";
@@ -14809,15 +14842,25 @@ function readSpan(s, out2) {
   if (typeof parent === "string" && parent !== "") {
     span2.parentId = normalizeId(parent, 16, "parentId", FORMAT3, true);
   }
+  if (noTimestamp) {
+    out2.skip();
+    return false;
+  }
   out2.add(span2);
+  return true;
 }
 async function parse3(input, opts) {
   const out2 = new TraceCollector(opts.limits);
+  let seen = 0;
+  let kept = 0;
   for await (const ev of streamJsonArray(input, [[]], { maxBytes: opts.maxBytes })) {
     if (ev.path.length !== 1) throw parseFail(FORMAT3, "top level is not an array");
-    if (Array.isArray(ev.value)) for (const s of ev.value) readSpan(s, out2);
-    else readSpan(ev.value, out2);
+    for (const s of Array.isArray(ev.value) ? ev.value : [ev.value]) {
+      seen++;
+      if (readSpan(s, out2)) kept++;
+    }
   }
+  if (seen > 0 && kept === 0) throw parseFail(FORMAT3, "no span has a timestamp");
   return { dataset: out2.finish(), format: FORMAT3 };
 }
 var zipkinV2 = { format: FORMAT3, kind: "trace", detect: detect3, parse: parse3 };
@@ -17614,7 +17657,8 @@ var LIMITS = [
   "maxSpansPerTrace",
   "maxTracesPerSearch",
   "maxStackDepth",
-  "maxFrameNameLength"
+  "maxFrameNameLength",
+  "spansWithoutTimestamp"
 ];
 var METRIC_TYPES = ["counter", "gauge", "histogram", "summary", "unknown"];
 var SPAN_STATUS = ["ok", "error", "unset"];
@@ -18138,12 +18182,13 @@ var shownPath = (cwd, abs2) => relative6(resolve11(cwd), abs2).split(sep6).join(
 var O_NONBLOCK2 = constants6.O_NONBLOCK ?? 0;
 var O_NOFOLLOW2 = constants6.O_NOFOLLOW ?? 0;
 var codeOf = (e2) => e2?.code;
+var SNAPSHOT_VERSION_SUGGESTION = "upgrade miraviz, or re-fetch the snapshot with this version";
 function withFile(e2, path2) {
   if (!isMiravizError(e2)) return e2;
   const d = e2.diagnostics[0];
   if (e2.diagnostics.length !== 1 || d === void 0 || d.code !== "E_PARSE") return e2;
   return new MiravizError("E_PARSE", `"${path2}" is not valid miraviz-snapshot: ${d.message}`, {
-    suggestion: d.pointer === "/miravizSnapshot" ? "upgrade miraviz, or re-fetch the snapshot with this version" : "check the export; re-export from the source",
+    suggestion: d.pointer === "/miravizSnapshot" ? SNAPSHOT_VERSION_SUGGESTION : "check the export; re-export from the source",
     file: path2,
     ...d.pointer !== "" ? { pointer: d.pointer } : {}
   });
@@ -18961,7 +19006,7 @@ function rewrite(e2, path2, format2, maxBytes) {
   const out2 = e2.diagnostics.map((d) => {
     if (d.code === "E_PARSE") {
       return new MiravizError("E_PARSE", `"${path2}" is not valid ${format2}: ${d.message}`, {
-        suggestion: "check the export; re-export from the source",
+        suggestion: format2 === "miraviz-snapshot" && d.pointer === "/miravizSnapshot" ? SNAPSHOT_VERSION_SUGGESTION : "check the export; re-export from the source",
         file: path2,
         ...d.pointer !== "" ? { pointer: d.pointer } : {}
       }).diagnostics[0];
@@ -19543,9 +19588,13 @@ function canonicalTraces(spans2) {
 function finishTraces(parts, limits, limit, extra = []) {
   const names2 = new Set(extra);
   const all = [];
+  let skipped = 0;
   for (const p of parts) {
     for (const s of p.spans) all.push(s);
-    for (const h of p.truncation.hits) names2.add(h.limit);
+    for (const h of p.truncation.hits) {
+      if (h.limit === "spansWithoutTimestamp") skipped += h.max;
+      else names2.add(h.limit);
+    }
   }
   const traces = canonicalTraces(all);
   if (traces.length > limit) names2.add("maxTracesPerSearch");
@@ -19554,11 +19603,8 @@ function finishTraces(parts, limits, limit, extra = []) {
     if (t.length > limits.maxSpansPerTrace) names2.add("maxSpansPerTrace");
     for (const s of t.slice(0, limits.maxSpansPerTrace)) spans2.push(withKeyOrder(s));
   }
-  const sorted2 = [...names2].sort();
-  const truncation2 = {
-    truncated: sorted2.length > 0,
-    hits: sorted2.map((l) => ({ limit: l, max: limits[l] }))
-  };
+  const hits = [...names2].map((l) => ({ limit: l, max: limits[l] })).concat(skipped > 0 ? [{ limit: "spansWithoutTimestamp", max: skipped }] : []).sort((a, b) => a.limit < b.limit ? -1 : a.limit > b.limit ? 1 : 0);
+  const truncation2 = { truncated: hits.length > 0, hits };
   return { kind: "trace", spans: spans2, truncation: truncation2 };
 }
 async function parseTraceBody(source, format2, body, limits) {
@@ -21225,8 +21271,11 @@ function cutUtf8(s, max3) {
   return `${out2}\u2026`;
 }
 function cleanName(scrub, raw) {
-  const s = scrub(raw);
-  return cutUtf8(scrub(sanitizeText(s, s.length)), DISCOVER_NAME_MAX_BYTES);
+  let s = scrub(raw);
+  const sanitized = sanitizeText(s, s.length);
+  const again = scrub(sanitized);
+  if (again !== sanitized) s = again;
+  return cutUtf8(s, DISCOVER_NAME_MAX_BYTES);
 }
 function finishNames(source, raw, limit) {
   const { scrub } = sourceInternals(source);
@@ -21858,10 +21907,29 @@ function buildRequest(type, flags, now) {
   if (problem2 !== void 0) throw usageError(problem2);
   return req;
 }
+var UNSAFE = /[\x00-\x1f\x7f-\x9f\u2028\u2029\u202a-\u202e\u2066-\u2069\u200b-\u200f\u2060\u061c\ufeff\u{e0000}-\u{e007f}\ud800-\udfff]/gu;
+var UNSAFE_ONE = new RegExp(UNSAFE.source, "u");
+function escapeUnsafe(json) {
+  return json.replace(UNSAFE, (m2) => {
+    let out2 = "";
+    for (let i = 0; i < m2.length; i++) out2 += `\\u${m2.charCodeAt(i).toString(16).padStart(4, "0")}`;
+    return out2;
+  });
+}
+function displayName(name) {
+  const quote = /\s/.test(name) || UNSAFE_ONE.test(name) || name.startsWith('"');
+  return quote ? escapeUnsafe(JSON.stringify(name)) : name;
+}
 function fitDoc(base3, r) {
   const render3 = (n) => {
     const names2 = r.names.slice(0, n);
-    return `${canonicalJson({ ...base3, names: names2, count: names2.length, truncated: r.truncated || n < r.names.length })}
+    const doc = canonicalJson({
+      ...base3,
+      names: names2,
+      count: names2.length,
+      truncated: r.truncated || n < r.names.length
+    });
+    return `${escapeUnsafe(doc)}
 `;
   };
   const all = render3(r.names.length);
@@ -21880,7 +21948,7 @@ function humanText(r) {
   let size = 0;
   let used = 0;
   for (const n of r.names) {
-    const line = `${n}
+    const line = `${displayName(n)}
 `;
     const b = bytes(line);
     if (size + b > OUT_CAP - 32) break;
