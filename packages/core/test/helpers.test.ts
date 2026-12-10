@@ -299,6 +299,23 @@ describe("cutText (D-188)", () => {
   });
 });
 
+describe("sanitizeText cut boundary (D-188)", () => {
+  it("max-1, max, max+1", () => {
+    expect(sanitizeText("abcd", 5)).toBe("abcd");
+    expect(sanitizeText("abcde", 5)).toBe("abcde");
+    expect(sanitizeText("abcdef", 5)).toBe("abcd…");
+  });
+  it("surrogate pair at the cut", () => {
+    expect(sanitizeText("abc😀de", 5)).toBe("abc…");
+    expect(sanitizeText("ab😀de", 5)).toBe("ab😀…");
+  });
+  it("max 0 and 1", () => {
+    expect(sanitizeText("abc", 0)).toBe("");
+    expect(sanitizeText("abc", 1)).toBe("…");
+    expect(sanitizeText("", 0)).toBe("");
+  });
+});
+
 describe("render-time notices (D-188)", () => {
   it("heatmapColumnsNotice", () => {
     expect(heatmapColumnsNotice(1200, 400, 3)).toBe(

@@ -108,7 +108,7 @@ export function countOverTime(
     buckets <= limit &&
     groups.size * buckets <= MAX_FILL_CELLS;
   // D-188: a skipped fill that leaves an empty bucket is reported as a panel notice.
-  if (lo <= hi && !fill) {
+  if (lo <= hi && !fill && Number.isSafeInteger(first) && Number.isSafeInteger(last)) {
     let cells = 0;
     for (const g of groups.values()) cells += g.counts.size;
     if (cells < groups.size * buckets) ctx.notice?.(countFillNotice(op));

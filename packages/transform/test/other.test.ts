@@ -258,14 +258,23 @@ describe("count_over_time fill notice (D-188)", () => {
     expect(o.ok).toBe(true);
     expect(Object.hasOwn(o, "notices")).toBe(false);
   });
-  it("sparse but no empty bucket: no notice", () => {
+  it("sparse (groups x buckets over the cap) with empty buckets in some groups: notice", () => {
     const entries = [];
     for (let g = 0; g < 600; g++) entries.push({ ts: 0, labels: { g: String(g) } });
-    entries.push({ ts: 10_000 * 1000, labels: { g: "0" } });
-    // groups 1..599 have an empty bucket -> notice; one group with every bucket present has none
+    entries.push({ ts: 10_000 * 1000, labels: { g: "0" } }); // 10 001 buckets x 600 groups
+    const o = outcome(logs(entries), [{ op: "count_over_time", step: "1s", by: ["g"] }]);
+    expect(o.ok && o.notices).toEqual([text("count_over_time")]);
+  });
+  it("sparse but every group covers every bucket: no notice", () => {
     const dense = [];
-    for (let i = 0; i < 12_000; i++) dense.push({ ts: i * 1000 });
-    const o = outcome(logs(dense), [{ op: "count_over_time", step: "1s" }]);
+    for (let g = 0; g < 2; g++)
+      for (let i = 0; i < 12_000; i++) dense.push({ ts: i * 1000, labels: { g: String(g) } });
+    const o = outcome(logs(dense), [{ op: "count_over_time", step: "1s", by: ["g"] }]);
+    expect(o.ok).toBe(true);
+    expect(Object.hasOwn(o, "notices")).toBe(false);
+  });
+  it("buckets past 2^53: sparse, and no notice (bounds are not safe integers)", () => {
+    const o = outcome(logs([{ ts: 0 }, { ts: 2 ** 60 }]), [{ op: "count_over_time", step: "1s" }]);
     expect(o.ok).toBe(true);
     expect(Object.hasOwn(o, "notices")).toBe(false);
   });
