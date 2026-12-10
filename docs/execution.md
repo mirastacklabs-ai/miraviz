@@ -103,7 +103,7 @@ Status legend: ⬜ todo · 🟡 in progress · 🔍 in review · ✅ done · ⛔
 | E4 | M10 | Release 0.3.0 (**user approves publish**) | sonnet | 1 | E2, E3 | — | Thu 10 Dec | ✅ | [#69](https://github.com/mirastacklabs-ai/miraviz/pull/69); npm 0.3.0; tag `v0.3.0` |
 | F1 | M11 | Page honesty: heatmap averaging notice (D-90), "…" on cut log/trace text (D-66/D-75), `count_over_time` fill-cap notice (D-39) (D-187) | sonnet | 3 | — | — | Thu 10 Dec | ⬜ | |
 | F2 | M11 | Inputs and hints: Zipkin span without timestamp skipped + flagged (D-24), exact `sources discover` names (D-172), no `W_LOG_SCALE` for values ≤ 0 (D-73), upgrade hint for a newer snapshot as a `file` entry (D-187) | sonnet | 2.5 | — | — | Thu 10 Dec | ⬜ | |
-| F3 | M11 | DECISIONS.md housekeeping: D-74 marked amended by D-139, D-70 duplicate sentence, D-71/D-72 table columns, D-31/D-38 stale stub notes (no decision changes) | opus | 0.3 | — | — | Thu 10 Dec | ⬜ | |
+| F3 | M11 | DECISIONS.md housekeeping: D-74 marked amended by D-139, D-70 duplicate sentence, D-71/D-72 table columns, D-31/D-38 stale stub notes (no decision changes) | opus | 0.3 | — | — | Thu 10 Dec | ✅ | main (no PR, docs only) |
 | F4 | M11 | Release 0.4.0 (**user approves publish**) | sonnet | 1 | F1, F2 | — | Fri 11 Dec | ⬜ | |
 
 Bold ETA = milestone complete. Milestone acceptance criteria are in [plan.md §13](plan.md#13-milestones-each--prs-with-green-ci-acceptance-criteria-in-bold).
