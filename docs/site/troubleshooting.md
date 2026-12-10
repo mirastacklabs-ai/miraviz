@@ -75,6 +75,10 @@ The token is for one server process, so use the URL printed by the current `serv
 
 `serve` ignores a missing opener and still prints the URL. Open it yourself, or use `--no-open`.
 
+## A panel shows a notice such as "timestamps averaged" or "too many buckets to zero-fill"
+
+The page reduced the data to stay small: a heatmap past 500 columns averages consecutive timestamps, and `count_over_time` over a very long span skips zero-filling, so an empty bucket is absent rather than 0. Narrow the time range or use a larger `step`.
+
 ## Still stuck
 
 Run the command with `--json` and read the diagnostics: each has a code, a pointer and a suggestion. For `E_INTERNAL`, open an issue with the spec attached.

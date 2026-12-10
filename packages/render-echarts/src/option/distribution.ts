@@ -1,6 +1,7 @@
 import {
   formatTime,
   formatValue,
+  heatmapColumnsNotice,
   roundSig,
   seriesNames,
   type EChartsOptionJson,
@@ -97,6 +98,7 @@ export function buildHeatmap(input: EChartsPanelInput): EChartsOptionJson {
   const group = Math.max(1, Math.ceil(grid.times.length / HEATMAP_MAX_COLUMNS));
   const cols: number[] = [];
   for (let c = 0; c * group < grid.times.length; c++) cols.push(c);
+  if (group > 1) input.notice?.(heatmapColumnsNotice(grid.times.length, cols.length, group)); // D-188
   const times = cols.map((c) => grid.times[c * group] as number);
   const data: JsonValue[] = [];
   let max = 0;

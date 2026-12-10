@@ -439,3 +439,68 @@ describe("miraviz render", () => {
     expect(read("s.svg")).not.toMatch(/<script/i);
   });
 });
+
+describe("miraviz render: page notices with the real stages (D-188)", () => {
+  it("heatmap averaging and count_over_time fill notices reach the page; no W_TRUNCATED", async () => {
+    const n = 1200;
+    const values = (f: (i: number) => number) =>
+      Array.from({ length: n }, (_, i) => [1_700_000_000 + i * 15, String(f(i))]);
+    writeFileSync(
+      join(cwd, "h.json"),
+      JSON.stringify({
+        status: "success",
+        data: {
+          resultType: "matrix",
+          result: [
+            { metric: { __name__: "d_bucket", le: "1" }, values: values((i) => i) },
+            { metric: { __name__: "d_bucket", le: "+Inf" }, values: values((i) => 2 * i) },
+          ],
+        },
+      }),
+    );
+    writeFileSync(
+      join(cwd, "l.ndjson"),
+      '{"time":"2026-12-06T09:00:00.000Z","level":"info","message":"a"}\n' +
+        '{"time":"2026-12-07T09:00:00.000Z","level":"info","message":"b"}\n',
+    );
+    writeFileSync(
+      join(cwd, "s.miraviz.json"),
+      JSON.stringify({
+        version: "1",
+        title: "T",
+        ask: "A",
+        data: { h: { file: "h.json" }, l: { file: "l.ndjson" } },
+        panels: [
+          {
+            id: "hm",
+            title: "H",
+            intent: "distribution",
+            data: "h",
+            chart: "heatmap",
+            rationale: "r",
+          },
+          {
+            id: "vol",
+            title: "V",
+            intent: "log-volume",
+            data: "l",
+            transform: [{ op: "count_over_time", step: "1s" }],
+            chart: "bar",
+            rationale: "r",
+          },
+        ],
+      }),
+    );
+    const r = await cli(["render", "s.miraviz.json"]);
+    expect(r.code).toBe(0);
+    const html = read("s.html");
+    const m = /<script type="application\/json" id="miraviz-data">([\s\S]*?)<\/script>/.exec(html);
+    const data = JSON.parse(m![1]!.replace(/\\u003c/g, "<")).panels;
+    expect(data.hm.notices).toEqual(["1,200 timestamps averaged into 400 columns of up to 3"]);
+    expect(data.hm.warnings).toEqual([]);
+    expect(data.vol.notices).toEqual([
+      "count_over_time: too many buckets to zero-fill; empty buckets are not shown as 0",
+    ]);
+    expect(data.vol.warnings).toEqual([]);
+  });
+});

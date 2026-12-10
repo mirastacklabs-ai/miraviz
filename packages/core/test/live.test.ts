@@ -258,6 +258,21 @@ describe("panel", () => {
     expect(p.config).toMatchObject({ widget: "echarts", timeAxis: false, height: 140 });
   });
 
+  it("carries transform notices (D-188) and no W_TRUNCATED", async () => {
+    const { s, deps } = await session();
+    (deps.transform as { apply: unknown }).apply = (input: unknown) => ({
+      ok: true,
+      output: input,
+      steps: [],
+      notices: ["count_over_time: too many buckets to zero-fill; empty buckets are not shown as 0"],
+    });
+    const p = await s.panel("p-lat", {}, signal);
+    expect(p.data.notices).toEqual([
+      "count_over_time: too many buckets to zero-fill; empty buckets are not shown as 0",
+    ]);
+    expect(p.data.warnings).toEqual([]);
+  });
+
   it("log tables use the live caps and add the truncation notice", async () => {
     const { s } = await session({
       handler: () => ({

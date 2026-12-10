@@ -664,6 +664,56 @@ describe("render", () => {
   });
 });
 
+describe("render: render-time notices (D-188)", () => {
+  it("orders truncation, transform and chart notices, deduped, with no W_TRUNCATED for them", async () => {
+    const { deps } = makeDeps({
+      transform: {
+        apply: (input: Dataset) => ({
+          ok: true,
+          output: input,
+          steps: [],
+          notices: ["from transform", "dup"],
+        }),
+        shapeOf: () => {
+          throw new Error("unused");
+        },
+        downsample: (d: unknown) => d as never,
+      },
+      echarts: {
+        buildOption: (input: { notice?: (t: string) => void }) => {
+          input.notice?.("from chart");
+          input.notice?.("dup");
+          input.notice?.("from chart");
+          return { series: [{ id: "s0", name: "x", data: [[1, 2]] }] };
+        },
+        renderSvg: () => "<svg></svg>",
+      } as never,
+    });
+    (deps.adapters as any).parseFile = async () => ({
+      dataset: {
+        ...metric(),
+        truncation: { truncated: true, hits: [{ limit: "maxSeries", max: 500 }] },
+      },
+      provenance: { type: "file", file: "m.json", format: "prometheus-matrix" },
+    });
+    await createPipeline(deps).render(writeSpec(1), { formats: ["html"] });
+    const d = JSON.parse(read("demo.html").slice(15)).data.panels.p0;
+    expect(d.notices).toEqual([
+      "data truncated at maxSeries=500",
+      "from transform",
+      "dup",
+      "from chart",
+    ]);
+  });
+  it("no notices: empty list and no W_TRUNCATED", async () => {
+    const { deps } = makeDeps();
+    await createPipeline(deps).render(writeSpec(1), { formats: ["html"] });
+    const d = JSON.parse(read("demo.html").slice(15)).data.panels.p0;
+    expect(d.notices).toEqual([]);
+    expect(d.warnings).toEqual([]);
+  });
+});
+
 describe("render: writing (D-63)", () => {
   it("does not write through a planted temp symlink and leaves no temp files", async () => {
     const { deps } = makeDeps();

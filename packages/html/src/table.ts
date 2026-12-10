@@ -4,6 +4,7 @@ import {
   SNAPSHOT_LOG_MESSAGE_MAX,
   SNAPSHOT_LOG_TABLE_MAX_PAGE_BYTES,
   SNAPSHOT_LOG_TABLE_MAX_ROWS,
+  cutText,
   formatTime,
   formatValue,
   normalizeLevel,
@@ -90,7 +91,7 @@ function checkCap(name: string, v: number | undefined, min: number): void {
  * - snapshot (no `maxBytes`): `maxRows` defaults to `SNAPSHOT_LOG_TABLE_MAX_ROWS` and `maxPageBytes` bounds the
  *   page-escaped JSON (D-75); `messageMax` defaults to `SNAPSHOT_LOG_MESSAGE_MAX`.
  * - live (`maxBytes`): a conservative estimate of the canonical JSON size; no row cap unless `maxRows` is given.
- * Messages are cut to `messageMax` UTF-16 units without an ellipsis (surrogate-safe).
+ * Messages are cut to `messageMax` UTF-16 units including a trailing `…` (D-188; surrogate-safe).
  * Invalid caps (NaN, negative, non-integer) → `E_INTERNAL`.
  */
 export function logTableData(
@@ -116,7 +117,7 @@ export function logTableData(
   for (const e of d.entries) {
     if (taken.length >= maxRows) break;
     const level = normalizeLevel(e.level);
-    const message = cut(e.message, messageMax);
+    const message = cutText(e.message, messageMax);
     const labels = labelText(e.labels);
     const newLevel = !seenLevels.has(level);
     const newLabels = !seenLabels.has(labels);

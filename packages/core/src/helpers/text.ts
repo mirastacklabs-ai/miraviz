@@ -124,6 +124,17 @@ const BIDI = /[\u202a-\u202e\u2066-\u2069]/g;
 /** Zero-width and directional marks (U+200B-U+200F, U+2060, U+061C) and Unicode tag characters (U+E0000-U+E007F). */
 const INVISIBLE = /[\u200b-\u200f\u2060\u061c\u{e0000}-\u{e007f}]/gu;
 
+/** At most `max` UTF-16 units INCLUDING a trailing `…` (D-188): the first `max - 1` units, never ending inside a
+ *  surrogate pair, then `…`. Unchanged when it fits; "" when `max <= 0`. */
+export function cutText(s: string, max: number): string {
+  if (s.length <= max) return s;
+  if (max <= 0) return "";
+  let cut = s.slice(0, max - 1);
+  const last = cut.charCodeAt(cut.length - 1);
+  if (last >= 0xd800 && last <= 0xdbff) cut = cut.slice(0, -1);
+  return `${cut}…`;
+}
+
 /** §11 "Untrusted text": strip ESC sequences, controls and bidi overrides, collapse whitespace, cut to `max`. */
 export function sanitizeText(s: string, max: number): string {
   const clean = s
@@ -135,12 +146,7 @@ export function sanitizeText(s: string, max: number): string {
     .replace(INVISIBLE, "")
     .replace(/\s+/g, " ")
     .trim();
-  if (clean.length <= max) return clean;
-  if (max <= 0) return "";
-  let cut = clean.slice(0, max - 1);
-  const last = cut.charCodeAt(cut.length - 1);
-  if (last >= 0xd800 && last <= 0xdbff) cut = cut.slice(0, -1);
-  return `${cut}…`;
+  return cutText(clean, max);
 }
 
 /** `Object.create(null)` record with keys inserted in sorted (UTF-16) order; safe for `__proto__`. */
@@ -178,4 +184,14 @@ export function logTableNotice(
 ): string | null {
   if (!t.truncated) return null;
   return `showing ${thousands(t.rows.length)} of ${thousands(t.totalRows)} lines${fetchTruncated ? " (fetch hit a limit)" : ""}`;
+}
+
+/** Page notice for a heatmap whose timestamps were averaged into at most 500 columns (D-188). */
+export function heatmapColumnsNotice(total: number, columns: number, group: number): string {
+  return `${thousands(total)} timestamps averaged into ${thousands(columns)} columns of up to ${thousands(group)}`;
+}
+
+/** Page notice for a log count transform that skipped zero-filling (D-188). */
+export function countFillNotice(op: "count_over_time" | "group_by_level"): string {
+  return `${op}: too many buckets to zero-fill; empty buckets are not shown as 0`;
 }

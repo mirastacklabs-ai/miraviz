@@ -7901,14 +7901,17 @@ var ESC_ANY = /\x1b[\s\S]?/gu;
 var CONTROLS = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/g;
 var BIDI = /[\u202a-\u202e\u2066-\u2069]/g;
 var INVISIBLE = /[\u200b-\u200f\u2060\u061c\u{e0000}-\u{e007f}]/gu;
-function sanitizeText(s, max3) {
-  const clean3 = s.replace(OSC, "").replace(CSI, "").replace(ESC_ANY, "").replace(CONTROLS, "").replace(BIDI, "").replace(INVISIBLE, "").replace(/\s+/g, " ").trim();
-  if (clean3.length <= max3) return clean3;
+function cutText(s, max3) {
+  if (s.length <= max3) return s;
   if (max3 <= 0) return "";
-  let cut3 = clean3.slice(0, max3 - 1);
+  let cut3 = s.slice(0, max3 - 1);
   const last = cut3.charCodeAt(cut3.length - 1);
   if (last >= 55296 && last <= 56319) cut3 = cut3.slice(0, -1);
   return `${cut3}\u2026`;
+}
+function sanitizeText(s, max3) {
+  const clean3 = s.replace(OSC, "").replace(CSI, "").replace(ESC_ANY, "").replace(CONTROLS, "").replace(BIDI, "").replace(INVISIBLE, "").replace(/\s+/g, " ").trim();
+  return cutText(clean3, max3);
 }
 function nullProtoRecord(entries2) {
   const sorted2 = [...entries2].sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
@@ -7933,6 +7936,12 @@ function truncationNotice(hit) {
 function logTableNotice(t, fetchTruncated = false) {
   if (!t.truncated) return null;
   return `showing ${thousands(t.rows.length)} of ${thousands(t.totalRows)} lines${fetchTruncated ? " (fetch hit a limit)" : ""}`;
+}
+function heatmapColumnsNotice(total, columns, group) {
+  return `${thousands(total)} timestamps averaged into ${thousands(columns)} columns of up to ${thousands(group)}`;
+}
+function countFillNotice(op) {
+  return `${op}: too many buckets to zero-fill; empty buckets are not shown as 0`;
 }
 
 // ../core/src/errors.ts
@@ -13219,6 +13228,10 @@ function buildPanel(stages, theme2, panel, inputs, opts) {
     message: `data "${i.dataId}" was truncated at a fetch limit`,
     suggestion: "aggregate in the query or narrow the range"
   }));
+  const addNotice = (text) => {
+    if (!notices.includes(text)) notices.push(text);
+  };
+  for (const i of inputs) for (const n of i.notices ?? []) addNotice(n);
   let height = theme2.size.panelHeight;
   let option;
   let widgetData;
@@ -13236,7 +13249,8 @@ function buildPanel(stages, theme2, panel, inputs, opts) {
         inputs: inputs.map((i) => ({ dataId: i.dataId, data: i.data })),
         theme: theme2,
         target,
-        size
+        size,
+        notice: addNotice
       });
     }
     if (wantSvg) body = { raw: checkRawSvg(stages.echarts.renderSvg(option, size, panelIndex)) };
@@ -13553,7 +13567,12 @@ function buildLivePanel(ctx, panelIndex, entries2, range2, mode) {
     if (d === void 0) throw new MiravizError("E_INTERNAL", `data entry "${id}" is not loaded`);
     const out2 = deps.transform.apply(d, panel.transform ?? [], tctx);
     if (!out2.ok) throw new MiravizError([{ ...out2.error, file: out2.error.file ?? specFile }]);
-    return { dataId: id, data: deps.transform.downsample(out2.output, panel.chart), range: range2 };
+    return {
+      dataId: id,
+      data: deps.transform.downsample(out2.output, panel.chart),
+      range: range2,
+      ...out2.notices !== void 0 ? { notices: out2.notices } : {}
+    };
   });
   const bodyWidth = (theme2.size.pageWidth - (columns + 1) * theme2.space.gap) / columns - 2 * theme2.space.panelPadding;
   return buildPanel(deps, theme2, panel, inputs, {
@@ -14032,7 +14051,12 @@ async function render(deps, specPath, opts) {
         ]);
       }
       const data2 = deps.transform.downsample(outcome.output, panel.chart);
-      return { dataId: input.dataId, data: data2, range: loaded.ranges[input.dataId] ?? null };
+      return {
+        dataId: input.dataId,
+        data: data2,
+        range: loaded.ranges[input.dataId] ?? null,
+        ...outcome.notices !== void 0 ? { notices: outcome.notices } : {}
+      };
     });
   });
   const columns = spec2.layout?.columns ?? 1;
@@ -23227,6 +23251,7 @@ function buildHeatmap(input) {
   const group = Math.max(1, Math.ceil(grid.times.length / HEATMAP_MAX_COLUMNS));
   const cols = [];
   for (let c = 0; c * group < grid.times.length; c++) cols.push(c);
+  if (group > 1) input.notice?.(heatmapColumnsNotice(grid.times.length, cols.length, group));
   const times = cols.map((c) => grid.times[c * group]);
   const data2 = [];
   let max3 = 0;
@@ -65275,7 +65300,7 @@ function us3(ns2) {
   return Number((Number(ns2) / 1e3).toFixed(3));
 }
 function attrString2(v) {
-  return cut(String(v), MAX_ATTR_VALUE);
+  return cutText(String(v), MAX_ATTR_VALUE);
 }
 function empty(traceCount) {
   return {
@@ -65906,7 +65931,7 @@ function logTableData(d, caps = {}) {
   for (const e2 of d.entries) {
     if (taken.length >= maxRows) break;
     const level = normalizeLevel(e2.level);
-    const message = cut2(e2.message, messageMax);
+    const message = cutText(e2.message, messageMax);
     const labels = labelText(e2.labels);
     const newLevel = !seenLevels.has(level);
     const newLabels = !seenLabels.has(labels);
@@ -67779,7 +67804,7 @@ function windowTrace(d, p) {
   };
 }
 var MAX_FILL_CELLS = 55e5;
-function countOverTime(d, by, stepText, ctx) {
+function countOverTime(op, d, by, stepText, ctx) {
   let lo = Infinity;
   let hi = -Infinity;
   for (const e2 of d.entries) {
@@ -67806,6 +67831,11 @@ function countOverTime(d, by, stepText, ctx) {
   const buckets = lo <= hi ? (last - first) / stepMs + 1 : 0;
   const limit = DEFAULT_LIMITS.maxPointsPerSeries;
   const fill = lo <= hi && Number.isSafeInteger(first) && Number.isSafeInteger(last) && buckets <= limit && groups.size * buckets <= MAX_FILL_CELLS;
+  if (lo <= hi && !fill && Number.isSafeInteger(first) && Number.isSafeInteger(last)) {
+    let cells = 0;
+    for (const g of groups.values()) cells += g.counts.size;
+    if (cells < groups.size * buckets) ctx.notice?.(countFillNotice(op));
+  }
   const series = [...groups.entries()].sort((a, b) => cmp17(a[0], b[0])).map(([, g]) => {
     const points2 = [];
     if (fill)
@@ -68159,13 +68189,13 @@ var TRANSFORMS = Object.freeze(
       "count_over_time",
       ["log"],
       "metric",
-      (i, p, ctx) => countOverTime(asLog("count_over_time", i), p.by ?? [], p.step, ctx)
+      (i, p, ctx) => countOverTime("count_over_time", asLog("count_over_time", i), p.by ?? [], p.step, ctx)
     ),
     def(
       "group_by_level",
       ["log"],
       "metric",
-      (i, p, ctx) => countOverTime(asLog("group_by_level", i), ["level"], p.step, ctx)
+      (i, p, ctx) => countOverTime("group_by_level", asLog("group_by_level", i), ["level"], p.step, ctx)
     ),
     def("bucketize", METRIC, "metric", (i, p) => bucketize(asMetric("bucketize", i), p)),
     def("self_time", ["profile"], "metric", (i) => frameTime(asProfile("self_time", i), true)),
@@ -68176,6 +68206,13 @@ var TRANSFORMS = Object.freeze(
 var applyTransforms = (input, ops, ctx) => {
   const steps = [shapeOf(input)];
   let cur = input;
+  const notices = [];
+  const tctx = {
+    ...ctx,
+    notice: (text) => {
+      if (!notices.includes(text)) notices.push(text);
+    }
+  };
   for (let i = 0; i < ops.length; i++) {
     const p = ops[i];
     if (!Object.hasOwn(TRANSFORMS, p.op))
@@ -68183,7 +68220,7 @@ var applyTransforms = (input, ops, ctx) => {
     const t = TRANSFORMS[p.op];
     try {
       if (!t.accepts.includes(cur.kind)) throw kindError(p.op, cur.kind);
-      cur = t.apply(cur, p, ctx);
+      cur = t.apply(cur, p, tctx);
     } catch (e2) {
       if (e2 instanceof MiravizError && e2.diagnostics[0]?.code === "E_TRANSFORM_KIND") {
         const d = e2.diagnostics[0];
@@ -68193,7 +68230,7 @@ var applyTransforms = (input, ops, ctx) => {
     }
     steps.push(shapeOf(cur));
   }
-  return { ok: true, output: cur, steps };
+  return notices.length > 0 ? { ok: true, output: cur, steps, notices } : { ok: true, output: cur, steps };
 };
 
 // src/pipeline-deps.ts

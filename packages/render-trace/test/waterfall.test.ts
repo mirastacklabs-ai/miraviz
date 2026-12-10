@@ -130,6 +130,8 @@ describe("buildWaterfall (§5.7, §6)", () => {
     expect(a[0]![0]).toBe("k00");
     expect(a[31]![0]).toBe("k31");
     expect(a[0]![1]).toHaveLength(256);
+    expect(a[0]![1]).toBe(`${"v".repeat(255)}…`); // D-188: cut values end with an ellipsis
+    expect(a[0]![0]).toBe("k00"); // keys unchanged
   });
 
   it("returns an empty waterfall for no spans", () => {
