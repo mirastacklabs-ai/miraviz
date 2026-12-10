@@ -173,6 +173,7 @@ Things a task must pick up from earlier work. Repeat the relevant lines in each 
 
 | Date | Change |
 |---|---|
+| 2026-12-10 | 0.3.0 **staged** on npm (run 48320660347: build ✅, publish ✅; npm status *Validating*); wiki job waits for the `release` environment approval. **Resume:** user approves the staged version (2FA) and the wiki deployment; then docs/release.md step 8–9 checks, `v0.3.0` tag + GitHub release, E4 and M10 ✅. |
 | 2026-12-09 | User approved the 0.3.0 publish (D-186). Main CI green on d1072cf; release run 48320660347: build ✅, publish waiting for the `release` environment approval. |
 | 2026-12-09 | E3 merged (#67, D-185) after merging E2 into it (173 files, 3769 tests; CI green). Review fixes: pass 2 checks the member key, typed cap-error marker, `parseFile` read-ahead (measured: pprof 0.74→0.82 s, CSV 2.22→2.29 s, NDJSON 1.44→1.39 s, noise ±15%). E4 (release 0.3.0) started; publishing waits for user approval. |
 | 2026-12-09 | E2 merged (#68, D-184): profile snapshots are format v2 (names + stacks tables, hard read bounds, duplicates rejected); v1 snapshots load byte-identically (gallery 14/14 identical); profiles integration 18/18. Review: no P0/P1; Q01–Q04 fixed. Open P3: the `parseFile` path (parse.ts) still gives the old suggestion for a snapshot version error (E2 Q03 fixed only `readSnapshot`). E3 (#67) review: no P0/P1; Q01, Q02, Q05, Q07, Q08 fixed (Q03, Q04, Q06 accepted); now merging main. |
