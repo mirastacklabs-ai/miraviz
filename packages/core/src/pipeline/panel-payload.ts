@@ -71,6 +71,8 @@ export interface PanelInput {
   data: PanelDataset;
   /** The entry's range in ms: provenance range, else data extent; null when the entry has none. */
   range: { fromMs: number; toMs: number } | null;
+  /** Render-time notices from the transforms (D-188). */
+  notices?: readonly string[];
 }
 
 export function widgetOf(chart: Chart): WidgetType {
@@ -171,6 +173,12 @@ export function buildPanel(
       suggestion: "aggregate in the query or narrow the range",
     }));
 
+  // D-188: render-time reductions are notices (not truncation): truncation, then transform, then chart; deduped.
+  const addNotice = (text: string): void => {
+    if (!notices.includes(text)) notices.push(text);
+  };
+  for (const i of inputs) for (const n of i.notices ?? []) addNotice(n);
+
   let height = theme.size.panelHeight;
   let option: EChartsOptionJson | undefined;
   let widgetData: FlameWidgetData | WaterfallData | TableData | undefined;
@@ -190,6 +198,7 @@ export function buildPanel(
         theme,
         target,
         size,
+        notice: addNotice,
       });
     }
     if (wantSvg) body = { raw: checkRawSvg(stages.echarts.renderSvg(option, size, panelIndex)) };

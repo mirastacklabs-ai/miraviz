@@ -1,4 +1,5 @@
 // contracts §5.7 / §6: WaterfallData for one trace (the longest in the data, ties: smallest traceId).
+import { cutText } from "@miraviz/core";
 import type { AttrValue, Span, TraceData, WaterfallData, WaterfallSpan } from "@miraviz/core";
 import { MAX_TEXT, buildTree, cut, endOf, groupTraces, isoMs, type TraceInfo } from "./model.js";
 
@@ -14,7 +15,7 @@ function us3(ns: bigint): number {
 }
 
 function attrString(v: AttrValue): string {
-  return cut(String(v), MAX_ATTR_VALUE);
+  return cutText(String(v), MAX_ATTR_VALUE);
 }
 
 function empty(traceCount: number): WaterfallData {

@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  cutText,
+  countFillNotice,
+  heatmapColumnsNotice,
   escapeHtml,
   labelKey,
   niceCeil,
@@ -271,5 +274,58 @@ describe("nullProtoRecord", () => {
     expect(r["__proto__"]).toBe("evil");
     expect(({} as Record<string, unknown>)["evil"]).toBeUndefined();
     expect(Object.getPrototypeOf({})).toBe(Object.prototype);
+  });
+});
+
+describe("cutText (D-188)", () => {
+  it("leaves text that fits unchanged", () => {
+    expect(cutText("a".repeat(500), 500)).toBe("a".repeat(500));
+  });
+  it("cuts to max units including the ellipsis", () => {
+    const r = cutText("a".repeat(501), 500);
+    expect(r).toBe(`${"a".repeat(499)}…`);
+    expect(r.length).toBe(500);
+  });
+  it("removes a surrogate pair straddling the cut whole", () => {
+    const r = cutText(`${"a".repeat(498)}😀zzz`, 500);
+    expect(r).toBe(`${"a".repeat(498)}…`);
+    expect(/[\ud800-\udfff]/.test(r)).toBe(false);
+  });
+  it("handles max 0 and 1", () => {
+    expect(cutText("abc", 0)).toBe("");
+    expect(cutText("abc", -3)).toBe("");
+    expect(cutText("abc", 1)).toBe("…");
+    expect(cutText("😀😀", 1)).toBe("…");
+  });
+});
+
+describe("sanitizeText cut boundary (D-188)", () => {
+  it("max-1, max, max+1", () => {
+    expect(sanitizeText("abcd", 5)).toBe("abcd");
+    expect(sanitizeText("abcde", 5)).toBe("abcde");
+    expect(sanitizeText("abcdef", 5)).toBe("abcd…");
+  });
+  it("surrogate pair at the cut", () => {
+    expect(sanitizeText("abc😀de", 5)).toBe("abc…");
+    expect(sanitizeText("ab😀de", 5)).toBe("ab😀…");
+  });
+  it("max 0 and 1", () => {
+    expect(sanitizeText("abc", 0)).toBe("");
+    expect(sanitizeText("abc", 1)).toBe("…");
+    expect(sanitizeText("", 0)).toBe("");
+  });
+});
+
+describe("render-time notices (D-188)", () => {
+  it("heatmapColumnsNotice", () => {
+    expect(heatmapColumnsNotice(1200, 400, 3)).toBe(
+      "1,200 timestamps averaged into 400 columns of up to 3",
+    );
+  });
+  it("countFillNotice", () => {
+    expect(countFillNotice("count_over_time")).toBe(
+      "count_over_time: too many buckets to zero-fill; empty buckets are not shown as 0",
+    );
+    expect(countFillNotice("group_by_level")).toContain("group_by_level: ");
   });
 });

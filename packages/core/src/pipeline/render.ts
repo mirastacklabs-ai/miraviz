@@ -101,7 +101,12 @@ export async function render(
         ]);
       }
       const data: PanelDataset = deps.transform.downsample(outcome.output, panel.chart);
-      return { dataId: input.dataId, data, range: loaded.ranges[input.dataId] ?? null };
+      return {
+        dataId: input.dataId,
+        data,
+        range: loaded.ranges[input.dataId] ?? null,
+        ...(outcome.notices !== undefined ? { notices: outcome.notices } : {}),
+      };
     });
   });
 
