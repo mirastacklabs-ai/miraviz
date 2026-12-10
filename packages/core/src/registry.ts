@@ -186,7 +186,7 @@ const ENTRIES: CodeInfo[] = [
     "{source}: response exceeds {limit}",
     "aggregate in the query (sum by, rate), narrow the range, or pin a larger step",
   ),
-  warn("W_LOG_SCALE", "values span {x} orders of magnitude", 'set encoding.y.scale to "log"'),
+  warn("W_LOG_SCALE", "values span {x} orders of magnitude", 'set encoding.<axis>.scale to "log"'),
   warn("W_GAPS", "{p}% of points are missing", "check scrape gaps, or resample to a coarser step"),
   warn(
     "W_STACKED_GAUGE",

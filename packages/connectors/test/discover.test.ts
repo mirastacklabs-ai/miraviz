@@ -153,6 +153,9 @@ describe("name pipeline", () => {
     expect(cleanName(scrub, "se\u200bcret")).toBe("***");
     expect(cleanName(scrub, "x-se\u00adcret-y")).toBe("x-***-y");
     expect(cleanName(scrub, "a\u00adb")).toBe("a\u00adb"); // no secret: exact
+    // the same secret split two different ways in one name: both are scrubbed
+    expect(cleanName(scrub, "se\x01cret|se\u00adcret")).toBe("***|***");
+    expect(cleanName(scrub, "se\u00adcret|se\x01cret|secret")).toBe("***|***|***");
   });
 
   it("D-189: a 256-byte cut ends with … and is code point safe, on exact names", () => {

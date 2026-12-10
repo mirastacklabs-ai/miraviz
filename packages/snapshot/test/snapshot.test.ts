@@ -454,6 +454,26 @@ describe("readSnapshot / writeSnapshot", () => {
     expect(await sug(1.5)).toBe("check the export; re-export from the source");
     expect(await sug(3)).toBe("upgrade miraviz, or re-fetch the snapshot with this version");
   });
+  it("D-189: a newer version with new top-level keys still gets the upgrade hint", async () => {
+    const f = join(cwd, "n.json");
+    writeFileSync(
+      f,
+      JSON.stringify({ ...wrap(serializeDataset(metric)), miravizSnapshot: 3, futureKey: 1 }),
+    );
+    const e = (await readSnapshot(f, cwd).catch((x: unknown) => x)) as {
+      diagnostics: Array<{ suggestion?: string; pointer: string }>;
+    };
+    expect(e.diagnostics[0]?.pointer).toBe("/miravizSnapshot");
+    expect(e.diagnostics[0]?.suggestion).toBe(
+      "upgrade miraviz, or re-fetch the snapshot with this version",
+    );
+    // other errors unchanged: an unknown key with a good version is still an unknown key
+    writeFileSync(f, JSON.stringify({ ...wrap(serializeDataset(metric)), futureKey: 1 }));
+    const u = (await readSnapshot(f, cwd).catch((x: unknown) => x)) as {
+      diagnostics: Array<{ message: string }>;
+    };
+    expect(u.diagnostics[0]?.message).toContain('unknown key "futureKey"');
+  });
   it("read errors: not found, too large, bad parse", async () => {
     expect((await code(readSnapshot(join(cwd, "nope.json"), cwd))).code).toBe("E_FILE_NOT_FOUND");
     const big = join(cwd, "big.json");

@@ -315,6 +315,25 @@ describe("sources discover: success", () => {
     expect(r.out.trimEnd().split("\n")).toHaveLength(names.length);
   });
 
+  it("Q02/Q03: private-use, unassigned and long combining runs are quoted", async () => {
+    const names = [
+      "truncated:\ue000true",
+      "a\u{10ffff}b",
+      "a\u0378b",
+      `a${"\u0301".repeat(4)}`,
+      `a${"\u0301".repeat(3)}`,
+      "caf\u0065\u0301",
+    ];
+    const r = await exec(
+      ["sources", "discover", "prom"],
+      [get("/api/v1/label/__name__/values", { ...HOUR, limit: "501" }, ok(names))],
+    );
+    const lines = r.out.trimEnd().split("\n");
+    expect(lines).toHaveLength(names.length);
+    const bare = lines.filter((l) => !l.startsWith('"'));
+    expect(bare.sort()).toEqual([`a${"\u0301".repeat(3)}`, "caf\u0065\u0301"].sort());
+  });
+
   it("Q01: the trailer cannot be faked by a name, bare or lookalike", async () => {
     const names = [
       "truncated:\u3164true",

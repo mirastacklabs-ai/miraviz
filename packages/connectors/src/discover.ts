@@ -187,12 +187,15 @@ export function cleanName(scrub: (t: string) => string, raw: string): string {
   let s = scrub(raw);
   // A secret split by control or invisible characters is joined by removing them. Two views: the §11 sanitized
   // form, and the form with only those characters stripped (no ANSI parsing, no collapsing; catches `se\x1b[cret`).
-  for (const view of [sanitizeText(s, s.length), s.replace(HIDDEN, "")]) {
-    const again = scrub(view);
-    if (again !== view) {
-      s = again;
-      break;
-    }
+  // Both views run in sequence, each only when scrubbing it changes the text, so a name without such a secret
+  // stays exact and the same secret split two ways in one name is fully scrubbed.
+  for (const view of [
+    (t: string) => sanitizeText(t, t.length),
+    (t: string) => t.replace(HIDDEN, ""),
+  ]) {
+    const v = view(s);
+    const again = scrub(v);
+    if (again !== v) s = again;
   }
   return cutUtf8(s, DISCOVER_NAME_MAX_BYTES);
 }

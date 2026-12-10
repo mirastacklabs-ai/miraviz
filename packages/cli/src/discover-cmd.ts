@@ -150,8 +150,9 @@ interface Doc {
  *  Hangul fillers, ...), U+2028/2029 and lone surrogates (a valid pair is one code point and does not match). */
 const UNSAFE = /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2028\u2029\ud800-\udfff]/gu;
 const UNSAFE_ONE = new RegExp(UNSAFE.source, "u");
-/** Blank-looking characters (quoted in text mode): any whitespace or separator, Braille blank, the fillers. */
-const BLANKISH = /[\s\p{Z}\u2800\u3164\uffa0\u115f\u1160]/u;
+/** Blank-looking names (quoted in text mode): whitespace, separators, private-use and unassigned code points, the
+ *  Braille blank, the fillers, and a run of more than 3 combining marks. Confusables are out of scope. */
+const BLANKISH = /[\s\p{Z}\p{Co}\p{Cn}\u2800\u3164\uffa0\u115f\u1160]|\p{Mn}{4,}/u;
 
 /** Writes every unsafe character of a JSON text as `\uXXXX` (per UTF-16 code unit), so the text stays valid JSON. */
 function escapeUnsafe(json: string): string {

@@ -638,6 +638,16 @@ export const NEWER_VERSION_MESSAGE = "unsupported snapshot format version (expec
 
 /** Throws `Bad` (internal); callers convert it to E_PARSE. */
 function snapshot(v: unknown, b?: SnapshotBounds): SnapshotFile {
+  // A newer version may add top-level keys: check the version before rejecting unknown keys (D-189).
+  if (
+    typeof v === "object" &&
+    v !== null &&
+    !Array.isArray(v) &&
+    Object.hasOwn(v, "miravizSnapshot")
+  ) {
+    const nv = (v as Obj)["miravizSnapshot"];
+    if (Number.isInteger(nv) && (nv as number) > 2) fail("/miravizSnapshot", NEWER_VERSION_MESSAGE);
+  }
   const o = obj(v, "", ["miravizSnapshot", "miravizVersion", "spec", "provenance", "data"]);
   const version = o["miravizSnapshot"];
   if (version !== 1 && version !== 2) {
