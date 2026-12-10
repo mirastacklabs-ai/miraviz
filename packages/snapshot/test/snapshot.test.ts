@@ -438,6 +438,22 @@ describe("readSnapshot / writeSnapshot", () => {
     writeFileSync(bad, "{");
     expect((await code(readSnapshot(bad, cwd))).message).toContain('"bad.json"');
   });
+  it("D-189: readSnapshot gives the upgrade hint only for a newer integer version", async () => {
+    const sug = async (v: unknown): Promise<string | undefined> => {
+      const f = join(cwd, "v.json");
+      writeFileSync(f, JSON.stringify({ ...wrap(serializeDataset(metric)), miravizSnapshot: v }));
+      return (await readSnapshot(f, cwd).catch((e: unknown) => e)) instanceof Error
+        ? (
+            (await readSnapshot(f, cwd).catch((e: unknown) => e)) as {
+              diagnostics: Array<{ suggestion?: string }>;
+            }
+          ).diagnostics[0]?.suggestion
+        : undefined;
+    };
+    expect(await sug("2")).toBe("check the export; re-export from the source");
+    expect(await sug(1.5)).toBe("check the export; re-export from the source");
+    expect(await sug(3)).toBe("upgrade miraviz, or re-fetch the snapshot with this version");
+  });
   it("read errors: not found, too large, bad parse", async () => {
     expect((await code(readSnapshot(join(cwd, "nope.json"), cwd))).code).toBe("E_FILE_NOT_FOUND");
     const big = join(cwd, "big.json");

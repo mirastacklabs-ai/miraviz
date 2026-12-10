@@ -177,15 +177,23 @@ export function cutUtf8(s: string, max: number): string {
   return `${out}…`;
 }
 
+const HIDDEN = /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
+
 /** Scrub (secret values) -> cut by bytes; the name is otherwise exact (D-189). Security fallback: when the §11
  *  sanitized form of the scrubbed name would still lose a secret (one split by control characters, which sanitizing
  *  joins), the sanitized scrubbed form is used instead. The secret is gone before any cut, so a cut can never leave
  *  half of one. */
 export function cleanName(scrub: (t: string) => string, raw: string): string {
   let s = scrub(raw);
-  const sanitized = sanitizeText(s, s.length);
-  const again = scrub(sanitized);
-  if (again !== sanitized) s = again;
+  // A secret split by control or invisible characters is joined by removing them. Two views: the §11 sanitized
+  // form, and the form with only those characters stripped (no ANSI parsing, no collapsing; catches `se\x1b[cret`).
+  for (const view of [sanitizeText(s, s.length), s.replace(HIDDEN, "")]) {
+    const again = scrub(view);
+    if (again !== view) {
+      s = again;
+      break;
+    }
+  }
   return cutUtf8(s, DISCOVER_NAME_MAX_BYTES);
 }
 

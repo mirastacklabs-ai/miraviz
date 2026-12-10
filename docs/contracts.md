@@ -1222,9 +1222,10 @@ Rules:
   the source (and its encoded forms), then cut to `DISCOVER_NAME_MAX_BYTES` UTF-8 bytes, never inside a code point,
   ending in `…` when cut. It is otherwise kept exactly: no sanitizing, trimming or whitespace collapsing. (Security
   fallback: when the §11-sanitized form of the scrubbed name would still lose a secret, one split by control
-  characters, the sanitized scrubbed form is used.) Only the empty name is dropped. The set is deduplicated and sorted
+  characters, the sanitized scrubbed form is used; a second check strips only `Cc`, `Cf` and default-ignorable
+  characters, and if scrubbing that form changes it, the scrubbed stripped form is used.) Only the empty name is dropped. The set is deduplicated and sorted
   on the exact names by UTF-16 code units, and cut to `limit`; `truncated` = more names existed (or the backend said
-  so). The CLI escapes unsafe characters when it prints (§9).
+  so). The CLI escapes unsafe characters when it prints: controls, `Cf`, default-ignorable code points, U+2028/2029 and lone surrogates (§9).
 - No snapshot, no cache, no file write. The CLI command and its outputs are in §9.
 
 ### 5.3 Transforms (`@miraviz/transform`)
@@ -2088,7 +2089,7 @@ export declare function writeSnapshot(path: string, s: SnapshotFile, cwd: string
 // Validation also checks: provenance.query via checkQueryShape(connector, query) and ≤ 64 KiB canonical JSON; range ints with
 // fromMs < toMs and |ms| ≤ MAX_MS; metric/log timestamps ints ≤ MAX_MS; connector and format consistent with data.kind (loki and victorialogs: log or metric, D-86; every other connector exactly one kind);
 // A file entry whose snapshot fails with E_PARSE at `/miravizSnapshot` gets the same suggestion as readSnapshot
-// (SNAPSHOT_VERSION_SUGGESTION: "upgrade miraviz, or re-fetch the snapshot with this version", D-189).
+// (SNAPSHOT_VERSION_SUGGESTION: "upgrade miraviz, or re-fetch the snapshot with this version", D-189), only when `miravizSnapshot` is an integer above 2; other errors there (wrong type, 0, 2 on non-profile data) keep "check the export; re-export from the source".
 // truncation.hits[].max an integer ≥ 1, meta.step > 0, span endNs ≥ startNs, profile sample value ≥ 0 (D-145).
 // A snapshot read as a FILE data entry (parseFile / parseStream "miraviz-snapshot") is capped like every adapter: ParseOptions.limits
 // (series, latest points, newest log lines, traces, spans per trace) and the profile bounds (root-most MAX_STACK_DEPTH frames, the
@@ -2191,10 +2192,10 @@ during "Save snapshot").
 | `F_QUERY` | error | 4 | 502 | `{source}: query failed: {backend message}` | `fix the query (see the query guide for {type})` |
 | `F_UNREACHABLE` | error | 4 | 502 | `{source}: cannot reach {host}: {reason}` | `check the url and that the backend is running; miraviz sources test {source}` |
 | `F_LIMIT` | error | 4 | 502 | `{source}: response exceeds {limit}` | `aggregate in the query (sum by, rate), narrow the range, or pin a larger step` |
-| `W_LOG_SCALE` | warning | 0 | – | `values span {x} orders of magnitude` | `set encoding.y.scale to "log"` |
+| `W_LOG_SCALE` | warning | 0 | – | `values span {x} orders of magnitude` | `set encoding.<axis>.scale to "log"` (`<axis>` = the axis that warns: `y`, `y2` or `x`, D-189) |
 | `W_GAPS` | warning | 0 | – | `{p}% of points are missing` | `check scrape gaps, or resample to a coarser step` |
 | `W_STACKED_GAUGE` | warning | 0 | – | `stacking gauge values that may not add up` | `use line/area, or stack rates and counts only` |
-| `W_TRUNCATED` | warning | 0 | – | `data was truncated at {limit}={max}` | `aggregate in the query or narrow the range` |
+| `W_TRUNCATED` | warning | 0 | – | `data was truncated at {limit}={max}` | `aggregate in the query or narrow the range`; for `spansWithoutTimestamp` (D-189): `skipped {max} span(s) without a timestamp` and `the source emitted spans without a timestamp; they were skipped` |
 | `W_STALE_SNAPSHOT` | warning | 0 | – | `snapshot for "{id}" was fetched with a different {query\|source}` | `run miraviz fetch {spec} --data {id}` |
 | `W_SNAPSHOTS_NOT_IGNORED` | warning | 0 | – | `.miraviz/ is not in .gitignore; snapshots may contain sensitive data` | `add ".miraviz/" to .gitignore` |
 | `E_TOKEN` | error | – | 401 | `missing or invalid session token` | – |
@@ -2229,7 +2230,7 @@ General:
 | `profile <data-file\|snapshot>` | `--json` | `ShapeSummary` (§5.4), no envelope; human output is the same summary as `key: value` lines, per kind including `profile.sampleCount`, `.unit`, `.total`, `.maxDepth`, `profile.topSelf[i]: <frame> self=<n> selfPct=<p>` (D-138) | 0; 2 input errors |
 | `sources list` | `--json` | `{ ok: true, file: "miraviz.sources.json", sources: Array<{ name, type, flavor?, url, auth: Auth['type'], headers: string[] /* names only */ }> }` (sorted by name) | 0; 2 `E_SOURCES_CONFIG` |
 | `sources test <name>` | `--json` | `{ ok: boolean, result: ProbeResult }` | 0 ok; 4 probe failed; 1 `E_SOURCE_UNKNOWN`; 2 config |
-| `sources discover <source>` (D2, D-168) | `--kind <DiscoverKind>` (default: the type's first kind, §5.2.4), `--label <name>`, `--service <name>`, `--match <selector>`, `--from <TimeExpr> --to <TimeExpr>` (both or neither; default `now-1h` to `now`), `--limit <n>` (1–1000, default 500), `--json` | `{ ok: true, source, type, kind, label?, service?, names: string[], count, truncated }`; names only (§5.2.4); cut to the 16 KiB stdout cap from the end (`truncated: true`). Human output: one name per line, then `truncated: true` when cut; names with whitespace, control or invisible characters, or a leading `"`, are printed as JSON strings (D-189). With `--json` every unsafe character of the document is written as `\uXXXX`; the 16 KiB cap is measured on that output. Never writes a file | 0; 1 `E_SOURCE_UNKNOWN`; 2 `E_USAGE` (flags, kind not offered by the type), `E_SOURCES_CONFIG`; 4 `F_*` with discovery advice (`F_TIMEOUT`: narrow `--from/--to` or `--match`, or raise `limits.timeoutMs`; `F_QUERY`: check `--match`, `--label`, `--service`; `F_LIMIT`: narrow with `--match` or a shorter range; `F_AUTH`, `F_UNREACHABLE` as for fetch) |
+| `sources discover <source>` (D2, D-168) | `--kind <DiscoverKind>` (default: the type's first kind, §5.2.4), `--label <name>`, `--service <name>`, `--match <selector>`, `--from <TimeExpr> --to <TimeExpr>` (both or neither; default `now-1h` to `now`), `--limit <n>` (1–1000, default 500), `--json` | `{ ok: true, source, type, kind, label?, service?, names: string[], count, truncated }`; names only (§5.2.4); cut to the 16 KiB stdout cap from the end (`truncated: true`). Human output: one name per line, then `truncated: true` when cut; names with whitespace or other blank-looking characters (`\p{Z}`, U+2800, U+3164, U+FFA0, U+115F, U+1160), control, format or default-ignorable characters, or a leading `"`, are printed as JSON strings (D-189); a bare name never contains a space, so the `truncated: true` trailer cannot be forged. With `--json` every unsafe character of the document is written as `\uXXXX`; the 16 KiB cap is measured on that output. Never writes a file | 0; 1 `E_SOURCE_UNKNOWN`; 2 `E_USAGE` (flags, kind not offered by the type), `E_SOURCES_CONFIG`; 4 `F_*` with discovery advice (`F_TIMEOUT`: narrow `--from/--to` or `--match`, or raise `limits.timeoutMs`; `F_QUERY`: check `--match`, `--label`, `--service`; `F_LIMIT`: narrow with `--match` or a shorter range; `F_AUTH`, `F_UNREACHABLE` as for fetch) |
 | `fetch <spec>` | `--data <id>` (repeatable; source entries only, a file entry → `E_USAGE`), `--from <TimeExpr> --to <TimeExpr>` (both or neither), `--source <dataId>=<name>` (repeatable; same connector type, else `E_SOURCE_TYPE`), `--json` | `{ ok: boolean, entries: FetchEntryResult[], diagnostics: Diagnostic[] }` (`ok` = no errors) | 0; 1 spec errors (nothing fetched); 2; 4 any `F_*` (successful entries are still written) |
 | `validate <spec>` | `--json` | `{ ok: boolean /* = valid */, valid, errorCount, warningCount, diagnostics, truncated }` | 0 valid (warnings allowed); 1; 2 |
 | `render <spec>` | `--html` `--svg` `--png` (any mix; none → HTML only, D-03), `--theme light\|dark`, `--out <dir>` (created if missing), `--json` | `{ ok: true, outputs: Array<{ format, file, bytes }>, diagnostics /* warnings */ }` | 0; 1; 2 |
@@ -2371,7 +2372,7 @@ export declare function fnv1a32(s: string): number;
   as JSON strings); log entries ts desc (stable); spans pre-order (§5.7); flame children by name; label/service lists
   as defined in §5.4; data entries and panels in spec order (JSON key order of the spec file); diagnostics per §5.6;
   SVG attributes sorted; profile snapshot `names`/`stacks`: first-seen order (§7). Every comparison is by UTF-16 code units, never by locale.
-- **Discover names:** `sources discover` names are escaped instead of sanitized (§5.2.4, D-189).
+- **Discover names:** `sources discover` names are escaped instead of sanitized: controls, `Cf`, default-ignorable code points, U+2028/2029 and lone surrogates as `\uXXXX` (§5.2.4, D-189).
 - **Hashing:** FNV-1a 32-bit over UTF-16 code units, for colour picks only.
 - **HTML:** fixed template (§5.8) with no generation timestamp, no random ids (ids derive from panel ids), and generator
   meta = version only. ECharts is pinned to an exact version (no `^`/`~`) and has `animation: false`.

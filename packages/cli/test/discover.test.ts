@@ -233,14 +233,21 @@ describe("sources discover: success", () => {
       "z\ufeff",
       "lone\ud800",
       "tag\u{e0041}",
+      "iso\u2066\u2067\u2068\u2069",
+      "zw\u200b\u200c\u200d\u200e\u200f",
+      "wj\u2060\u061c",
+      "csi\u009b",
+      "tagend\u{e007f}",
     ];
     const r = await exec(
       ["sources", "discover", "prom", "--json"],
       [get("/api/v1/label/__name__/values", { ...HOUR, limit: "501" }, ok(names))],
     );
     expect(r.code).toBe(0);
-    /* eslint-disable-next-line no-control-regex */
-    const raw = /[\x00-\x09\x0b-\x1f\x7f-\x9f\u2028\u2029\u202e\ufeff\ud800-\udfff]/u;
+    /* eslint-disable no-control-regex */
+    const raw =
+      /[\x00-\x09\x0b-\x1f\x7f-\x9f\u2028\u2029\u202a-\u202e\u2066-\u2069\u200b-\u200f\u2060\u061c\ufeff\u{e0000}-\u{e007f}\ud800-\udfff]/u;
+    /* eslint-enable no-control-regex */
     expect(raw.test(r.out)).toBe(false);
     expect(r.out).toContain("\\u007f");
     expect(r.out).toContain("\\u0085");
@@ -251,6 +258,87 @@ describe("sources discover: success", () => {
     expect(r.out).toContain("\\udb40\\udc41");
     const doc = JSON.parse(r.out) as { names: string[] };
     expect(doc.names).toEqual([...names].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)));
+  });
+
+  // Q01: default-ignorable and format characters outside the first D-189 set, and blank-looking characters.
+  const INVISIBLE = [
+    "\u00ad",
+    "\u034f",
+    "\u115f",
+    "\u1160",
+    "\u17b4",
+    "\u17b5",
+    "\u180b",
+    "\u180f",
+    "\u2061",
+    "\u2064",
+    "\u206a",
+    "\u206f",
+    "\u3164",
+    "\ufe00",
+    "\ufe0f",
+    "\uffa0",
+    "\ufff9",
+    "\ufffb",
+    "\u{e0100}",
+    "\u{e01ef}",
+  ];
+  const hex4 = (c: string): string =>
+    [...c]
+      .flatMap((ch) => {
+        const cp = ch.codePointAt(0) as number;
+        if (cp < 0x10000) return [cp];
+        const o = cp - 0x10000;
+        return [0xd800 + (o >> 10), 0xdc00 + (o & 0x3ff)];
+      })
+      .map((u) => `\\u${u.toString(16).padStart(4, "0")}`)
+      .join("");
+
+  it.each(INVISIBLE)("Q01: U+%s is escaped in --json and quoted+escaped in text", async (c) => {
+    const name = `http_requests_total${c}`;
+    const resp = [get("/api/v1/label/__name__/values", { ...HOUR, limit: "501" }, ok([name]))];
+    const j = await exec(["sources", "discover", "prom", "--json"], resp);
+    expect(j.out).toContain(hex4(c));
+    expect(j.out).not.toContain(c);
+    expect((JSON.parse(j.out) as { names: string[] }).names).toEqual([name]);
+    const h = await exec(["sources", "discover", "prom"], resp);
+    expect(h.out).toBe(`"http_requests_total${hex4(c)}"\n`);
+  });
+
+  it("Q01: blank-looking characters are quoted in text mode", async () => {
+    const names = ["a\u2800b", "a\u2003b", "a\u00a0b", "a\u3000b", "\u2800"];
+    const r = await exec(
+      ["sources", "discover", "prom"],
+      [get("/api/v1/label/__name__/values", { ...HOUR, limit: "501" }, ok(names))],
+    );
+    for (const l of r.out.trimEnd().split("\n")) expect(l.startsWith('"')).toBe(true);
+    expect(r.out.trimEnd().split("\n")).toHaveLength(names.length);
+  });
+
+  it("Q01: the trailer cannot be faked by a name, bare or lookalike", async () => {
+    const names = [
+      "truncated:\u3164true",
+      "truncated:\u2800true",
+      "truncated:\u00a0true",
+      "truncated:\u00adtrue",
+      "truncated: true",
+      "truncated:\u200btrue",
+    ];
+    const r = await exec(
+      ["sources", "discover", "prom"],
+      [get("/api/v1/label/__name__/values", { ...HOUR, limit: "501" }, ok(names))],
+    );
+    const lines = r.out.trimEnd().split("\n");
+    expect(lines).toHaveLength(names.length);
+    expect(lines).not.toContain("truncated: true"); // every name is quoted, no bare trailer line
+    for (const l of lines) expect(l.startsWith('"')).toBe(true);
+    // a real trailer is the only bare line
+    const t = await exec(
+      ["sources", "discover", "prom", "--limit", "1"],
+      [get("/api/v1/label/__name__/values", { ...HOUR, limit: "2" }, ok(names.slice(0, 2)))],
+    );
+    const tl = t.out.trimEnd().split("\n");
+    expect(tl.filter((l) => !l.startsWith('"'))).toEqual(["truncated: true"]);
   });
 
   it("D-189: the 16 KiB cap is measured on the escaped output", async () => {

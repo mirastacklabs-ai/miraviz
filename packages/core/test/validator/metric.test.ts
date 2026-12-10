@@ -288,6 +288,24 @@ describe("W_LOG_SCALE", () => {
       );
       expect(n(sem(sc(), st2))).toBe(1); // x warns, y suppressed
     });
+    it("D-189: the suggestion names the axis that warns", () => {
+      const sug = (s: Json, st: ReturnType<typeof panelState>) =>
+        only(sem(s, st), "W_LOG_SCALE")[0]?.suggestion;
+      const p5 = withValues(5, 1, 1e5);
+      const flat = withValues(1, 1, 5);
+      expect(sug(panelSpec(), panelState(0, ["latency", p5]))).toBe(
+        'set encoding.y.scale to "log"',
+      );
+      expect(sug(dual(), panelState(0, ["latency", flat], ["archive", p5]))).toBe(
+        'set encoding.y2.scale to "log"',
+      );
+      expect(sug(dual(), panelState(0, ["latency", p5], ["archive", flat]))).toBe(
+        'set encoding.y.scale to "log"',
+      );
+      expect(sug(sc(), panelState(0, ["latency", p5], ["archive", flat]))).toBe(
+        'set encoding.x.scale to "log"',
+      );
+    });
     it("other charts: every input is on y", () => {
       const s = panelSpec({}, ["latency", "archive"]);
       const st = panelState(

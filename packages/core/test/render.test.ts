@@ -647,6 +647,49 @@ describe("render", () => {
     expect(d.warnings[0]).toMatchObject({ code: "W_TRUNCATED" });
   });
 
+  it("D-189: skipped-span counts add up over inputs; the warning advice fits", async () => {
+    const { deps } = makeDeps();
+    (deps.adapters as any).parseFile = async () => ({
+      dataset: {
+        ...metric(),
+        truncation: { truncated: true, hits: [{ limit: "spansWithoutTimestamp", max: 2 }] },
+      },
+      provenance: { type: "file", file: "m.json", format: "prometheus-matrix" },
+    });
+    const spec = writeSpec(1);
+    await createPipeline(deps).render(spec, { formats: ["html"] });
+    const one = JSON.parse(read("demo.html").slice(15)).data.panels.p0;
+    expect(one.warnings[0].suggestion).toBe(
+      "the source emitted spans without a timestamp; they were skipped",
+    );
+    expect(one.warnings[0].message).toBe('data "m" had spans without a timestamp skipped');
+
+    // two inputs: the counts are summed in the notice
+    writeFileSync(
+      join(cwd, "two.miraviz.json"),
+      JSON.stringify({
+        version: "1",
+        title: "Demo",
+        ask: "How is it?",
+        data: { m: { file: "m.json" }, n: { file: "n.json" } },
+        panels: [
+          {
+            id: "p0",
+            title: "P",
+            intent: "trend",
+            data: ["m", "n"],
+            chart: "line",
+            rationale: "r",
+          },
+        ],
+      }),
+    );
+    await createPipeline(deps).render("two.miraviz.json", { formats: ["html"] });
+    const two = JSON.parse(read("two.html").slice(15)).data.panels.p0;
+    expect(two.notices).toEqual(["skipped 4 spans without a timestamp"]);
+    expect(two.truncation.hits).toEqual([{ limit: "spansWithoutTimestamp", max: 4 }]);
+  });
+
   it("merges truncation into notices and warnings", async () => {
     const { deps } = makeDeps();
     (deps.adapters as any).parseFile = async () => ({

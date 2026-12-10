@@ -145,14 +145,13 @@ interface Doc {
   truncated: boolean;
 }
 
-/** D-189: characters that are never printed raw: C0 (tab and newline included), DEL, C1, U+2028/2029, the §11
- *  bidi/invisible/tag classes, U+FEFF and lone surrogates (a valid pair is one code point and does not match). */
-/* eslint-disable no-control-regex */
-const UNSAFE =
-  /[\x00-\x1f\x7f-\x9f\u2028\u2029\u202a-\u202e\u2066-\u2069\u200b-\u200f\u2060\u061c\ufeff\u{e0000}-\u{e007f}\ud800-\udfff]/gu;
-/* eslint-enable no-control-regex */
-
+/** D-189: characters that are never printed raw: controls (C0 incl. tab and newline, DEL, C1), format characters
+ *  (`Cf`: soft hyphen, zero-width, bidi, tag, BOM...), every default-ignorable code point (variation selectors,
+ *  Hangul fillers, ...), U+2028/2029 and lone surrogates (a valid pair is one code point and does not match). */
+const UNSAFE = /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2028\u2029\ud800-\udfff]/gu;
 const UNSAFE_ONE = new RegExp(UNSAFE.source, "u");
+/** Blank-looking characters (quoted in text mode): any whitespace or separator, Braille blank, the fillers. */
+const BLANKISH = /[\s\p{Z}\u2800\u3164\uffa0\u115f\u1160]/u;
 
 /** Writes every unsafe character of a JSON text as `\uXXXX` (per UTF-16 code unit), so the text stays valid JSON. */
 function escapeUnsafe(json: string): string {
@@ -165,7 +164,8 @@ function escapeUnsafe(json: string): string {
 
 /** Human-mode name: bare, unless it has whitespace, an unsafe character or a leading `"` (then a JSON string). */
 function displayName(name: string): string {
-  const quote = /\s/.test(name) || UNSAFE_ONE.test(name) || name.startsWith('"');
+  // A bare name never holds a space, so the trailer line "truncated: true" can never be forged by one.
+  const quote = BLANKISH.test(name) || UNSAFE_ONE.test(name) || name.startsWith('"');
   return quote ? escapeUnsafe(JSON.stringify(name)) : name;
 }
 

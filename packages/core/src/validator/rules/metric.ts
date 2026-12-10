@@ -204,10 +204,14 @@ export const logScale: Rule = {
           a.worst = Math.max(a.worst, span);
       });
       let worst = 0;
-      for (const a of axes.values()) {
+      let worstAxis = "y";
+      for (const [axis, a] of axes) {
         // Scan lazily: only an axis that would warn is read, and a value <= 0 on it drops the suggestion.
         if (a.worst > MAX_SPAN_ORDERS && !a.outputs.some(hasNonPositive)) {
-          worst = Math.max(worst, a.worst);
+          if (a.worst > worst) {
+            worst = a.worst;
+            worstAxis = axis;
+          }
         }
       }
       if (worst === 0) return undefined;
@@ -216,7 +220,7 @@ export const logScale: Rule = {
         "W_LOG_SCALE",
         ptr("panels", i, "encoding"),
         `values span ${worst} orders of magnitude`,
-        'set encoding.y.scale to "log"',
+        `set encoding.${worstAxis}.scale to "log"`,
       );
     }),
 };

@@ -144,7 +144,7 @@ bytes (cut names end with `…`), at most 8 MiB read per request (or the source'
 `timeoutMs` per request and twice that for the whole command; output stays under 16 KiB. `"truncated": true` says more
 names exist: narrow with `--match` or a shorter range. Names are printed exactly as the backend returns them (no trimming
 or whitespace collapsing), and any secret value of the source is replaced by `***`. In text output a name with whitespace, a
-control or invisible character (escape sequences, bidi marks, line breaks) or a leading `"` is printed as a quoted JSON string
+control, format or invisible character (escape sequences, bidi marks, soft hyphens, fillers, line breaks), blank-looking character or a leading `"` is printed as a quoted JSON string
 with those characters written as `\uXXXX`, so a name such as `truncated: true` is always quoted; `--json` writes the same
 escapes. The 16 KiB cap counts the escaped output. Exit codes are those of `sources test`, plus 2
 for a kind or flag the source type does not support (`E_USAGE`).

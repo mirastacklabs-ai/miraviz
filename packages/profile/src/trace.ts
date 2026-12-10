@@ -4,6 +4,7 @@ import {
   MiravizError,
   roundSig,
   sanitizeText,
+  truncationNotice,
   type SummarySource,
   type TraceData,
   type TraceSummary,
@@ -143,7 +144,11 @@ export function traceBuilder(
       .sort((a, b) => b.spans - a.spans || cmp(a.name, b.name));
     const hints = [
       ...new Set(
-        d.truncation.hits.map((h) => sanitizeText(`truncated at ${h.limit}=${h.max}`, 120)),
+        d.truncation.hits.map((h) =>
+          h.limit === "spansWithoutTimestamp"
+            ? truncationNotice(h)
+            : sanitizeText(`truncated at ${h.limit}=${h.max}`, 120),
+        ),
       ),
     ]
       .sort(cmp)

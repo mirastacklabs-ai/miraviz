@@ -166,6 +166,10 @@ export function nullProtoRecord<V>(entries: Iterable<[string, V]>): Record<strin
 
 const thousands = (n: number): string => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 
+/** W_TRUNCATED advice when the only "hit" is the skipped-Zipkin-spans count (D-189): not a cap, so no query advice. */
+export const SKIPPED_SPANS_ADVICE =
+  "the source emitted spans without a timestamp; they were skipped";
+
 /** Page notice for one truncation hit (D-189): `data truncated at X=Y`, or the skipped-Zipkin-spans count. */
 export function truncationNotice(hit: { limit: string; max: number }): string {
   if (hit.limit === "spansWithoutTimestamp") {

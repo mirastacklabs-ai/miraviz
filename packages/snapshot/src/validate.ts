@@ -633,12 +633,20 @@ function provenance(v: unknown, p: string): SourceProvenance {
   };
 }
 
+/** The E_PARSE message for a snapshot version above the newest supported one (D-184); see `snapshotSuggestion`. */
+export const NEWER_VERSION_MESSAGE = "unsupported snapshot format version (expected 1 or 2)";
+
 /** Throws `Bad` (internal); callers convert it to E_PARSE. */
 function snapshot(v: unknown, b?: SnapshotBounds): SnapshotFile {
   const o = obj(v, "", ["miravizSnapshot", "miravizVersion", "spec", "provenance", "data"]);
   const version = o["miravizSnapshot"];
-  if (version !== 1 && version !== 2)
-    fail("/miravizSnapshot", "unsupported snapshot format version (expected 1 or 2)");
+  if (version !== 1 && version !== 2) {
+    // Only an integer above the newest version means "written by a newer miraviz" (D-189); any other value is a
+    // shape error and gets another message.
+    if (Number.isInteger(version) && (version as number) > 2)
+      fail("/miravizSnapshot", NEWER_VERSION_MESSAGE);
+    fail("/miravizSnapshot", "miravizSnapshot must be the integer 1 or 2");
+  }
   if (version === 2 && (o["data"] as { kind?: unknown } | null)?.kind !== "profile")
     fail("/miravizSnapshot", "format version 2 is only for profile data");
   const sp = obj(o["spec"], "/spec", ["file", "dataId"]);

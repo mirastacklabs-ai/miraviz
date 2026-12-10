@@ -143,6 +143,18 @@ describe("name pipeline", () => {
     expect(cleanName(scrub, long)).toBe(`${"a".repeat(250)}***`);
   });
 
+  it("Q02: a secret split by an escape start or an invisible character is scrubbed", () => {
+    const scrub = (t: string): string => t.split("secret").join("***");
+    // the secret holds "[": the escape start splits it, and the §11 sanitizer would eat "\x1b[c" as a CSI sequence
+    const scrubBr = (t: string): string => t.split("se[cret").join("***");
+    expect(cleanName(scrubBr, "se\x1b[cret")).toBe("***");
+    expect(cleanName(scrubBr, "x-se\x1b[cret-y")).toBe("x-***-y");
+    expect(cleanName(scrub, "se\u00adcret")).toBe("***");
+    expect(cleanName(scrub, "se\u200bcret")).toBe("***");
+    expect(cleanName(scrub, "x-se\u00adcret-y")).toBe("x-***-y");
+    expect(cleanName(scrub, "a\u00adb")).toBe("a\u00adb"); // no secret: exact
+  });
+
   it("D-189: a 256-byte cut ends with … and is code point safe, on exact names", () => {
     const id = (t: string): string => t;
     const cut = cleanName(id, `\u202e${"😀".repeat(100)}`);

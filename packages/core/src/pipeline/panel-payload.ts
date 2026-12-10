@@ -24,7 +24,7 @@ import {
   SNAPSHOT_LOG_TABLE_MAX_PAGE_BYTES,
   SNAPSHOT_LOG_TABLE_MAX_ROWS,
 } from "../constants.js";
-import { logTableNotice, truncationNotice } from "../helpers/text.js";
+import { SKIPPED_SPANS_ADVICE, logTableNotice, truncationNotice } from "../helpers/text.js";
 import { MiravizError } from "../errors.js";
 import { splitOption } from "../payload.js";
 import { rawSvgProblem } from "../svg/raw-check.js";
@@ -98,7 +98,13 @@ export function isTimeAxis(panel: Pick<Panel, "chart" | "intent">): boolean {
 function unionTruncation(inputs: readonly PanelInput[]): Truncation {
   const byLimit = new Map<string, Truncation["hits"][number]>();
   for (const i of inputs) {
-    for (const h of i.data.truncation.hits) if (!byLimit.has(h.limit)) byLimit.set(h.limit, h);
+    for (const h of i.data.truncation.hits) {
+      const seen = byLimit.get(h.limit);
+      // D-189: skipped-span counts add up over inputs; caps keep the first max.
+      if (seen === undefined) byLimit.set(h.limit, h);
+      else if (h.limit === "spansWithoutTimestamp")
+        byLimit.set(h.limit, { ...h, max: seen.max + h.max });
+    }
   }
   const hits = [...byLimit.values()].sort((a, b) =>
     a.limit < b.limit ? -1 : a.limit > b.limit ? 1 : 0,
@@ -165,13 +171,20 @@ export function buildPanel(
   const notices: string[] = truncation.hits.map(truncationNotice);
   const warnings: Diagnostic[] = inputs
     .filter((i) => i.data.truncation.truncated)
-    .map((i) => ({
-      code: "W_TRUNCATED",
-      severity: "warning",
-      pointer: `/data/${i.dataId}`,
-      message: `data "${i.dataId}" was truncated at a fetch limit`,
-      suggestion: "aggregate in the query or narrow the range",
-    }));
+    .map((i) => {
+      const skippedOnly = i.data.truncation.hits.every((h) => h.limit === "spansWithoutTimestamp");
+      return {
+        code: "W_TRUNCATED",
+        severity: "warning",
+        pointer: `/data/${i.dataId}`,
+        message: skippedOnly
+          ? `data "${i.dataId}" had spans without a timestamp skipped`
+          : `data "${i.dataId}" was truncated at a fetch limit`,
+        suggestion: skippedOnly
+          ? SKIPPED_SPANS_ADVICE
+          : "aggregate in the query or narrow the range",
+      };
+    });
 
   // D-188: render-time reductions are notices (not truncation): truncation, then transform, then chart; deduped.
   const addNotice = (text: string): void => {

@@ -5,7 +5,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 import { MAX_FILE_BYTES, MiravizError, canonicalJson, isMiravizError } from "@miraviz/core";
 import type { ReadSnapshotFn, WriteSnapshotFn } from "@miraviz/core";
 import { canonicalJsonBytes } from "./size.js";
-import { parseSnapshotBytes } from "./validate.js";
+import { NEWER_VERSION_MESSAGE, parseSnapshotBytes } from "./validate.js";
 
 const inside = (root: string, p: string): boolean => {
   const r = relative(root, p);
@@ -24,16 +24,20 @@ const codeOf = (e: unknown): string | undefined => (e as { code?: string } | nul
 export const SNAPSHOT_VERSION_SUGGESTION =
   "upgrade miraviz, or re-fetch the snapshot with this version";
 
+/** The suggestion for a snapshot E_PARSE: upgrade only when the version is a newer integer; else check the export. */
+export function snapshotSuggestion(d: { pointer: string; message: string }): string {
+  return d.pointer === "/miravizSnapshot" && d.message.endsWith(`: ${NEWER_VERSION_MESSAGE}`)
+    ? SNAPSHOT_VERSION_SUGGESTION
+    : "check the export; re-export from the source";
+}
+
 /** Adds the file and format to a bare E_PARSE (the §8 template for E_PARSE). */
 export function withFile(e: unknown, path: string): unknown {
   if (!isMiravizError(e)) return e;
   const d = e.diagnostics[0];
   if (e.diagnostics.length !== 1 || d === undefined || d.code !== "E_PARSE") return e;
   return new MiravizError("E_PARSE", `"${path}" is not valid miraviz-snapshot: ${d.message}`, {
-    suggestion:
-      d.pointer === "/miravizSnapshot"
-        ? SNAPSHOT_VERSION_SUGGESTION
-        : "check the export; re-export from the source",
+    suggestion: snapshotSuggestion(d),
     file: path,
     ...(d.pointer !== "" ? { pointer: d.pointer } : {}),
   });

@@ -12,7 +12,7 @@ import type {
   ParseStreamFn,
 } from "@miraviz/core";
 import { parseSnapshotStream } from "./formats/miraviz-snapshot.js";
-import { SNAPSHOT_VERSION_SUGGESTION, deserializeDataset } from "@miraviz/snapshot";
+import { deserializeDataset, snapshotSuggestion } from "@miraviz/snapshot";
 import { detectFormat } from "./detect.js";
 import { ADAPTERS } from "./registry.js";
 import { countBytes, formatBytes } from "./util/bytes.js";
@@ -202,8 +202,8 @@ export function rewrite(e: unknown, path: string, format: FormatId, maxBytes: nu
     if (d.code === "E_PARSE") {
       return new MiravizError("E_PARSE", `"${path}" is not valid ${format}: ${d.message}`, {
         suggestion:
-          format === "miraviz-snapshot" && d.pointer === "/miravizSnapshot"
-            ? SNAPSHOT_VERSION_SUGGESTION
+          format === "miraviz-snapshot"
+            ? snapshotSuggestion(d)
             : "check the export; re-export from the source",
         file: path,
         ...(d.pointer !== "" ? { pointer: d.pointer } : {}),
