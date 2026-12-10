@@ -3,7 +3,7 @@
 Release plumbing is prepared in the repo (tasks C5 and C5b, D-157, D-159 to D-164, D-166). **Nothing publishes by itself:**
 the release workflow is manual (`workflow_dispatch`), gated by the `release` environment, npm only **stages** the package
 until the maintainer approves it on npmjs.com with 2FA, and each publish (npm, marketplace, wiki) needs a fresh user
-approval. The current release version is **0.3.0** (0.1.0 and 0.2.0 are published; see `CHANGELOG.md`).
+approval. The current release version is **0.4.0** (0.1.0 to 0.3.0 are published; see `CHANGELOG.md`).
 
 ## What a release is
 
