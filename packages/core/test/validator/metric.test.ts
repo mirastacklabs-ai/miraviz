@@ -226,6 +226,96 @@ describe("W_LOG_SCALE", () => {
     );
     expect(only(d, "W_LOG_SCALE")).toEqual([]);
   });
+  describe("D-189: not raised when the axis has values <= 0", () => {
+    const withValues = (spanOrders: number, ...values: Array<number | null>) => ({
+      ok: true as const,
+      output: {
+        kind: "metric",
+        series: [{ labels: {}, points: values.map((v, i) => [i, v]) }],
+      } as never,
+      steps: [shape({ spanOrders })],
+    });
+    const dual = (encoding: Json = {}) =>
+      panelSpec({ intent: "correlation", chart: "line-dual-axis", encoding }, [
+        "latency",
+        "archive",
+      ]);
+    const sc = (encoding: Json = {}) =>
+      panelSpec({ intent: "correlation", chart: "scatter", encoding }, ["latency", "archive"]);
+    const n = (d: ReturnType<typeof sem>) => only(d, "W_LOG_SCALE").length;
+    it("zero or negative values suppress the warning; null does not", () => {
+      expect(n(sem(panelSpec(), panelState(0, ["latency", withValues(6, 0, 1e6)])))).toBe(0);
+      expect(n(sem(panelSpec(), panelState(0, ["latency", withValues(6, -5, 1e6)])))).toBe(0);
+      expect(n(sem(panelSpec(), panelState(0, ["latency", withValues(6, null, 1, 1e6)])))).toBe(1);
+    });
+    it("all-positive data still warns", () => {
+      expect(n(sem(panelSpec(), panelState(0, ["latency", withValues(5, 1, 1e5)])))).toBe(1);
+    });
+    it("dual axis: y2 holding 0 does not suppress y", () => {
+      const st = panelState(
+        0,
+        ["latency", withValues(5, 1, 1e5)],
+        ["archive", withValues(5, 0, 7)],
+      );
+      const d = only(sem(dual(), st), "W_LOG_SCALE");
+      expect(d).toHaveLength(1);
+      // y2 (the archive input) is suppressed by its own zero; flip it: zero on y suppresses y, y2 still warns
+      const st2 = panelState(
+        0,
+        ["latency", withValues(5, 0, 1e5)],
+        ["archive", withValues(5, 1, 1e5)],
+      );
+      expect(n(sem(dual(), st2))).toBe(1);
+      const st3 = panelState(
+        0,
+        ["latency", withValues(5, 0, 1e5)],
+        ["archive", withValues(5, 0, 1e5)],
+      );
+      expect(n(sem(dual(), st3))).toBe(0);
+    });
+    it("scatter: input 0 is x, the others are y", () => {
+      const st = panelState(
+        0,
+        ["latency", withValues(5, 0, 1e5)],
+        ["archive", withValues(5, 1, 1e5)],
+      );
+      expect(n(sem(sc(), st))).toBe(1); // y still warns
+      expect(n(sem(sc({ y: { scale: "log" } }), st))).toBe(0); // x suppressed by 0, y is log
+      const st2 = panelState(
+        0,
+        ["latency", withValues(5, 1, 1e5)],
+        ["archive", withValues(5, -1, 1e5)],
+      );
+      expect(n(sem(sc(), st2))).toBe(1); // x warns, y suppressed
+    });
+    it("D-189: the suggestion names the axis that warns", () => {
+      const sug = (s: Json, st: ReturnType<typeof panelState>) =>
+        only(sem(s, st), "W_LOG_SCALE")[0]?.suggestion;
+      const p5 = withValues(5, 1, 1e5);
+      const flat = withValues(1, 1, 5);
+      expect(sug(panelSpec(), panelState(0, ["latency", p5]))).toBe(
+        'set encoding.y.scale to "log"',
+      );
+      expect(sug(dual(), panelState(0, ["latency", flat], ["archive", p5]))).toBe(
+        'set encoding.y2.scale to "log"',
+      );
+      expect(sug(dual(), panelState(0, ["latency", p5], ["archive", flat]))).toBe(
+        'set encoding.y.scale to "log"',
+      );
+      expect(sug(sc(), panelState(0, ["latency", p5], ["archive", flat]))).toBe(
+        'set encoding.x.scale to "log"',
+      );
+    });
+    it("other charts: every input is on y", () => {
+      const s = panelSpec({}, ["latency", "archive"]);
+      const st = panelState(
+        0,
+        ["latency", withValues(5, 1, 1e5)],
+        ["archive", withValues(0, 0, 1)],
+      );
+      expect(n(sem(s, st))).toBe(0);
+    });
+  });
 });
 
 describe("W_GAPS", () => {

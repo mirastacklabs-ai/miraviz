@@ -159,5 +159,11 @@ describe("checkEntryStates", () => {
     expect(checkEntryStates(ctx(spec(), { entries: e }), t)[0]?.message).toBe(
       "data was truncated at maxSeries=500",
     );
+    const z = {
+      latency: { truncated: true, hits: [{ limit: "spansWithoutTimestamp" as const, max: 3 }] },
+    };
+    const w = checkEntryStates(ctx(spec(), { entries: e }), z)[0];
+    expect(w?.message).toBe("skipped 3 spans without a timestamp");
+    expect(w?.suggestion).toBe("the source emitted spans without a timestamp; they were skipped");
   });
 });

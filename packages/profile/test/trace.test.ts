@@ -182,6 +182,16 @@ describe("trace summary", () => {
     ]);
   });
 
+  it("D-189: the skipped-spans hit reads as a count, not a cap", () => {
+    const s = sum(
+      tr([span("a", "1", undefined, "x", 0, 1)], {
+        truncated: true,
+        hits: [{ limit: "spansWithoutTimestamp", max: 2 }],
+      }),
+    );
+    expect(s.hints).toEqual(["skipped 2 spans without a timestamp"]);
+  });
+
   it("non-finite durations are E_INTERNAL", () => {
     const d = tr([span("a", "1", undefined, "x", 0, 1, { endNs: 10n ** 400n })]);
     expect(code(() => summarize(d, SRC))).toBe("E_INTERNAL");

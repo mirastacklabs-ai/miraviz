@@ -25,12 +25,20 @@ export function metric(d: { kind: string }): MetricData {
 
 export async function rejects(
   p: Promise<unknown>,
-): Promise<{ code: string; message: string; pointer: string }> {
+): Promise<{ code: string; message: string; pointer: string; suggestion?: string }> {
   try {
     await p;
   } catch (e) {
-    const d = (e as { diagnostics?: Array<{ code: string; message: string; pointer: string }> })
-      .diagnostics?.[0];
+    const d = (
+      e as {
+        diagnostics?: Array<{
+          code: string;
+          message: string;
+          pointer: string;
+          suggestion?: string;
+        }>;
+      }
+    ).diagnostics?.[0];
     if (d) return d;
     throw e;
   }

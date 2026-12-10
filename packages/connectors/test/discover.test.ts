@@ -129,14 +129,42 @@ describe("name pipeline", () => {
     expect(/[\ud800-\udfff]/.test(cut)).toBe(false);
   });
 
-  it("strips controls, escapes and bidi; scrubs a secret before any cut", () => {
+  it("D-189: keeps the name exact (controls, bidi, whitespace); scrubs a secret before any cut", () => {
     const scrub = (t: string): string => t.split("tok-123").join("***");
-    expect(cleanName(scrub, "a\x1b[31mred\x1b[0m‮\u0007b")).toBe("aredb");
+    expect(cleanName(scrub, "a\x1b[31mred\x1b[0m‮\u0007b")).toBe("a\x1b[31mred\x1b[0m‮\u0007b");
+    expect(cleanName(scrub, " a  b ")).toBe(" a  b ");
+    expect(cleanName(scrub, "a\tb")).toBe("a\tb");
+    expect(cleanName(scrub, "  ")).toBe("  ");
     expect(cleanName(scrub, "x-tok-123-y")).toBe("x-***-y");
-    // a secret split by a control character is joined by sanitizing and scrubbed after it
+    // a secret split by a control character is still scrubbed (the sanitized scrubbed form is used)
     expect(cleanName(scrub, "tok-\x01123")).toBe("***");
+    expect(cleanName(scrub, "pre-tok-\x01123-post")).toBe("pre-***-post");
     const long = `${"a".repeat(250)}tok-123`;
     expect(cleanName(scrub, long)).toBe(`${"a".repeat(250)}***`);
+  });
+
+  it("Q02: a secret split by an escape start or an invisible character is scrubbed", () => {
+    const scrub = (t: string): string => t.split("secret").join("***");
+    // the secret holds "[": the escape start splits it, and the §11 sanitizer would eat "\x1b[c" as a CSI sequence
+    const scrubBr = (t: string): string => t.split("se[cret").join("***");
+    expect(cleanName(scrubBr, "se\x1b[cret")).toBe("***");
+    expect(cleanName(scrubBr, "x-se\x1b[cret-y")).toBe("x-***-y");
+    expect(cleanName(scrub, "se\u00adcret")).toBe("***");
+    expect(cleanName(scrub, "se\u200bcret")).toBe("***");
+    expect(cleanName(scrub, "x-se\u00adcret-y")).toBe("x-***-y");
+    expect(cleanName(scrub, "a\u00adb")).toBe("a\u00adb"); // no secret: exact
+    // the same secret split two different ways in one name: both are scrubbed
+    expect(cleanName(scrub, "se\x01cret|se\u00adcret")).toBe("***|***");
+    expect(cleanName(scrub, "se\u00adcret|se\x01cret|secret")).toBe("***|***|***");
+  });
+
+  it("D-189: a 256-byte cut ends with … and is code point safe, on exact names", () => {
+    const id = (t: string): string => t;
+    const cut = cleanName(id, `\u202e${"😀".repeat(100)}`);
+    expect(new TextEncoder().encode(cut).length).toBeLessThanOrEqual(DISCOVER_NAME_MAX_BYTES);
+    expect(cut.endsWith("…")).toBe(true);
+    expect(cut.startsWith("\u202e")).toBe(true);
+    expect(/[\ud800-\udfff]/.test(cut.replace(/\p{Extended_Pictographic}/gu, ""))).toBe(false);
   });
 });
 
@@ -256,6 +284,7 @@ describe("prometheus", () => {
             { a: 1 },
             "\u0000\u200b",
             "  ",
+            "",
           ]),
           PQ,
         ),
@@ -265,7 +294,13 @@ describe("prometheus", () => {
       env,
     );
     const r = await discover(x.source, x.http, rq("labels"), sig());
-    expect(r.names).toEqual(["evil", `${"x".repeat(DISCOVER_NAME_MAX_BYTES - 3)}…`]);
+    // exact names (D-189): only "" would be dropped; the whitespace-only name is kept
+    expect(r.names).toEqual([
+      "\u0000\u200b",
+      "\x1b]0;title\x07evil\x1b[2J",
+      "  ",
+      `${"x".repeat(DISCOVER_NAME_MAX_BYTES - 3)}…`,
+    ]);
     const m = await discover(x.source, x.http, rq("metrics"), sig());
     expect(m.names).toHaveLength(500);
     expect(m.names[0]).toBe("m00000");
@@ -754,7 +789,7 @@ describe("review fixes (Q01-Q08)", () => {
     expect(e.message).toContain("8388608 bytes");
   });
 
-  it("Q03: limit + 1 raw names flag truncated even when cleaning merges two of them", async () => {
+  it("Q03: limit + 1 raw names flag truncated (D-189: names are exact, nothing merges)", async () => {
     const x = harness(
       [
         get(
@@ -771,7 +806,7 @@ describe("review fixes (Q01-Q08)", () => {
       rq("label-values", { label: "job", limit: 2 }),
       sig(),
     );
-    expect(r).toEqual({ names: ["a", "b"], truncated: true });
+    expect(r).toEqual({ names: ["a", "a\u0001"], truncated: true }); // exact names (D-189)
     const y = harness(
       [
         get(

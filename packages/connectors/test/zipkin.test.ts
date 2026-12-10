@@ -82,6 +82,51 @@ describe("zipkin fetch", () => {
     ]);
   });
 
+  it("D-189: spans without a timestamp survive finishTraces as one summed count (by id and search)", async () => {
+    const nt = (t: string, id: string): unknown => ({
+      traceId: t,
+      id,
+      localEndpoint: { serviceName: "web" },
+    });
+    const byId = h("zipkin", [
+      get(`/api/v2/trace/${TID}`, {
+        status: 200,
+        bodyJson: [...trace(TID), nt(TID, "c".repeat(16))],
+      }),
+    ]);
+    const r1 = await run(zipkinConnector, byId, { traceId: TID }, { range: null });
+    expect(r1.truncation).toEqual({
+      truncated: true,
+      hits: [{ limit: "spansWithoutTimestamp", max: 1 }],
+    });
+    const search = h("zipkin", [
+      get(
+        "/api/v2/traces",
+        {
+          status: 200,
+          bodyJson: [
+            [...trace(TID), nt(TID, "c".repeat(16))],
+            [nt(ID2, "d".repeat(16)), ...trace(ID2)],
+          ],
+        },
+        { ...SEARCH, limit: "3" },
+      ),
+    ]);
+    const r2 = await run(zipkinConnector, search, q, { limits: { maxSpansPerTrace: 2 } });
+    expect(r2.truncation.hits).toEqual([{ limit: "spansWithoutTimestamp", max: 2 }]);
+    expect(r2.dataset.kind === "trace" && r2.dataset.truncation).toEqual(r2.truncation);
+  });
+
+  it("D-189: a body where no span has a timestamp is F_QUERY", async () => {
+    const x = h("zipkin", [
+      get(`/api/v2/trace/${TID}`, {
+        status: 200,
+        bodyJson: [{ traceId: TID, id: "a".repeat(16), localEndpoint: { serviceName: "web" } }],
+      }),
+    ]);
+    expect((await fails(run(zipkinConnector, x, { traceId: TID }))).code).toBe("F_QUERY");
+  });
+
   it("a missing trace is F_QUERY (404)", async () => {
     const x = h("zipkin", [get(`/api/v2/trace/${TID}`, { status: 404, body: `${TID} not found` })]);
     const e = await fails(run(zipkinConnector, x, { traceId: TID }));

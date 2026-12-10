@@ -36,9 +36,11 @@ function detect(input: DetectInput): boolean {
   }
 }
 
-function readSpan(s: unknown, out: TraceCollector): void {
+/** Reads and validates one span; returns false (after counting it) when it has no timestamp (D-189). */
+function readSpan(s: unknown, out: TraceCollector): boolean {
   if (!isObject(s)) throw parseFail(FORMAT, "a span is not an object");
-  const startNs = microsToNs(s["timestamp"], "timestamp", FORMAT);
+  const noTimestamp = s["timestamp"] === undefined || s["timestamp"] === null;
+  const startNs = noTimestamp ? 0n : microsToNs(s["timestamp"], "timestamp", FORMAT);
   const duration = s["duration"] === undefined ? 0n : microsToNs(s["duration"], "duration", FORMAT);
   const endpoint = s["localEndpoint"];
   const service =
@@ -74,16 +76,26 @@ function readSpan(s: unknown, out: TraceCollector): void {
   if (typeof parent === "string" && parent !== "") {
     span.parentId = normalizeId(parent, 16, "parentId", FORMAT, true);
   }
+  if (noTimestamp) {
+    out.skip(); // fully validated above; not kept
+    return false;
+  }
   out.add(span);
+  return true;
 }
 
 async function parse(input: AsyncIterable<Uint8Array>, opts: ParseOptions): Promise<ParsedDataset> {
   const out = new TraceCollector(opts.limits);
+  let seen = 0;
+  let kept = 0;
   for await (const ev of streamJsonArray(input, [[]], { maxBytes: opts.maxBytes })) {
     if (ev.path.length !== 1) throw parseFail(FORMAT, "top level is not an array");
-    if (Array.isArray(ev.value)) for (const s of ev.value) readSpan(s, out);
-    else readSpan(ev.value, out);
+    for (const s of Array.isArray(ev.value) ? ev.value : [ev.value]) {
+      seen++;
+      if (readSpan(s, out)) kept++;
+    }
   }
+  if (seen > 0 && kept === 0) throw parseFail(FORMAT, "no span has a timestamp");
   return { dataset: out.finish(), format: FORMAT };
 }
 

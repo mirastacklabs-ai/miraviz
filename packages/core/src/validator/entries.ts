@@ -1,7 +1,7 @@
 // contracts §5.6 phase 4 (data): load diagnostics, E_NO_SNAPSHOT, W_STALE_SNAPSHOT, W_TRUNCATED.
 import type { Diagnostic, RuleContext, Truncation } from "../contracts/index.js";
 import { canonicalJson } from "../format.js";
-import { sanitizeText } from "../helpers/text.js";
+import { SKIPPED_SPANS_ADVICE, sanitizeText, truncationNotice } from "../helpers/text.js";
 import { makeDiagnostic, ptr } from "./diag.js";
 
 /**
@@ -57,15 +57,18 @@ export function checkEntryStates(
       }
       if (state.summary.truncated) {
         const hit = Object.hasOwn(truncations, id) ? truncations[id]?.hits[0] : undefined;
+        const skipped = hit !== undefined && hit.limit === "spansWithoutTimestamp";
         out.push(
           makeDiagnostic(
             ctx,
             "W_TRUNCATED",
             ptr("data", id),
-            hit
-              ? `data was truncated at ${hit.limit}=${hit.max}`
-              : "data was truncated at a fetch limit",
-            "aggregate in the query or narrow the range",
+            skipped
+              ? truncationNotice(hit)
+              : hit
+                ? `data was truncated at ${hit.limit}=${hit.max}`
+                : "data was truncated at a fetch limit",
+            skipped ? SKIPPED_SPANS_ADVICE : "aggregate in the query or narrow the range",
           ),
         );
       }

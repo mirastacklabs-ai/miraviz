@@ -152,6 +152,19 @@ describe("serialize / deserialize", () => {
     expect(s.kind === "trace" && s.spans[0]?.startNs).toBe("1700000000123456789");
     expect(() => canonicalJson(s)).not.toThrow();
   });
+  it("D-189: a trace with spansWithoutTimestamp round-trips; max 0 is rejected", async () => {
+    const t: Dataset = {
+      ...(trace as Extract<Dataset, { kind: "trace" }>),
+      truncation: { truncated: true, hits: [{ limit: "spansWithoutTimestamp", max: 4 }] },
+    };
+    expect(deserializeDataset(serializeDataset(t))).toEqual(t);
+    expect(() => parseSnapshotBytes(bytes(wrap(serializeDataset(t))))).not.toThrow();
+    const z = JSON.parse(JSON.stringify(wrap(serializeDataset(t))));
+    z["data"].truncation.hits[0].max = 0;
+    const d = await code(() => parseSnapshotBytes(bytes(z)));
+    expect(d.code).toBe("E_PARSE");
+    expect(d.message).toContain("/data/truncation/hits/0/max");
+  });
   it("deserialize rejects a non-decimal ns string", async () => {
     const bad = serializeDataset(trace);
     if (bad.kind === "trace") (bad.spans[0] as { startNs: string }).startNs = "1e9";
@@ -424,6 +437,42 @@ describe("readSnapshot / writeSnapshot", () => {
     const bad = join(cwd, "bad.json");
     writeFileSync(bad, "{");
     expect((await code(readSnapshot(bad, cwd))).message).toContain('"bad.json"');
+  });
+  it("D-189: readSnapshot gives the upgrade hint only for a newer integer version", async () => {
+    const sug = async (v: unknown): Promise<string | undefined> => {
+      const f = join(cwd, "v.json");
+      writeFileSync(f, JSON.stringify({ ...wrap(serializeDataset(metric)), miravizSnapshot: v }));
+      return (await readSnapshot(f, cwd).catch((e: unknown) => e)) instanceof Error
+        ? (
+            (await readSnapshot(f, cwd).catch((e: unknown) => e)) as {
+              diagnostics: Array<{ suggestion?: string }>;
+            }
+          ).diagnostics[0]?.suggestion
+        : undefined;
+    };
+    expect(await sug("2")).toBe("check the export; re-export from the source");
+    expect(await sug(1.5)).toBe("check the export; re-export from the source");
+    expect(await sug(3)).toBe("upgrade miraviz, or re-fetch the snapshot with this version");
+  });
+  it("D-189: a newer version with new top-level keys still gets the upgrade hint", async () => {
+    const f = join(cwd, "n.json");
+    writeFileSync(
+      f,
+      JSON.stringify({ ...wrap(serializeDataset(metric)), miravizSnapshot: 3, futureKey: 1 }),
+    );
+    const e = (await readSnapshot(f, cwd).catch((x: unknown) => x)) as {
+      diagnostics: Array<{ suggestion?: string; pointer: string }>;
+    };
+    expect(e.diagnostics[0]?.pointer).toBe("/miravizSnapshot");
+    expect(e.diagnostics[0]?.suggestion).toBe(
+      "upgrade miraviz, or re-fetch the snapshot with this version",
+    );
+    // other errors unchanged: an unknown key with a good version is still an unknown key
+    writeFileSync(f, JSON.stringify({ ...wrap(serializeDataset(metric)), futureKey: 1 }));
+    const u = (await readSnapshot(f, cwd).catch((x: unknown) => x)) as {
+      diagnostics: Array<{ message: string }>;
+    };
+    expect(u.diagnostics[0]?.message).toContain('unknown key "futureKey"');
   });
   it("read errors: not found, too large, bad parse", async () => {
     expect((await code(readSnapshot(join(cwd, "nope.json"), cwd))).code).toBe("E_FILE_NOT_FOUND");

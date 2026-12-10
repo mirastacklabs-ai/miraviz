@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FILE_LIMITS, MAX_FILE_BYTES, canonicalJson } from "@miraviz/core";
 import type { SnapshotFile } from "@miraviz/core";
 import { detectFormat, parseFile, parseStream } from "../src/index.js";
+import { SNAPSHOT_VERSION_SUGGESTION } from "@miraviz/snapshot";
 import { head, opts, rejects, stream } from "./util.js";
 
 let cwd: string;
@@ -164,11 +165,35 @@ describe("miraviz-snapshot adapter (slot 1)", () => {
     expect(d.pointer).toBe("/metricType");
     expect(d.message).toContain('records the type "gauge"');
   });
+  it("D-189: a file entry with a newer snapshot version suggests upgrading miraviz", async () => {
+    writeFileSync(join(cwd, "new.json"), JSON.stringify({ ...snap(metric), miravizSnapshot: 3 }));
+    const d = await rejects(parseFile("new.json", fileOpts()));
+    expect(d.code).toBe("E_PARSE");
+    expect(d.pointer).toBe("/miravizSnapshot");
+    expect(d.suggestion).toBe("upgrade miraviz, or re-fetch the snapshot with this version");
+    expect(d.suggestion).toBe(SNAPSHOT_VERSION_SUGGESTION);
+  });
+  it("D-189: the upgrade hint only for an integer version above the newest; shape errors keep the old advice", async () => {
+    const OLD = "check the export; re-export from the source";
+    for (const v of ["2", 2.5, 0, -1, null, true]) {
+      writeFileSync(join(cwd, "s.json"), JSON.stringify({ ...snap(metric), miravizSnapshot: v }));
+      const d = await rejects(parseFile("s.json", fileOpts()));
+      expect([v, d.pointer, d.suggestion]).toEqual([v, "/miravizSnapshot", OLD]);
+    }
+    // version 2 on non-profile data is a content error, not a newer version
+    writeFileSync(join(cwd, "s.json"), JSON.stringify({ ...snap(metric), miravizSnapshot: 2 }));
+    expect((await rejects(parseFile("s.json", fileOpts()))).suggestion).toBe(OLD);
+    writeFileSync(join(cwd, "s.json"), JSON.stringify({ ...snap(metric), miravizSnapshot: 99 }));
+    expect((await rejects(parseFile("s.json", fileOpts()))).suggestion).toBe(
+      SNAPSHOT_VERSION_SUGGESTION,
+    );
+  });
   it("parseFile maps a bad snapshot to E_PARSE with the path, and enforces maxBytes", async () => {
     writeFileSync(join(cwd, "bad.json"), '{"miravizSnapshot":1,"data":{}}');
     const d = await rejects(parseFile("bad.json", fileOpts()));
     expect(d.code).toBe("E_PARSE");
     expect(d.message).toContain('"bad.json" is not valid miraviz-snapshot');
+    expect(d.suggestion).toBe("check the export; re-export from the source");
     writeFileSync(join(cwd, "ok.json"), canonicalJson(snap(metric)));
     expect((await rejects(parseFile("ok.json", { ...fileOpts(), maxBytes: 10 }))).code).toBe(
       "E_FILE_TOO_LARGE",

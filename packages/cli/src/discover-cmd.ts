@@ -145,11 +145,42 @@ interface Doc {
   truncated: boolean;
 }
 
+/** D-189: characters that are never printed raw: controls (C0 incl. tab and newline, DEL, C1), format characters
+ *  (`Cf`: soft hyphen, zero-width, bidi, tag, BOM...), every default-ignorable code point (variation selectors,
+ *  Hangul fillers, ...), U+2028/2029 and lone surrogates (a valid pair is one code point and does not match). */
+const UNSAFE = /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2028\u2029\ud800-\udfff]/gu;
+const UNSAFE_ONE = new RegExp(UNSAFE.source, "u");
+/** Blank-looking names (quoted in text mode): whitespace, separators, private-use and unassigned code points, the
+ *  Braille blank, the fillers, and a run of more than 3 combining marks. Confusables are out of scope. */
+const BLANKISH = /[\s\p{Z}\p{Co}\p{Cn}\u2800\u3164\uffa0\u115f\u1160]|\p{Mn}{4,}/u;
+
+/** Writes every unsafe character of a JSON text as `\uXXXX` (per UTF-16 code unit), so the text stays valid JSON. */
+function escapeUnsafe(json: string): string {
+  return json.replace(UNSAFE, (m) => {
+    let out = "";
+    for (let i = 0; i < m.length; i++) out += `\\u${m.charCodeAt(i).toString(16).padStart(4, "0")}`;
+    return out;
+  });
+}
+
+/** Human-mode name: bare, unless it has whitespace, an unsafe character or a leading `"` (then a JSON string). */
+function displayName(name: string): string {
+  // A bare name never holds a space, so the trailer line "truncated: true" can never be forged by one.
+  const quote = BLANKISH.test(name) || UNSAFE_ONE.test(name) || name.startsWith('"');
+  return quote ? escapeUnsafe(JSON.stringify(name)) : name;
+}
+
 /** The success document, cut (names from the end) to the 16 KiB stdout cap with `truncated: true`. */
 function fitDoc(base: Omit<Doc, "names" | "count" | "truncated">, r: DiscoverResult): string {
   const render = (n: number): string => {
     const names = r.names.slice(0, n);
-    return `${canonicalJson({ ...base, names, count: names.length, truncated: r.truncated || n < r.names.length })}\n`;
+    const doc = canonicalJson({
+      ...base,
+      names,
+      count: names.length,
+      truncated: r.truncated || n < r.names.length,
+    });
+    return `${escapeUnsafe(doc)}\n`;
   };
   const all = render(r.names.length);
   if (bytes(all) <= OUT_CAP) return all;
@@ -168,7 +199,7 @@ function humanText(r: DiscoverResult): string {
   let size = 0;
   let used = 0;
   for (const n of r.names) {
-    const line = `${n}\n`; // names are already sanitized: no controls, escapes, bidi or line breaks
+    const line = `${displayName(n)}\n`; // exact names (D-189): quoted and escaped when not plainly printable
     const b = bytes(line);
     if (size + b > OUT_CAP - 32) break;
     text += line;
