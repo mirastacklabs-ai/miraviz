@@ -7756,7 +7756,7 @@ var ENTRIES = [
     "{source}: response exceeds {limit}",
     "aggregate in the query (sum by, rate), narrow the range, or pin a larger step"
   ),
-  warn("W_LOG_SCALE", "values span {x} orders of magnitude", 'set encoding.y.scale to "log"'),
+  warn("W_LOG_SCALE", "values span {x} orders of magnitude", 'set encoding.<axis>.scale to "log"'),
   warn("W_GAPS", "{p}% of points are missing", "check scrape gaps, or resample to a coarser step"),
   warn(
     "W_STACKED_GAUGE",
@@ -18156,6 +18156,10 @@ function provenance(v, p) {
 }
 var NEWER_VERSION_MESSAGE = "unsupported snapshot format version (expected 1 or 2)";
 function snapshot(v, b) {
+  if (typeof v === "object" && v !== null && !Array.isArray(v) && Object.hasOwn(v, "miravizSnapshot")) {
+    const nv = v["miravizSnapshot"];
+    if (Number.isInteger(nv) && nv > 2) fail2("/miravizSnapshot", NEWER_VERSION_MESSAGE);
+  }
   const o = obj(v, "", ["miravizSnapshot", "miravizVersion", "spec", "provenance", "data"]);
   const version = o["miravizSnapshot"];
   if (version !== 1 && version !== 2) {
@@ -21318,12 +21322,13 @@ function cutUtf8(s, max3) {
 var HIDDEN = /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
 function cleanName(scrub, raw) {
   let s = scrub(raw);
-  for (const view of [sanitizeText(s, s.length), s.replace(HIDDEN, "")]) {
-    const again = scrub(view);
-    if (again !== view) {
-      s = again;
-      break;
-    }
+  for (const view of [
+    (t) => sanitizeText(t, t.length),
+    (t) => t.replace(HIDDEN, "")
+  ]) {
+    const v = view(s);
+    const again = scrub(v);
+    if (again !== v) s = again;
   }
   return cutUtf8(s, DISCOVER_NAME_MAX_BYTES);
 }
@@ -21959,7 +21964,7 @@ function buildRequest(type, flags, now) {
 }
 var UNSAFE = /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2028\u2029\ud800-\udfff]/gu;
 var UNSAFE_ONE = new RegExp(UNSAFE.source, "u");
-var BLANKISH = /[\s\p{Z}\u2800\u3164\uffa0\u115f\u1160]/u;
+var BLANKISH = new RegExp("[\\s\\p{Z}\\p{Co}\\p{Cn}\\u2800\\u3164\\uffa0\\u115f\\u1160]|\\p{Mn}{4,}", "u");
 function escapeUnsafe(json) {
   return json.replace(UNSAFE, (m2) => {
     let out2 = "";
