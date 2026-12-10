@@ -5,9 +5,10 @@
 // Bounds, each applied before the names are kept or printed: every request reads at most
 // min(DISCOVER_MAX_RESPONSE_BYTES, maxResponseBytes) (F_LIMIT past it) within timeoutMs (F_TIMEOUT); the whole discovery
 // (Jaeger API detection + the list) runs within DISCOVER_DEADLINE_FACTOR x timeoutMs; backends that can cut their list
-// are asked for limit + 1 names, so `truncated` is exact. Each name is scrubbed of the source's secrets, sanitized (no
-// controls, escapes, bidi or invisible characters), scrubbed again, cut to DISCOVER_NAME_MAX_BYTES UTF-8 bytes (code
-// point safe, ending in "…"), then the set is deduplicated, sorted by UTF-16 code units and cut to `limit`.
+// are asked for limit + 1 names, so `truncated` is exact. Each name is scrubbed of the source's secrets and cut to
+// DISCOVER_NAME_MAX_BYTES UTF-8 bytes (code point safe, ending in "…"); it is otherwise kept EXACT (D-189: no
+// sanitizing, trimming or whitespace collapsing; the CLI escapes unsafe characters on output). Only "" is dropped; the
+// set is deduplicated and sorted by UTF-16 code units on the exact names and cut to `limit`.
 import {
   DISCOVER_DEADLINE_FACTOR,
   DISCOVER_KINDS,
@@ -176,11 +177,16 @@ export function cutUtf8(s: string, max: number): string {
   return `${out}…`;
 }
 
-/** Scrub (secret values) -> sanitize (§11 untrusted text, no cut) -> scrub again (sanitizing may join a secret split by
- *  control characters) -> cut by bytes. The secret is gone before any cut, so a cut can never leave half of one. */
+/** Scrub (secret values) -> cut by bytes; the name is otherwise exact (D-189). Security fallback: when the §11
+ *  sanitized form of the scrubbed name would still lose a secret (one split by control characters, which sanitizing
+ *  joins), the sanitized scrubbed form is used instead. The secret is gone before any cut, so a cut can never leave
+ *  half of one. */
 export function cleanName(scrub: (t: string) => string, raw: string): string {
-  const s = scrub(raw);
-  return cutUtf8(scrub(sanitizeText(s, s.length)), DISCOVER_NAME_MAX_BYTES);
+  let s = scrub(raw);
+  const sanitized = sanitizeText(s, s.length);
+  const again = scrub(sanitized);
+  if (again !== sanitized) s = again;
+  return cutUtf8(s, DISCOVER_NAME_MAX_BYTES);
 }
 
 export function finishNames(source: ResolvedSource, raw: RawNames, limit: number): DiscoverResult {

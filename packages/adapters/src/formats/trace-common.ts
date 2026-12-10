@@ -7,6 +7,7 @@ import type {
   FetchLimits,
   JsonStreamEvent,
   FetchLimitName,
+  LimitName,
   Span,
   TraceData,
   Truncation,
@@ -66,6 +67,7 @@ export class TraceCollector {
   readonly spans: Span[] = [];
   private readonly perTrace = new Map<string, number>();
   private readonly hits = new Set<FetchLimitName>();
+  private skipped = 0;
 
   constructor(private readonly limits: FetchLimits) {}
 
@@ -86,12 +88,17 @@ export class TraceCollector {
     this.spans.push(span);
   }
 
+  /** D-189: a span dropped for lacking a timestamp; reported as the `spansWithoutTimestamp` count. */
+  skip(): void {
+    this.skipped++;
+  }
+
   finish(): TraceData {
-    const names = [...this.hits].sort();
-    const truncation: Truncation = {
-      truncated: names.length > 0,
-      hits: names.map((limit) => ({ limit, max: this.limits[limit] })),
-    };
+    const hits: Truncation["hits"] = [...this.hits]
+      .map((limit) => ({ limit: limit as LimitName, max: this.limits[limit] }))
+      .concat(this.skipped > 0 ? [{ limit: "spansWithoutTimestamp", max: this.skipped }] : [])
+      .sort((a, b) => (a.limit < b.limit ? -1 : a.limit > b.limit ? 1 : 0));
+    const truncation: Truncation = { truncated: hits.length > 0, hits };
     return { kind: "trace", spans: this.spans, truncation };
   }
 }

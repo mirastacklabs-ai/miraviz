@@ -10,6 +10,7 @@ import type {
   HttpClient,
   HttpResponse,
   FetchLimitName,
+  LimitName,
   ProbeResult,
   ResolvedRange,
   ResolvedSource,
@@ -372,9 +373,13 @@ export function finishTraces(
 ): TraceData {
   const names = new Set<FetchLimitName>(extra);
   const all: Span[] = [];
+  let skipped = 0; // D-189: the Zipkin spans without a timestamp, summed over the parts (a count, not a fetch limit)
   for (const p of parts) {
     for (const s of p.spans) all.push(s);
-    for (const h of p.truncation.hits) names.add(h.limit as FetchLimitName); // trace data never carries maxStackDepth
+    for (const h of p.truncation.hits) {
+      if (h.limit === "spansWithoutTimestamp") skipped += h.max;
+      else names.add(h.limit as FetchLimitName); // trace data never carries the profile caps
+    }
   }
   const traces = canonicalTraces(all);
   if (traces.length > limit) names.add("maxTracesPerSearch");
@@ -383,11 +388,11 @@ export function finishTraces(
     if (t.length > limits.maxSpansPerTrace) names.add("maxSpansPerTrace");
     for (const s of t.slice(0, limits.maxSpansPerTrace)) spans.push(withKeyOrder(s));
   }
-  const sorted = [...names].sort();
-  const truncation: Truncation = {
-    truncated: sorted.length > 0,
-    hits: sorted.map((l) => ({ limit: l, max: limits[l] })),
-  };
+  const hits: Truncation["hits"] = [...names]
+    .map((l) => ({ limit: l as LimitName, max: limits[l] }))
+    .concat(skipped > 0 ? [{ limit: "spansWithoutTimestamp", max: skipped }] : [])
+    .sort((a, b) => (a.limit < b.limit ? -1 : a.limit > b.limit ? 1 : 0));
+  const truncation: Truncation = { truncated: hits.length > 0, hits };
   return { kind: "trace", spans, truncation };
 }
 

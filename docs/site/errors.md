@@ -56,10 +56,10 @@ highest-priority error (3, then 2, then 4, then 1). Warnings never change the ex
 
 | Code | Exit | Meaning and fix |
 | --- | --- | --- |
-| `W_LOG_SCALE` | 0 | Values span many orders of magnitude. Set `encoding.y.scale` to `log`. |
+| `W_LOG_SCALE` | 0 | Values span many orders of magnitude. Set `encoding.y.scale` to `log` (not raised when the axis has values ≤ 0). |
 | `W_GAPS` | 0 | More than 5 percent of points are missing. Check scrape gaps or use a coarser step. |
 | `W_STACKED_GAUGE` | 0 | Stacking gauges that may not add up. Stack rates and counts only. |
-| `W_TRUNCATED` | 0 | A limit cut the data. Aggregate in the query or narrow the range. |
+| `W_TRUNCATED` | 0 | A limit cut the data, or Zipkin spans without a timestamp were skipped. Aggregate in the query or narrow the range. |
 | `W_STALE_SNAPSHOT` | 0 | The snapshot was fetched with a different query or source. Run `miraviz fetch` again. |
 | `W_SNAPSHOTS_NOT_IGNORED` | 0 | `.miraviz/` is not in `.gitignore`; snapshots may contain sensitive data. |
 

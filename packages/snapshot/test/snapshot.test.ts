@@ -152,6 +152,19 @@ describe("serialize / deserialize", () => {
     expect(s.kind === "trace" && s.spans[0]?.startNs).toBe("1700000000123456789");
     expect(() => canonicalJson(s)).not.toThrow();
   });
+  it("D-189: a trace with spansWithoutTimestamp round-trips; max 0 is rejected", async () => {
+    const t: Dataset = {
+      ...(trace as Extract<Dataset, { kind: "trace" }>),
+      truncation: { truncated: true, hits: [{ limit: "spansWithoutTimestamp", max: 4 }] },
+    };
+    expect(deserializeDataset(serializeDataset(t))).toEqual(t);
+    expect(() => parseSnapshotBytes(bytes(wrap(serializeDataset(t))))).not.toThrow();
+    const z = JSON.parse(JSON.stringify(wrap(serializeDataset(t))));
+    z["data"].truncation.hits[0].max = 0;
+    const d = await code(() => parseSnapshotBytes(bytes(z)));
+    expect(d.code).toBe("E_PARSE");
+    expect(d.message).toContain("/data/truncation/hits/0/max");
+  });
   it("deserialize rejects a non-decimal ns string", async () => {
     const bad = serializeDataset(trace);
     if (bad.kind === "trace") (bad.spans[0] as { startNs: string }).startNs = "1e9";

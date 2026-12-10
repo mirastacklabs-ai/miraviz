@@ -235,9 +235,10 @@ export type PanelDataset = Dataset | ProfileDiffData;
 export type LimitName =
   | 'maxSeries' | 'maxPointsPerSeries' | 'maxLogLines' | 'maxSpansPerTrace' | 'maxTracesPerSearch'
   | 'maxStackDepth'             // fixed profile cap, 100000 frames (D-115); not a FetchLimits field
-  | 'maxFrameNameLength';       // fixed profile cap, 1024 code points per frame name (D-115); not a FetchLimits field
+  | 'maxFrameNameLength'        // fixed profile cap, 1024 code points per frame name (D-115); not a FetchLimits field
+  | 'spansWithoutTimestamp';    // count of skipped Zipkin spans (D-189); a count, not a cap; not a FetchLimits field
 /** The limits that are configurable fields of FetchLimits. */
-export type FetchLimitName = Exclude<LimitName, 'maxStackDepth' | 'maxFrameNameLength'>;
+export type FetchLimitName = Exclude<LimitName, 'maxStackDepth' | 'maxFrameNameLength' | 'spansWithoutTimestamp'>;
 export interface Truncation {
   truncated: boolean;                                   // true iff hits.length > 0
   hits: Array<{ limit: LimitName; max: number }>;       // unique by limit, sorted by limit name
@@ -307,6 +308,7 @@ Truncation semantics. Connectors apply `DEFAULT_LIMITS` overlaid with the source
 | `maxLogLines` | The newest N entries |
 | `maxSpansPerTrace` | The first N spans of each trace in input order |
 | `maxTracesPerSearch` | The first N traces in input order |
+| `spansWithoutTimestamp` | Not a cap (D-189): the count of Zipkin spans skipped for lacking a `timestamp`; `max` is that count (≥ 1), summed over the response's trace lists. Page notice `skipped <n> span(s) without a timestamp` (singular for 1) |
 
 Hitting a limit never fails: it records a `hits` entry, which surfaces as `W_TRUNCATED`. Inputs over the byte caps fail
 (`E_FILE_TOO_LARGE` for files, `F_LIMIT` for responses).
@@ -885,7 +887,13 @@ Key sniffing on the ≤ 64 KiB head may use a tolerant prefix scan. A wrong gues
   `{"result":{resourceSpans|batches}}` (Jaeger /api/v3, as one document or one document per line) and
   `{"trace":{resourceSpans|batches}}` (Tempo v2). A plain-`{resourceSpans}` NDJSON file is not supported. A document
   with no such array, a resource block without `scopeSpans`, a timestamp of more than 20 digits or a non-integer µs
-  number → `E_PARSE`. An OTLP end before its start is clamped to the start.
+  number → `E_PARSE` (`instrumentationLibrarySpans` is not an alias of `scopeSpans`). An OTLP end before its start is
+  clamped to the start.
+  **zipkin-v2 without `timestamp` (D-189):** a span whose `timestamp` is absent or `null` is validated like any other
+  (ids, `parentId`, `duration`, object shape; a malformed one is still `E_PARSE`), then skipped and counted in the
+  `spansWithoutTimestamp` truncation hit (§2; `W_TRUNCATED`). Input with at least one span but none kept is `E_PARSE`
+  "no span has a timestamp" (`F_QUERY` through connectors); `[]` is an empty dataset. `timestamp: 0` and invalid values
+  are unchanged (kept / `E_PARSE`).
 - **pprof:** `parse` accepts both gzip-compressed and raw protobuf input: it gunzips when the input starts with `1f 8b`,
   else decodes directly. Pyroscope returns raw protobuf, and its format is passed explicitly, never detected. Sample
   type = `default_sample_type` if set, else the last sample type. Units: `nanoseconds` → `cpu-ns`;
@@ -1207,11 +1215,13 @@ Rules:
   (`F_TIMEOUT`); the whole discovery (Jaeger API detection plus the list) has a total deadline of
   `DISCOVER_DEADLINE_FACTOR × timeoutMs` (`F_TIMEOUT`). Backends that can cut their own list are asked for `limit + 1`
   names, and more than `limit` raw names back flags `truncated` before cleaning can merge any.
-- **Names are untrusted.** Non-string entries are skipped. Each name is scrubbed of every secret of the source (and its
-  encoded forms), sanitized (§11: no controls, escape sequences, bidi or invisible characters, whitespace collapsed),
-  scrubbed again, then cut to `DISCOVER_NAME_MAX_BYTES` UTF-8 bytes, never inside a code point, ending in `…` when cut.
-  Empty names are dropped. The set is deduplicated, sorted by UTF-16 code units, and cut to `limit`;
-  `truncated` = more names existed (or the backend said so).
+- **Names are untrusted and exact (D-189).** Non-string entries are skipped. Each name is scrubbed of every secret of
+  the source (and its encoded forms), then cut to `DISCOVER_NAME_MAX_BYTES` UTF-8 bytes, never inside a code point,
+  ending in `…` when cut. It is otherwise kept exactly: no sanitizing, trimming or whitespace collapsing. (Security
+  fallback: when the §11-sanitized form of the scrubbed name would still lose a secret, one split by control
+  characters, the sanitized scrubbed form is used.) Only the empty name is dropped. The set is deduplicated and sorted
+  on the exact names by UTF-16 code units, and cut to `limit`; `truncated` = more names existed (or the backend said
+  so). The CLI escapes unsafe characters when it prints (§9).
 - No snapshot, no cache, no file write. The CLI command and its outputs are in §9.
 
 ### 5.3 Transforms (`@miraviz/transform`)
@@ -1522,7 +1532,7 @@ Rules (binding trigger conditions):
 | `hist-raw-buckets` | `E_HIST_RAW_BUCKETS` | semantic | final `metricType` = `histogram` and chart ∉ {`histogram`, `heatmap`} | `/panels/<i>/chart` |
 | `too-many-series` | `E_TOO_MANY_SERIES` | semantic | chart ∈ {`line`, `area`, `area-stacked`, `bar-stacked`, `line-dual-axis`} and series on one axis > 20 | `/panels/<i>/chart` |
 | `unit-mix` | `E_UNIT_MIX` | semantic | inputs sharing one value axis have different effective units (`encoding` unit if set, else dataset unit; absent ≠ present) | `/panels/<i>/data` |
-| `log-scale` | `W_LOG_SCALE` | semantic | chart has a numeric value axis (`line`, `area`, `area-stacked`, `bar`, `bar-stacked`, `bar-horizontal`, `bar-grouped`, `line-dual-axis`, `scatter`, `boxplot`), final `spanOrders` > 3, and that axis' `scale` ≠ `log` | `/panels/<i>/encoding` |
+| `log-scale` | `W_LOG_SCALE` | semantic | chart has a numeric value axis (`line`, `area`, `area-stacked`, `bar`, `bar-stacked`, `bar-horizontal`, `bar-grouped`, `line-dual-axis`, `scatter`, `boxplot`), final `spanOrders` > 3, that axis' `scale` ≠ `log`, and no non-null value ≤ 0 on that axis (D-189; dual axis: input 0 → `y`, others → `y2`; scatter: input 0 → `x`, others → `y`; other charts: `y`) | `/panels/<i>/encoding` |
 | `gaps` | `W_GAPS` | semantic | final `gapsPct` > 5 | `/panels/<i>/data` |
 | `stacked-gauge` | `W_STACKED_GAUGE` | semantic | chart ∈ {`area-stacked`, `bar-stacked`}, final type `gauge`, and the chain has none of `rate`, `increase`, `count_over_time`, `group_by_level` (rates and counts are additive) | `/panels/<i>/chart` |
 | (data phase) | `E_NO_SNAPSHOT` | data | source entry has no snapshot file, or the snapshot's `spec.file`/`dataId` do not match | `/data/<id>` |
@@ -2072,6 +2082,8 @@ export declare function readSnapshot(path: string, cwd: string): Promise<Snapsho
 export declare function writeSnapshot(path: string, s: SnapshotFile, cwd: string): Promise<void>;   // canonical JSON size counted first, without building it: over MAX_FILE_BYTES → E_FILE_TOO_LARGE before mkdir (D-131); mkdir -p; temp file (mode 0600, fsync) + rename; canonical JSON (§11); realpath under cwd (§5.10); mkdir/open/rename failures (ENOSPC, EACCES, EISDIR, ENOTDIR…) → E_PATH (D-32, D-34)
 // Validation also checks: provenance.query via checkQueryShape(connector, query) and ≤ 64 KiB canonical JSON; range ints with
 // fromMs < toMs and |ms| ≤ MAX_MS; metric/log timestamps ints ≤ MAX_MS; connector and format consistent with data.kind (loki and victorialogs: log or metric, D-86; every other connector exactly one kind);
+// A file entry whose snapshot fails with E_PARSE at `/miravizSnapshot` gets the same suggestion as readSnapshot
+// (SNAPSHOT_VERSION_SUGGESTION: "upgrade miraviz, or re-fetch the snapshot with this version", D-189).
 // truncation.hits[].max an integer ≥ 1, meta.step > 0, span endNs ≥ startNs, profile sample value ≥ 0 (D-145).
 // A snapshot read as a FILE data entry (parseFile / parseStream "miraviz-snapshot") is capped like every adapter: ParseOptions.limits
 // (series, latest points, newest log lines, traces, spans per trace) and the profile bounds (root-most MAX_STACK_DEPTH frames, the
@@ -2212,7 +2224,7 @@ General:
 | `profile <data-file\|snapshot>` | `--json` | `ShapeSummary` (§5.4), no envelope; human output is the same summary as `key: value` lines, per kind including `profile.sampleCount`, `.unit`, `.total`, `.maxDepth`, `profile.topSelf[i]: <frame> self=<n> selfPct=<p>` (D-138) | 0; 2 input errors |
 | `sources list` | `--json` | `{ ok: true, file: "miraviz.sources.json", sources: Array<{ name, type, flavor?, url, auth: Auth['type'], headers: string[] /* names only */ }> }` (sorted by name) | 0; 2 `E_SOURCES_CONFIG` |
 | `sources test <name>` | `--json` | `{ ok: boolean, result: ProbeResult }` | 0 ok; 4 probe failed; 1 `E_SOURCE_UNKNOWN`; 2 config |
-| `sources discover <source>` (D2, D-168) | `--kind <DiscoverKind>` (default: the type's first kind, §5.2.4), `--label <name>`, `--service <name>`, `--match <selector>`, `--from <TimeExpr> --to <TimeExpr>` (both or neither; default `now-1h` to `now`), `--limit <n>` (1–1000, default 500), `--json` | `{ ok: true, source, type, kind, label?, service?, names: string[], count, truncated }`; names only (§5.2.4); cut to the 16 KiB stdout cap from the end (`truncated: true`). Human output: one name per line, then `truncated: true` when cut. Never writes a file | 0; 1 `E_SOURCE_UNKNOWN`; 2 `E_USAGE` (flags, kind not offered by the type), `E_SOURCES_CONFIG`; 4 `F_*` with discovery advice (`F_TIMEOUT`: narrow `--from/--to` or `--match`, or raise `limits.timeoutMs`; `F_QUERY`: check `--match`, `--label`, `--service`; `F_LIMIT`: narrow with `--match` or a shorter range; `F_AUTH`, `F_UNREACHABLE` as for fetch) |
+| `sources discover <source>` (D2, D-168) | `--kind <DiscoverKind>` (default: the type's first kind, §5.2.4), `--label <name>`, `--service <name>`, `--match <selector>`, `--from <TimeExpr> --to <TimeExpr>` (both or neither; default `now-1h` to `now`), `--limit <n>` (1–1000, default 500), `--json` | `{ ok: true, source, type, kind, label?, service?, names: string[], count, truncated }`; names only (§5.2.4); cut to the 16 KiB stdout cap from the end (`truncated: true`). Human output: one name per line, then `truncated: true` when cut; names with whitespace, control or invisible characters, or a leading `"`, are printed as JSON strings (D-189). With `--json` every unsafe character of the document is written as `\uXXXX`; the 16 KiB cap is measured on that output. Never writes a file | 0; 1 `E_SOURCE_UNKNOWN`; 2 `E_USAGE` (flags, kind not offered by the type), `E_SOURCES_CONFIG`; 4 `F_*` with discovery advice (`F_TIMEOUT`: narrow `--from/--to` or `--match`, or raise `limits.timeoutMs`; `F_QUERY`: check `--match`, `--label`, `--service`; `F_LIMIT`: narrow with `--match` or a shorter range; `F_AUTH`, `F_UNREACHABLE` as for fetch) |
 | `fetch <spec>` | `--data <id>` (repeatable; source entries only, a file entry → `E_USAGE`), `--from <TimeExpr> --to <TimeExpr>` (both or neither), `--source <dataId>=<name>` (repeatable; same connector type, else `E_SOURCE_TYPE`), `--json` | `{ ok: boolean, entries: FetchEntryResult[], diagnostics: Diagnostic[] }` (`ok` = no errors) | 0; 1 spec errors (nothing fetched); 2; 4 any `F_*` (successful entries are still written) |
 | `validate <spec>` | `--json` | `{ ok: boolean /* = valid */, valid, errorCount, warningCount, diagnostics, truncated }` | 0 valid (warnings allowed); 1; 2 |
 | `render <spec>` | `--html` `--svg` `--png` (any mix; none → HTML only, D-03), `--theme light\|dark`, `--out <dir>` (created if missing), `--json` | `{ ok: true, outputs: Array<{ format, file, bytes }>, diagnostics /* warnings */ }` | 0; 1; 2 |
@@ -2354,6 +2366,7 @@ export declare function fnv1a32(s: string): number;
   as JSON strings); log entries ts desc (stable); spans pre-order (§5.7); flame children by name; label/service lists
   as defined in §5.4; data entries and panels in spec order (JSON key order of the spec file); diagnostics per §5.6;
   SVG attributes sorted; profile snapshot `names`/`stacks`: first-seen order (§7). Every comparison is by UTF-16 code units, never by locale.
+- **Discover names:** `sources discover` names are escaped instead of sanitized (§5.2.4, D-189).
 - **Hashing:** FNV-1a 32-bit over UTF-16 code units, for colour picks only.
 - **HTML:** fixed template (§5.8) with no generation timestamp, no random ids (ids derive from panel ids), and generator
   meta = version only. ECharts is pinned to an exact version (no `^`/`~`) and has `animation: false`.

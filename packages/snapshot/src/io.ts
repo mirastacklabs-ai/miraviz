@@ -20,6 +20,10 @@ const O_NONBLOCK = (constants as { O_NONBLOCK?: number }).O_NONBLOCK ?? 0;
 const O_NOFOLLOW = (constants as { O_NOFOLLOW?: number }).O_NOFOLLOW ?? 0;
 const codeOf = (e: unknown): string | undefined => (e as { code?: string } | null)?.code;
 
+/** D-189 (d): the advice for a snapshot version error (E_PARSE at `/miravizSnapshot`), shared with the file adapter. */
+export const SNAPSHOT_VERSION_SUGGESTION =
+  "upgrade miraviz, or re-fetch the snapshot with this version";
+
 /** Adds the file and format to a bare E_PARSE (the §8 template for E_PARSE). */
 export function withFile(e: unknown, path: string): unknown {
   if (!isMiravizError(e)) return e;
@@ -28,7 +32,7 @@ export function withFile(e: unknown, path: string): unknown {
   return new MiravizError("E_PARSE", `"${path}" is not valid miraviz-snapshot: ${d.message}`, {
     suggestion:
       d.pointer === "/miravizSnapshot"
-        ? "upgrade miraviz, or re-fetch the snapshot with this version"
+        ? SNAPSHOT_VERSION_SUGGESTION
         : "check the export; re-export from the source",
     file: path,
     ...(d.pointer !== "" ? { pointer: d.pointer } : {}),

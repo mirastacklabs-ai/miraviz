@@ -157,12 +157,29 @@ const LOG_CHARTS: readonly Chart[] = [
   "boxplot",
 ];
 
-/** `scale` of the axis an input is drawn on: dual axis y/y2 by data position, scatter x/y, else y. */
+/** The axis an input is drawn on: dual axis input 0 -> y, others -> y2; scatter input 0 -> x, others -> y; else y. */
+function axisOf(p: Panel, position: number): "x" | "y" | "y2" {
+  if (p.chart === "line-dual-axis") return position === 0 ? "y" : "y2";
+  if (p.chart === "scatter") return position === 0 ? "x" : "y";
+  return "y";
+}
+
+/** `scale` of the axis an input is drawn on. */
 function axisScale(p: Panel, position: number): "linear" | "log" | undefined {
-  const e = p.encoding;
-  if (p.chart === "line-dual-axis") return (position === 0 ? e?.y : e?.y2)?.scale;
-  if (p.chart === "scatter") return (position === 0 ? e?.x : e?.y)?.scale;
-  return e?.y?.scale;
+  return p.encoding?.[axisOf(p, position)]?.scale;
+}
+
+/** D-189: any non-null value <= 0 in a metric output (a log axis cannot show it). Absent series are no data. */
+function hasNonPositive(output: unknown): boolean {
+  const series = (output as { series?: unknown }).series;
+  if (!Array.isArray(series)) return false;
+  for (const s of series as Array<{ points?: unknown }>) {
+    if (!Array.isArray(s.points)) continue;
+    for (const pt of s.points as Array<[number, number | null]>) {
+      if (pt[1] !== null && pt[1] <= 0) return true;
+    }
+  }
+  return false;
 }
 
 export const logScale: Rule = {
@@ -172,14 +189,27 @@ export const logScale: Rule = {
   check: (ctx) =>
     eachPanel(ctx, (p, i) => {
       if (!LOG_CHARTS.includes(p.chart)) return undefined;
-      let worst = 0;
+      // Per axis: the inputs drawn on it and the widest span among them (only inputs that would warn).
+      const axes = new Map<string, { worst: number; outputs: unknown[] }>();
       (ctx.panels.find((s) => s.panelIndex === i)?.inputs ?? []).forEach((input, pos) => {
         const o = input.outcome;
         const shape = o !== null && o.ok ? o.steps[o.steps.length - 1] : undefined;
-        if (shape === undefined || shape.kind !== "metric") return;
+        if (o === null || !o.ok || shape === undefined || shape.kind !== "metric") return;
+        const axis = axisOf(p, pos);
+        const a = axes.get(axis) ?? { worst: 0, outputs: [] };
+        axes.set(axis, a);
+        a.outputs.push(o.output);
         const span = shape.spanOrders ?? 0;
-        if (span > MAX_SPAN_ORDERS && axisScale(p, pos) !== "log") worst = Math.max(worst, span);
+        if (span > MAX_SPAN_ORDERS && axisScale(p, pos) !== "log")
+          a.worst = Math.max(a.worst, span);
       });
+      let worst = 0;
+      for (const a of axes.values()) {
+        // Scan lazily: only an axis that would warn is read, and a value <= 0 on it drops the suggestion.
+        if (a.worst > MAX_SPAN_ORDERS && !a.outputs.some(hasNonPositive)) {
+          worst = Math.max(worst, a.worst);
+        }
+      }
       if (worst === 0) return undefined;
       return makeDiagnostic(
         ctx,

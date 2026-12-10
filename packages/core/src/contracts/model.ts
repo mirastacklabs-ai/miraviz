@@ -99,9 +99,13 @@ export type LimitName =
   | "maxSpansPerTrace"
   | "maxTracesPerSearch"
   | "maxStackDepth" // fixed profile cap (100000 frames, D-115), not a FetchLimits field
-  | "maxFrameNameLength"; // fixed profile cap (1024 code points per frame name, D-115), not a FetchLimits field
+  | "maxFrameNameLength" // fixed profile cap (1024 code points per frame name, D-115), not a FetchLimits field
+  | "spansWithoutTimestamp"; // count of skipped Zipkin spans (D-189), not a cap and not a FetchLimits field
 /** The limits that are configurable fields of FetchLimits. */
-export type FetchLimitName = Exclude<LimitName, "maxStackDepth" | "maxFrameNameLength">;
+export type FetchLimitName = Exclude<
+  LimitName,
+  "maxStackDepth" | "maxFrameNameLength" | "spansWithoutTimestamp"
+>;
 export interface Truncation {
   truncated: boolean;
   hits: Array<{ limit: LimitName; max: number }>;

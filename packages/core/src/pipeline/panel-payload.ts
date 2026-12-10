@@ -24,7 +24,7 @@ import {
   SNAPSHOT_LOG_TABLE_MAX_PAGE_BYTES,
   SNAPSHOT_LOG_TABLE_MAX_ROWS,
 } from "../constants.js";
-import { logTableNotice } from "../helpers/text.js";
+import { logTableNotice, truncationNotice } from "../helpers/text.js";
 import { MiravizError } from "../errors.js";
 import { splitOption } from "../payload.js";
 import { rawSvgProblem } from "../svg/raw-check.js";
@@ -160,7 +160,7 @@ export function buildPanel(
   const widget = widgetOf(panel.chart);
   const dataIds = inputs.map((i) => i.dataId);
   const truncation = unionTruncation(inputs);
-  const notices: string[] = truncation.hits.map((h) => `data truncated at ${h.limit}=${h.max}`);
+  const notices: string[] = truncation.hits.map(truncationNotice);
   const warnings: Diagnostic[] = inputs
     .filter((i) => i.data.truncation.truncated)
     .map((i) => ({

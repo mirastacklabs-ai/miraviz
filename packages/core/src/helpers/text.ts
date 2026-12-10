@@ -160,6 +160,14 @@ export function nullProtoRecord<V>(entries: Iterable<[string, V]>): Record<strin
 
 const thousands = (n: number): string => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 
+/** Page notice for one truncation hit (D-189): `data truncated at X=Y`, or the skipped-Zipkin-spans count. */
+export function truncationNotice(hit: { limit: string; max: number }): string {
+  if (hit.limit === "spansWithoutTimestamp") {
+    return `skipped ${hit.max} ${hit.max === 1 ? "span" : "spans"} without a timestamp`;
+  }
+  return `data truncated at ${hit.limit}=${hit.max}`;
+}
+
 /**
  * Panel notice for a capped log table (§6, D-76): "showing 10,000 of 100,000 lines", plus " (fetch hit a limit)" when
  * the LogData itself was truncated by a fetch limit. `null` when no row was cut.

@@ -75,6 +75,7 @@ const LIMITS: readonly LimitName[] = [
   "maxTracesPerSearch",
   "maxStackDepth",
   "maxFrameNameLength",
+  "spansWithoutTimestamp",
 ];
 const METRIC_TYPES = ["counter", "gauge", "histogram", "summary", "unknown"] as const;
 const SPAN_STATUS = ["ok", "error", "unset"] as const;

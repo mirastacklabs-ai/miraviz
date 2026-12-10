@@ -162,13 +162,111 @@ describe("sources discover: success", () => {
     });
   });
 
-  it("human output: one sanitized name per line, then truncated: true", async () => {
+  it("D-189 human output: plain names bare, unsafe or spaced names quoted as JSON strings", async () => {
+    const names = [
+      "plain_name",
+      "a b",
+      '"x',
+      "truncated: true",
+      "\x1b[31m",
+      "\u202e",
+      "\ud800",
+      "l1\nl2",
+      " ",
+    ];
     const r = await exec(
-      ["sources", "discover", "prom", "--limit", "2"],
-      [get("/api/v1/label/__name__/values", { ...HOUR, limit: "3" }, ok(["b\x1b[31m", "a‮", "c"]))],
+      ["sources", "discover", "prom"],
+      [get("/api/v1/label/__name__/values", { ...HOUR, limit: "501" }, ok(names))],
     );
     expect(r.code).toBe(0);
+    // exact names in UTF-16 order
+    expect(r.out).toBe(
+      [
+        '"\\u001b[31m"',
+        '" "',
+        '"\\"x"',
+        '"a b"',
+        '"l1\\nl2"',
+        "plain_name",
+        '"truncated: true"',
+        '"\\u202e"',
+        '"\\ud800"',
+      ].join("\n") + "\n",
+    );
+    expect(r.out).not.toContain("\x1b");
+  });
+
+  it("D-189 human output: a real trailer is the only bare 'truncated: true' line", async () => {
+    const r = await exec(
+      ["sources", "discover", "prom", "--limit", "2"],
+      [
+        get(
+          "/api/v1/label/__name__/values",
+          { ...HOUR, limit: "3" },
+          ok(["truncated: true", "a", "b"]),
+        ),
+      ],
+    );
     expect(r.out).toBe("a\nb\ntruncated: true\n");
+    const q = await exec(
+      ["sources", "discover", "prom"],
+      [
+        get(
+          "/api/v1/label/__name__/values",
+          { ...HOUR, limit: "501" },
+          ok(["truncated: true", "a"]),
+        ),
+      ],
+    );
+    expect(q.out).toBe('a\n"truncated: true"\n'); // no bare trailer line: not truncated
+  });
+
+  it("D-189 --json: names are exact and every unsafe character is written as \\uXXXX", async () => {
+    const names = [
+      " a  b ",
+      "a\tb",
+      "e\x1b[0m",
+      "d\x7f",
+      "c1\x85",
+      "bi\u202e",
+      "ls\u2028",
+      "z\ufeff",
+      "lone\ud800",
+      "tag\u{e0041}",
+    ];
+    const r = await exec(
+      ["sources", "discover", "prom", "--json"],
+      [get("/api/v1/label/__name__/values", { ...HOUR, limit: "501" }, ok(names))],
+    );
+    expect(r.code).toBe(0);
+    /* eslint-disable-next-line no-control-regex */
+    const raw = /[\x00-\x09\x0b-\x1f\x7f-\x9f\u2028\u2029\u202e\ufeff\ud800-\udfff]/u;
+    expect(raw.test(r.out)).toBe(false);
+    expect(r.out).toContain("\\u007f");
+    expect(r.out).toContain("\\u0085");
+    expect(r.out).toContain("\\u202e");
+    expect(r.out).toContain("\\u2028");
+    expect(r.out).toContain("\\ufeff");
+    expect(r.out).toContain("\\ud800");
+    expect(r.out).toContain("\\udb40\\udc41");
+    const doc = JSON.parse(r.out) as { names: string[] };
+    expect(doc.names).toEqual([...names].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)));
+  });
+
+  it("D-189: the 16 KiB cap is measured on the escaped output", async () => {
+    const names = Array.from(
+      { length: 400 },
+      (_, i) => `${String(i).padStart(3, "0")}${"\u202e".repeat(60)}`,
+    );
+    const resp = [get("/api/v1/label/__name__/values", { ...HOUR, limit: "501" }, ok(names))];
+    const j = await exec(["sources", "discover", "prom", "--json"], resp);
+    expect(new TextEncoder().encode(j.out).length).toBeLessThanOrEqual(16384);
+    const doc = JSON.parse(j.out) as { names: string[]; truncated: boolean };
+    expect(doc.truncated).toBe(true);
+    expect(doc.names.length).toBeLessThan(400);
+    const h = await exec(["sources", "discover", "prom"], resp);
+    expect(new TextEncoder().encode(h.out).length).toBeLessThanOrEqual(16384);
+    expect(h.out.endsWith("truncated: true\n")).toBe(true);
   });
 
   it("jaeger operations with --service", async () => {

@@ -145,11 +145,41 @@ interface Doc {
   truncated: boolean;
 }
 
+/** D-189: characters that are never printed raw: C0 (tab and newline included), DEL, C1, U+2028/2029, the §11
+ *  bidi/invisible/tag classes, U+FEFF and lone surrogates (a valid pair is one code point and does not match). */
+/* eslint-disable no-control-regex */
+const UNSAFE =
+  /[\x00-\x1f\x7f-\x9f\u2028\u2029\u202a-\u202e\u2066-\u2069\u200b-\u200f\u2060\u061c\ufeff\u{e0000}-\u{e007f}\ud800-\udfff]/gu;
+/* eslint-enable no-control-regex */
+
+const UNSAFE_ONE = new RegExp(UNSAFE.source, "u");
+
+/** Writes every unsafe character of a JSON text as `\uXXXX` (per UTF-16 code unit), so the text stays valid JSON. */
+function escapeUnsafe(json: string): string {
+  return json.replace(UNSAFE, (m) => {
+    let out = "";
+    for (let i = 0; i < m.length; i++) out += `\\u${m.charCodeAt(i).toString(16).padStart(4, "0")}`;
+    return out;
+  });
+}
+
+/** Human-mode name: bare, unless it has whitespace, an unsafe character or a leading `"` (then a JSON string). */
+function displayName(name: string): string {
+  const quote = /\s/.test(name) || UNSAFE_ONE.test(name) || name.startsWith('"');
+  return quote ? escapeUnsafe(JSON.stringify(name)) : name;
+}
+
 /** The success document, cut (names from the end) to the 16 KiB stdout cap with `truncated: true`. */
 function fitDoc(base: Omit<Doc, "names" | "count" | "truncated">, r: DiscoverResult): string {
   const render = (n: number): string => {
     const names = r.names.slice(0, n);
-    return `${canonicalJson({ ...base, names, count: names.length, truncated: r.truncated || n < r.names.length })}\n`;
+    const doc = canonicalJson({
+      ...base,
+      names,
+      count: names.length,
+      truncated: r.truncated || n < r.names.length,
+    });
+    return `${escapeUnsafe(doc)}\n`;
   };
   const all = render(r.names.length);
   if (bytes(all) <= OUT_CAP) return all;
@@ -168,7 +198,7 @@ function humanText(r: DiscoverResult): string {
   let size = 0;
   let used = 0;
   for (const n of r.names) {
-    const line = `${n}\n`; // names are already sanitized: no controls, escapes, bidi or line breaks
+    const line = `${displayName(n)}\n`; // exact names (D-189): quoted and escaped when not plainly printable
     const b = bytes(line);
     if (size + b > OUT_CAP - 32) break;
     text += line;

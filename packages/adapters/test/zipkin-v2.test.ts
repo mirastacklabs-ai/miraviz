@@ -122,8 +122,7 @@ describe("zipkin-v2 errors", () => {
     await bad(JSON.stringify([{ ...span, id: undefined }]));
     await bad(JSON.stringify([{ ...span, parentId: "###" }]));
   });
-  it("E_PARSE for a missing timestamp", async () => {
-    await bad(JSON.stringify([{ ...span, timestamp: undefined }]));
+  it("E_PARSE for a bad duration", async () => {
     await bad(JSON.stringify([{ ...span, duration: -5 }]));
   });
   it("E_FILE_TOO_LARGE past maxBytes", async () => {
@@ -151,8 +150,55 @@ describe("zipkin-v2 review fixes", () => {
     await bad(JSON.stringify([{ ...span, timestamp: 1e20 }]));
     await bad(JSON.stringify([{ ...span, duration: 0.5 }]));
   });
-  it("keeps a span with no timestamp as E_PARSE (contract-literal)", () =>
-    bad(JSON.stringify([{ traceId: span.traceId, id: span.id }])));
+  it("D-189: spans without a timestamp (absent or null) are skipped and counted", async () => {
+    const other = { traceId: "c".repeat(32), id: "d".repeat(16) };
+    const r = await parse(
+      JSON.stringify([span, other, { ...other, id: "e".repeat(16), timestamp: null }]),
+    );
+    const d = traces(r);
+    expect(d.spans).toHaveLength(1);
+    expect(d.truncation).toEqual({
+      truncated: true,
+      hits: [{ limit: "spansWithoutTimestamp", max: 2 }],
+    });
+  });
+  it("D-189: counts are summed over Span[][] and sorted with other hits", async () => {
+    const s2 = { traceId: "c".repeat(32), id: "d".repeat(16) };
+    const r = await parse(JSON.stringify([[span, s2], [{ ...s2, id: "f".repeat(16) }]]));
+    expect(traces(r).truncation.hits).toEqual([{ limit: "spansWithoutTimestamp", max: 2 }]);
+    const r2 = await parse(
+      JSON.stringify([span, { ...span, id: "9".repeat(16) }, s2]),
+      opts({ limits: { ...FILE_LIMITS, maxSpansPerTrace: 1 } }),
+    );
+    expect(traces(r2).truncation.hits.map((h) => h.limit)).toEqual([
+      "maxSpansPerTrace",
+      "spansWithoutTimestamp",
+    ]);
+  });
+  it("D-189: every span without a timestamp is E_PARSE 'no span has a timestamp'", async () => {
+    await expect(
+      parse(JSON.stringify([{ traceId: span.traceId, id: span.id }])),
+    ).rejects.toMatchObject({
+      diagnostics: [
+        { code: "E_PARSE", message: expect.stringContaining("no span has a timestamp") },
+      ],
+    });
+  });
+  it("D-189: a skipped span is still validated (bad id, bad duration, parentId)", async () => {
+    const nt = { traceId: span.traceId, id: span.id };
+    await bad(JSON.stringify([span, { ...nt, id: "###" }]));
+    await bad(JSON.stringify([span, { ...nt, duration: -1 }]));
+    await bad(JSON.stringify([span, { ...nt, parentId: 5 }]));
+  });
+  it("D-189: timestamp 0 is kept; an invalid timestamp stays E_PARSE; [] is an empty dataset", async () => {
+    const z = traces(await parse(JSON.stringify([{ ...span, timestamp: 0 }])));
+    expect(z.spans).toHaveLength(1);
+    expect(z.truncation.hits).toEqual([]);
+    await bad(JSON.stringify([{ ...span, timestamp: "x" }]));
+    const e = traces(await parse("[]"));
+    expect(e.spans).toEqual([]);
+    expect(e.truncation).toEqual({ truncated: false, hits: [] });
+  });
   it("D-22: short hex ids stay lowercase, unpadded; bad base64 is E_PARSE", async () => {
     const s = traces(
       await parse(

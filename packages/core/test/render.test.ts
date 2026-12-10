@@ -629,6 +629,24 @@ describe("render", () => {
     expect(d.notices).toContain("showing 2 of 5 lines (fetch hit a limit)");
   });
 
+  it.each([
+    [1, "skipped 1 span without a timestamp"],
+    [3, "skipped 3 spans without a timestamp"],
+  ])("D-189: spansWithoutTimestamp=%i notice reads %s", async (n, text) => {
+    const { deps } = makeDeps();
+    (deps.adapters as any).parseFile = async () => ({
+      dataset: {
+        ...metric(),
+        truncation: { truncated: true, hits: [{ limit: "spansWithoutTimestamp", max: n }] },
+      },
+      provenance: { type: "file", file: "m.json", format: "prometheus-matrix" },
+    });
+    await createPipeline(deps).render(writeSpec(1), { formats: ["html"] });
+    const d = JSON.parse(read("demo.html").slice(15)).data.panels.p0;
+    expect(d.notices).toEqual([text]);
+    expect(d.warnings[0]).toMatchObject({ code: "W_TRUNCATED" });
+  });
+
   it("merges truncation into notices and warnings", async () => {
     const { deps } = makeDeps();
     (deps.adapters as any).parseFile = async () => ({
