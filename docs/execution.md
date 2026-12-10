@@ -101,6 +101,10 @@ Status legend: ⬜ todo · 🟡 in progress · 🔍 in review · ✅ done · ⛔
 | E2 | M10 | Profile snapshots store each distinct stack once; old snapshots still load (D-183) | opus | 3 | — | — | Wed 09 Dec | ✅ | [#68](https://github.com/mirastacklabs-ai/miraviz/pull/68) |
 | E3 | M10 | speedscope: stream the sample arrays so inputs past ~16M frame refs are read; all D-115/D-130 bounds kept (D-183) | opus | 3 | — | — | Wed 09 Dec | ✅ | [#67](https://github.com/mirastacklabs-ai/miraviz/pull/67) |
 | E4 | M10 | Release 0.3.0 (**user approves publish**) | sonnet | 1 | E2, E3 | — | Thu 10 Dec | ✅ | [#69](https://github.com/mirastacklabs-ai/miraviz/pull/69); npm 0.3.0; tag `v0.3.0` |
+| F1 | M11 | Page honesty: heatmap averaging notice (D-90), "…" on cut log/trace text (D-66/D-75), `count_over_time` fill-cap notice (D-39) (D-187) | sonnet | 3 | — | — | Thu 10 Dec | ⬜ | |
+| F2 | M11 | Inputs and hints: Zipkin span without timestamp skipped + flagged (D-24), exact `sources discover` names (D-172), no `W_LOG_SCALE` for values ≤ 0 (D-73), upgrade hint for a newer snapshot as a `file` entry (D-187) | sonnet | 2.5 | — | — | Thu 10 Dec | ⬜ | |
+| F3 | M11 | DECISIONS.md housekeeping: D-74 marked amended by D-139, D-70 duplicate sentence, D-71/D-72 table columns, D-31/D-38 stale stub notes (no decision changes) | opus | 0.3 | — | — | Thu 10 Dec | ⬜ | |
+| F4 | M11 | Release 0.4.0 (**user approves publish**) | sonnet | 1 | F1, F2 | — | Fri 11 Dec | ⬜ | |
 
 Bold ETA = milestone complete. Milestone acceptance criteria are in [plan.md §13](plan.md#13-milestones-each--prs-with-green-ci-acceptance-criteria-in-bold).
 
@@ -119,6 +123,7 @@ Bold ETA = milestone complete. Milestone acceptance criteria are in [plan.md §1
 | M8 | Docs, eval, release | Wed 16 Dec | ✅ (verified 08 Dec: `@mirastacklabs/miraviz@0.1.0` on npm with verified provenance, wiki 11 pages, marketplace bundle on main; C6 #58 fresh install: first file chart ~2 s, first live chart ~4 s scripted incl. source setup; skill eval C2 #51) |
 | M9 | Day-0 skills (D-167, D-168) | Wed 09 Dec | ✅ (verified 2026-12-09: every skill present and usable right after npm or marketplace install, incl. live discovery; verified headless) |
 | M10 | Follow-ups (D-183): 0.1.0 tag, profile snapshot dedup, large speedscope | Thu 10 Dec | ✅ (verified 2026-12-10: npm `latest` 0.3.0 with verified signature + attestation; clean-container install → `--version` 0.3.0, skills installed 0.3.0; `--network none` render of `error-rate` (716,065 B HTML, same as 0.2.0) and of the v1-snapshot `pyroscope-cpu` example; `claude plugin validate .` passes) |
+| M11 | Decision-review fixes (D-187) | Fri 11 Dec | 🟡 |
 
 ## Session handoff (2026-12-10, orchestrator session 7: M10 complete)
 
@@ -131,8 +136,7 @@ npm trusted publisher (stage-only, 2FA, tokens disallowed; missing one gives `EN
 npm 12.2.2 (D-181). Steps: docs/release.md.
 
 **Open for the user (no blocker):**
-- Review orchestrator decisions: D-23..D-114 (87, never reviewed; notable D-94, D-103, D-107), D-169, D-171..D-182,
-  D-184, D-185 (user decisions: D-167, D-168, D-183, D-186).
+- Decision review done (D-187, 2026-12-10); its changes are milestone M11 (F1–F4).
 - Follow-ups noted, not scheduled: a snapshot version error read as a `file` entry still suggests "re-export" instead of
   "upgrade miraviz" (`parse.ts`; E2 review Q03 fixed only `readSnapshot`); E3 accepted costs: a value-cap error on a non-profile
   member retries once (Q03), hostile huge speedscope files parse each element twice (Q04), pass 2 may hold two ≤128 MiB
@@ -173,6 +177,7 @@ Things a task must pick up from earlier work. Repeat the relevant lines in each 
 
 | Date | Change |
 |---|---|
+| 2026-12-10 | User reviewed every outstanding orchestrator decision (D-187): all kept except 7 fixes, now milestone M11 (F1 page honesty, F2 inputs and hints, F3 DECISIONS.md housekeeping, F4 release 0.4.0). ETA Fri 11 Dec (publish needs user approval). |
 | 2026-12-10 | E4 ✅, M10 ✅. User approved the staged 0.3.0 and the wiki deployment; npm `latest` 0.3.0. Post-release checks passed (see M10 row). Skills unchanged since 0.2.0 (only version strings), so the 0.2.0 marketplace skill test (no permission denial) still holds; not re-run. Tag `v0.3.0` on d1072cf + GitHub release (latest). |
 | 2026-12-10 | 0.3.0 **staged** on npm (run 48320660347: build ✅, publish ✅; npm status *Validating*); wiki job waits for the `release` environment approval. **Resume:** user approves the staged version (2FA) and the wiki deployment; then docs/release.md step 8–9 checks, `v0.3.0` tag + GitHub release, E4 and M10 ✅. |
 | 2026-12-09 | User approved the 0.3.0 publish (D-186). Main CI green on d1072cf; release run 48320660347: build ✅, publish waiting for the `release` environment approval. |
