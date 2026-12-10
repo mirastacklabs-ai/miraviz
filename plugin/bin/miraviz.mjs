@@ -7927,6 +7927,7 @@ function nullProtoRecord(entries2) {
   return out2;
 }
 var thousands = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+var SKIPPED_SPANS_ADVICE = "the source emitted spans without a timestamp; they were skipped";
 function truncationNotice(hit) {
   if (hit.limit === "spansWithoutTimestamp") {
     return `skipped ${hit.max} ${hit.max === 1 ? "span" : "spans"} without a timestamp`;
@@ -11918,9 +11919,13 @@ var logScale = {
         a.worst = Math.max(a.worst, span2);
     });
     let worst = 0;
-    for (const a of axes.values()) {
+    let worstAxis = "y";
+    for (const [axis, a] of axes) {
       if (a.worst > MAX_SPAN_ORDERS && !a.outputs.some(hasNonPositive)) {
-        worst = Math.max(worst, a.worst);
+        if (a.worst > worst) {
+          worst = a.worst;
+          worstAxis = axis;
+        }
       }
     }
     if (worst === 0) return void 0;
@@ -11929,7 +11934,7 @@ var logScale = {
       "W_LOG_SCALE",
       ptr("panels", i, "encoding"),
       `values span ${worst} orders of magnitude`,
-      'set encoding.y.scale to "log"'
+      `set encoding.${worstAxis}.scale to "log"`
     );
   })
 };
@@ -13191,7 +13196,12 @@ function isTimeAxis(panel) {
 function unionTruncation(inputs) {
   const byLimit = /* @__PURE__ */ new Map();
   for (const i of inputs) {
-    for (const h of i.data.truncation.hits) if (!byLimit.has(h.limit)) byLimit.set(h.limit, h);
+    for (const h of i.data.truncation.hits) {
+      const seen = byLimit.get(h.limit);
+      if (seen === void 0) byLimit.set(h.limit, h);
+      else if (h.limit === "spansWithoutTimestamp")
+        byLimit.set(h.limit, { ...h, max: seen.max + h.max });
+    }
   }
   const hits = [...byLimit.values()].sort(
     (a, b) => a.limit < b.limit ? -1 : a.limit > b.limit ? 1 : 0
@@ -13221,13 +13231,16 @@ function buildPanel(stages, theme2, panel, inputs, opts) {
   const dataIds = inputs.map((i) => i.dataId);
   const truncation2 = unionTruncation(inputs);
   const notices = truncation2.hits.map(truncationNotice);
-  const warnings = inputs.filter((i) => i.data.truncation.truncated).map((i) => ({
-    code: "W_TRUNCATED",
-    severity: "warning",
-    pointer: `/data/${i.dataId}`,
-    message: `data "${i.dataId}" was truncated at a fetch limit`,
-    suggestion: "aggregate in the query or narrow the range"
-  }));
+  const warnings = inputs.filter((i) => i.data.truncation.truncated).map((i) => {
+    const skippedOnly = i.data.truncation.hits.every((h) => h.limit === "spansWithoutTimestamp");
+    return {
+      code: "W_TRUNCATED",
+      severity: "warning",
+      pointer: `/data/${i.dataId}`,
+      message: skippedOnly ? `data "${i.dataId}" had spans without a timestamp skipped` : `data "${i.dataId}" was truncated at a fetch limit`,
+      suggestion: skippedOnly ? SKIPPED_SPANS_ADVICE : "aggregate in the query or narrow the range"
+    };
+  });
   const addNotice = (text) => {
     if (!notices.includes(text)) notices.push(text);
   };
@@ -13915,13 +13928,14 @@ function checkEntryStates(ctx, truncations = {}) {
       }
       if (state.summary.truncated) {
         const hit = Object.hasOwn(truncations, id) ? truncations[id]?.hits[0] : void 0;
+        const skipped = hit !== void 0 && hit.limit === "spansWithoutTimestamp";
         out2.push(
           makeDiagnostic(
             ctx,
             "W_TRUNCATED",
             ptr("data", id),
-            hit ? `data was truncated at ${hit.limit}=${hit.max}` : "data was truncated at a fetch limit",
-            "aggregate in the query or narrow the range"
+            skipped ? truncationNotice(hit) : hit ? `data was truncated at ${hit.limit}=${hit.max}` : "data was truncated at a fetch limit",
+            skipped ? SKIPPED_SPANS_ADVICE : "aggregate in the query or narrow the range"
           )
         );
       }
@@ -18140,11 +18154,15 @@ function provenance(v, p) {
     )
   };
 }
+var NEWER_VERSION_MESSAGE = "unsupported snapshot format version (expected 1 or 2)";
 function snapshot(v, b) {
   const o = obj(v, "", ["miravizSnapshot", "miravizVersion", "spec", "provenance", "data"]);
   const version = o["miravizSnapshot"];
-  if (version !== 1 && version !== 2)
-    fail2("/miravizSnapshot", "unsupported snapshot format version (expected 1 or 2)");
+  if (version !== 1 && version !== 2) {
+    if (Number.isInteger(version) && version > 2)
+      fail2("/miravizSnapshot", NEWER_VERSION_MESSAGE);
+    fail2("/miravizSnapshot", "miravizSnapshot must be the integer 1 or 2");
+  }
   if (version === 2 && o["data"]?.kind !== "profile")
     fail2("/miravizSnapshot", "format version 2 is only for profile data");
   const sp = obj(o["spec"], "/spec", ["file", "dataId"]);
@@ -18207,12 +18225,15 @@ var O_NONBLOCK2 = constants6.O_NONBLOCK ?? 0;
 var O_NOFOLLOW2 = constants6.O_NOFOLLOW ?? 0;
 var codeOf = (e2) => e2?.code;
 var SNAPSHOT_VERSION_SUGGESTION = "upgrade miraviz, or re-fetch the snapshot with this version";
+function snapshotSuggestion(d) {
+  return d.pointer === "/miravizSnapshot" && d.message.endsWith(`: ${NEWER_VERSION_MESSAGE}`) ? SNAPSHOT_VERSION_SUGGESTION : "check the export; re-export from the source";
+}
 function withFile(e2, path2) {
   if (!isMiravizError(e2)) return e2;
   const d = e2.diagnostics[0];
   if (e2.diagnostics.length !== 1 || d === void 0 || d.code !== "E_PARSE") return e2;
   return new MiravizError("E_PARSE", `"${path2}" is not valid miraviz-snapshot: ${d.message}`, {
-    suggestion: d.pointer === "/miravizSnapshot" ? SNAPSHOT_VERSION_SUGGESTION : "check the export; re-export from the source",
+    suggestion: snapshotSuggestion(d),
     file: path2,
     ...d.pointer !== "" ? { pointer: d.pointer } : {}
   });
@@ -19030,7 +19051,7 @@ function rewrite(e2, path2, format2, maxBytes) {
   const out2 = e2.diagnostics.map((d) => {
     if (d.code === "E_PARSE") {
       return new MiravizError("E_PARSE", `"${path2}" is not valid ${format2}: ${d.message}`, {
-        suggestion: format2 === "miraviz-snapshot" && d.pointer === "/miravizSnapshot" ? SNAPSHOT_VERSION_SUGGESTION : "check the export; re-export from the source",
+        suggestion: format2 === "miraviz-snapshot" ? snapshotSuggestion(d) : "check the export; re-export from the source",
         file: path2,
         ...d.pointer !== "" ? { pointer: d.pointer } : {}
       }).diagnostics[0];
@@ -21294,11 +21315,16 @@ function cutUtf8(s, max3) {
   }
   return `${out2}\u2026`;
 }
+var HIDDEN = /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
 function cleanName(scrub, raw) {
   let s = scrub(raw);
-  const sanitized = sanitizeText(s, s.length);
-  const again = scrub(sanitized);
-  if (again !== sanitized) s = again;
+  for (const view of [sanitizeText(s, s.length), s.replace(HIDDEN, "")]) {
+    const again = scrub(view);
+    if (again !== view) {
+      s = again;
+      break;
+    }
+  }
   return cutUtf8(s, DISCOVER_NAME_MAX_BYTES);
 }
 function finishNames(source, raw, limit) {
@@ -21931,8 +21957,9 @@ function buildRequest(type, flags, now) {
   if (problem2 !== void 0) throw usageError(problem2);
   return req;
 }
-var UNSAFE = /[\x00-\x1f\x7f-\x9f\u2028\u2029\u202a-\u202e\u2066-\u2069\u200b-\u200f\u2060\u061c\ufeff\u{e0000}-\u{e007f}\ud800-\udfff]/gu;
+var UNSAFE = /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2028\u2029\ud800-\udfff]/gu;
 var UNSAFE_ONE = new RegExp(UNSAFE.source, "u");
+var BLANKISH = /[\s\p{Z}\u2800\u3164\uffa0\u115f\u1160]/u;
 function escapeUnsafe(json) {
   return json.replace(UNSAFE, (m2) => {
     let out2 = "";
@@ -21941,7 +21968,7 @@ function escapeUnsafe(json) {
   });
 }
 function displayName(name) {
-  const quote = /\s/.test(name) || UNSAFE_ONE.test(name) || name.startsWith('"');
+  const quote = BLANKISH.test(name) || UNSAFE_ONE.test(name) || name.startsWith('"');
   return quote ? escapeUnsafe(JSON.stringify(name)) : name;
 }
 function fitDoc(base3, r) {
@@ -67315,7 +67342,9 @@ function traceBuilder(d, source) {
     const all = [...cut3.entries()].map(([name, spans2]) => ({ name, spans: spans2 })).sort((a, b) => b.spans - a.spans || cmp16(a.name, b.name));
     const hints = [
       ...new Set(
-        d.truncation.hits.map((h) => sanitizeText(`truncated at ${h.limit}=${h.max}`, 120))
+        d.truncation.hits.map(
+          (h) => h.limit === "spansWithoutTimestamp" ? truncationNotice(h) : sanitizeText(`truncated at ${h.limit}=${h.max}`, 120)
+        )
       )
     ].sort(cmp16).slice(0, caps.hints);
     const omitted = Math.max(0, all.length - caps.services);
