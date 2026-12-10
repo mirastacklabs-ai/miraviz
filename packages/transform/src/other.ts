@@ -3,6 +3,7 @@ import {
   DEFAULT_LIMITS,
   MiravizError,
   autoStep,
+  countFillNotice,
   nullProtoRecord,
   labelKey,
   normalizeLevel,
@@ -63,6 +64,7 @@ export function windowTrace(d: TraceData, p: P<"window">): TraceData {
 const MAX_FILL_CELLS = 5_500_000;
 
 export function countOverTime(
+  op: "count_over_time" | "group_by_level",
   d: LogData,
   by: readonly string[],
   stepText: string | undefined,
@@ -105,6 +107,12 @@ export function countOverTime(
     Number.isSafeInteger(last) &&
     buckets <= limit &&
     groups.size * buckets <= MAX_FILL_CELLS;
+  // D-188: a skipped fill that leaves an empty bucket is reported as a panel notice.
+  if (lo <= hi && !fill) {
+    let cells = 0;
+    for (const g of groups.values()) cells += g.counts.size;
+    if (cells < groups.size * buckets) ctx.notice?.(countFillNotice(op));
+  }
   const series = [...groups.entries()]
     .sort((a, b) => cmp(a[0], b[0]))
     .map(([, g]): MetricSeries => {

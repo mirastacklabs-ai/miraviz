@@ -89,10 +89,10 @@ export const TRANSFORMS: Readonly<Record<TransformOp, TransformDef>> = Object.fr
     ),
     def("resample", METRIC, "metric", (i, p) => M.resample(asMetric("resample", i), p)),
     def("count_over_time", ["log"], "metric", (i, p, ctx) =>
-      O.countOverTime(asLog("count_over_time", i), p.by ?? [], p.step, ctx),
+      O.countOverTime("count_over_time", asLog("count_over_time", i), p.by ?? [], p.step, ctx),
     ),
     def("group_by_level", ["log"], "metric", (i, p, ctx) =>
-      O.countOverTime(asLog("group_by_level", i), ["level"], p.step, ctx),
+      O.countOverTime("group_by_level", asLog("group_by_level", i), ["level"], p.step, ctx),
     ),
     def("bucketize", METRIC, "metric", (i, p) => M.bucketize(asMetric("bucketize", i), p)),
     def("self_time", ["profile"], "metric", (i) => O.frameTime(asProfile("self_time", i), true)),
@@ -104,6 +104,13 @@ export const TRANSFORMS: Readonly<Record<TransformOp, TransformDef>> = Object.fr
 export const applyTransforms: ApplyTransformsFn = (input, ops, ctx) => {
   const steps: DatasetShape[] = [shapeOf(input)];
   let cur: PanelDataset = input as Dataset;
+  const notices: string[] = [];
+  const tctx = {
+    ...ctx,
+    notice: (text: string) => {
+      if (!notices.includes(text)) notices.push(text);
+    },
+  };
   for (let i = 0; i < ops.length; i++) {
     const p = ops[i] as Transform;
     if (!Object.hasOwn(TRANSFORMS, p.op))
@@ -111,7 +118,7 @@ export const applyTransforms: ApplyTransformsFn = (input, ops, ctx) => {
     const t = TRANSFORMS[p.op] as TransformDef;
     try {
       if (!t.accepts.includes(cur.kind)) throw kindError(p.op, cur.kind);
-      cur = t.apply(cur, p, ctx);
+      cur = t.apply(cur, p, tctx);
     } catch (e) {
       if (e instanceof MiravizError && e.diagnostics[0]?.code === "E_TRANSFORM_KIND") {
         const d = e.diagnostics[0];
@@ -121,5 +128,7 @@ export const applyTransforms: ApplyTransformsFn = (input, ops, ctx) => {
     }
     steps.push(shapeOf(cur));
   }
-  return { ok: true, output: cur, steps };
+  return notices.length > 0
+    ? { ok: true, output: cur, steps, notices }
+    : { ok: true, output: cur, steps };
 };

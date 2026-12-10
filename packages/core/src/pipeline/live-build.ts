@@ -27,7 +27,12 @@ export function buildLivePanel(
     if (d === undefined) throw new MiravizError("E_INTERNAL", `data entry "${id}" is not loaded`);
     const out = deps.transform.apply(d, panel.transform ?? [], tctx);
     if (!out.ok) throw new MiravizError([{ ...out.error, file: out.error.file ?? specFile }]);
-    return { dataId: id, data: deps.transform.downsample(out.output, panel.chart), range };
+    return {
+      dataId: id,
+      data: deps.transform.downsample(out.output, panel.chart),
+      range,
+      ...(out.notices !== undefined ? { notices: out.notices } : {}),
+    };
   });
   const bodyWidth =
     (theme.size.pageWidth - (columns + 1) * theme.space.gap) / columns -

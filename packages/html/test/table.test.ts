@@ -63,9 +63,9 @@ describe("logTableData", () => {
   it("does not split a surrogate pair when cutting", () => {
     const t = logTableData(
       logs(1, () => ({ message: "ab\u{1F600}cd" })),
-      { messageMax: 3 },
+      { messageMax: 4 },
     );
-    expect(t.rows[0]![2]).toBe("ab");
+    expect(t.rows[0]![2]).toBe("ab…");
   });
   it("maxBytes: canonical JSON stays within the cap, newest rows first", () => {
     const d = logs(2000, (i) => ({ message: `message number ${i} `.repeat(5) }));
@@ -369,7 +369,20 @@ describe("logTableData caps (Q01)", () => {
     expect(t.truncated).toBe(true);
     const long = logTableData(logs(2, () => ({ message: "x".repeat(900) })));
     expect((long.rows[0]![2] as string).length).toBe(500);
+    expect(long.rows[0]![2]).toBe(`${"x".repeat(499)}…`); // D-188
+    const fit = logTableData(logs(1, () => ({ message: "y".repeat(500) })));
+    expect(fit.rows[0]![2]).toBe("y".repeat(500));
     expect(logTableData(logs(3)).rows).toHaveLength(3);
+  });
+  it("live messages cut to 2000 units end with an ellipsis (D-188)", () => {
+    const t = logTableData(
+      logs(1, () => ({ message: "z".repeat(2500) })),
+      {
+        maxBytes: 16_777_216,
+        messageMax: 2000,
+      },
+    );
+    expect(t.rows[0]![2]).toBe(`${"z".repeat(1999)}…`);
   });
   it("rejects NaN, negative and non-integer caps with E_INTERNAL", () => {
     for (const caps of [
@@ -407,17 +420,17 @@ describe("logTableData ordering and cut (Q05, Q06)", () => {
     expect(t.rows.map((r) => r[0])).toEqual(d.entries.slice(0, 3).map((e) => e.ts));
     expect(t.totalRows).toBe(10);
   });
-  it("the message cut is plain (no ellipsis) and never splits a surrogate pair", () => {
+  it("the message cut ends with an ellipsis (D-188) and never splits a surrogate pair", () => {
     const t = logTableData(
       logs(1, () => ({ message: "ab\u{1F600}cd" })),
-      { messageMax: 3 },
+      { messageMax: 4 },
     );
-    expect(t.rows[0]![2]).toBe("ab");
+    expect(t.rows[0]![2]).toBe("ab…");
     const u = logTableData(
       logs(1, () => ({ message: "abcdef" })),
       { messageMax: 3 },
     );
-    expect(u.rows[0]![2]).toBe("abc");
+    expect(u.rows[0]![2]).toBe("ab…");
   });
 });
 

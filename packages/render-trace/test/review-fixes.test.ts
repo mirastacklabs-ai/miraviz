@@ -49,6 +49,9 @@ describe("review fixes (PR #23)", () => {
     const w = buildWaterfall(trace(spans));
     expect(w.spans[0]!.name.length).toBe(256);
     expect(w.spans[0]!.attrs[0]![0].length).toBe(256);
+    expect(w.spans[0]!.attrs[0]![0].endsWith("…")).toBe(false); // keys are cut plainly
+    expect(w.spans[0]!.name.endsWith("…")).toBe(false);
+    expect(w.spans[0]!.attrs[0]![1]).toBe(`${"n".repeat(255)}…`);
     expect(JSON.stringify(w).length).toBeLessThan(2 * 1024 * 1024);
   });
 

@@ -244,6 +244,39 @@ describe("count_over_time fill cap (D-39)", () => {
   });
 });
 
+describe("count_over_time fill notice (D-188)", () => {
+  const text = (op: string) =>
+    `${op}: too many buckets to zero-fill; empty buckets are not shown as 0`;
+  it("sparse with an empty bucket: notice", () => {
+    const o = outcome(logs([{ ts: 0 }, { ts: 10_000_000_000 }]), [
+      { op: "count_over_time", step: "1s" },
+    ]);
+    expect(o.ok && o.notices).toEqual([text("count_over_time")]);
+  });
+  it("filled: no notices key", () => {
+    const o = outcome(logs([{ ts: 0 }, { ts: 3000 }]), [{ op: "count_over_time", step: "1s" }]);
+    expect(o.ok).toBe(true);
+    expect(Object.hasOwn(o, "notices")).toBe(false);
+  });
+  it("sparse but no empty bucket: no notice", () => {
+    const entries = [];
+    for (let g = 0; g < 600; g++) entries.push({ ts: 0, labels: { g: String(g) } });
+    entries.push({ ts: 10_000 * 1000, labels: { g: "0" } });
+    // groups 1..599 have an empty bucket -> notice; one group with every bucket present has none
+    const dense = [];
+    for (let i = 0; i < 12_000; i++) dense.push({ ts: i * 1000 });
+    const o = outcome(logs(dense), [{ op: "count_over_time", step: "1s" }]);
+    expect(o.ok).toBe(true);
+    expect(Object.hasOwn(o, "notices")).toBe(false);
+  });
+  it("group_by_level names its op", () => {
+    const o = outcome(logs([{ ts: 0 }, { ts: 10_000_000_000 }]), [
+      { op: "group_by_level", step: "1s" },
+    ]);
+    expect(o.ok && o.notices).toEqual([text("group_by_level")]);
+  });
+});
+
 describe("diff", () => {
   const cur = prof([
     [["a"], 3],

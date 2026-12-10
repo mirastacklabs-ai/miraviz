@@ -158,6 +158,26 @@ describe("heatmap", () => {
     expect(o.series[0].data[1]).toEqual([0, 1, 10]); // +Inf: delta 10 constant
   });
 
+  it("reports the averaging as a notice, only past 500 columns (D-188)", () => {
+    const mk = (n: number) =>
+      metric([
+        { labels: { le: "1" }, values: Array.from({ length: n }, (_, i) => i) },
+        { labels: { le: "+Inf" }, values: Array.from({ length: n }, (_, i) => i + 10) },
+      ]);
+    const seen: string[] = [];
+    const withSink = buildOption({
+      ...input("heatmap", [mk(1200)], HINT),
+      notice: (t: string) => seen.push(t),
+    });
+    expect(seen).toEqual(["1,200 timestamps averaged into 400 columns of up to 3"]);
+    expect(JSON.stringify(withSink)).toBe(
+      JSON.stringify(buildOption(input("heatmap", [mk(1200)], HINT))),
+    );
+    const none: string[] = [];
+    buildOption({ ...input("heatmap", [mk(500)], HINT), notice: (t: string) => none.push(t) });
+    expect(none).toEqual([]);
+  });
+
   it("ignores encoding.y.scale (Q08)", () => {
     const a = buildOption(input("heatmap", [HIST], HINT));
     const b = buildOption(input("heatmap", [HIST], { ...HINT, encoding: { y: { scale: "log" } } }));

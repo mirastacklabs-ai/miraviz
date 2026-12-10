@@ -121,6 +121,9 @@ export declare function seriesNames(series: MetricSeries[], color?: string): str
 export declare function namingLabel(series: MetricSeries[], color?: string): string | undefined;   // label that names the series: color, else the single differing label (D-17); renderers colour by it
 export declare function niceCeil(n: number): number;                                    // smallest of {1,2,2.5,5}×10^k ≥ n; 0 → 1
 export declare function sanitizeText(s: string, max: number): string;                    // §11 "Untrusted text"
+export declare function cutText(s: string, max: number): string;                         // ≤ max UTF-16 units including a trailing "…"; surrogate-safe; "" when max ≤ 0 (D-188)
+export declare function heatmapColumnsNotice(total: number, columns: number, group: number): string;   // "<total> timestamps averaged into <columns> columns of up to <group>" (D-188)
+export declare function countFillNotice(op: 'count_over_time' | 'group_by_level'): string;           // "<op>: too many buckets to zero-fill; empty buckets are not shown as 0" (D-188)
 export declare function escapeHtml(s: string): string;                                  // & < > " ' (browser-safe)
 export declare function nullProtoRecord<V>(entries: Iterable<[string, V]>): Record<string, V>;   // Object.create(null), keys inserted sorted
 export declare function compileFilterRegex(value: string): RegExp;                          // §3.7 filter regex, V8 linear engine (flag `l`, D-18); throws SyntaxError, also for the length/scan checks incl. an unbalanced `)` (D-133). Used by parseSpec and MT2
@@ -594,7 +597,7 @@ So `log` + `trace-list` + `table`, `trace` + `log-table` + `table` and `metric` 
 | `scatter` (trace) | one point per trace: x = root start time, y = trace duration (ms); colour by root service |
 | `histogram` | x = bucket upper bound (`le`); y = de-cumulated bucket values, averaged over time and summed over series |
 | `heatmap` | x = time, y = bucket (`le`), value = de-cumulated bucket value summed over series |
-|  | **M7a detail (D-89, D-90, D-91):** `le` series are de-cumulated per instance (labels without `le`, per data entry) over numeric bounds, a negative delta (counter reset) is null, summed over instances; non-numeric `le` ignored; the `+Inf` bin is dropped when always 0/null and, without a `+Inf` series, there is no overflow bin. Heatmap: category axes (UTC time labels × bucket labels), `visualMap` over `theme.sequential`, ≤ 500 columns (consecutive groups of ceil(n/500) merged: cell = mean of the non-null values, label = first timestamp of the group; no notice); `encoding.y.scale` is ignored by the heatmap, honoured by the histogram (bin mean ≤ 0 → null); histogram/boxplot are not time-axis charts; the heatmap is not an `xAxis.type = 'time'` chart but still joins the synced-zoom group (D-167, D-169, §6 `timeAxis`). Boxplot: one box per series, whiskers = min and max of the non-null points (no outliers), quartiles type-7; one ECharts series (`s0`, name `box`) holding every box |
+|  | **M7a detail (D-89, D-90, D-91):** `le` series are de-cumulated per instance (labels without `le`, per data entry) over numeric bounds, a negative delta (counter reset) is null, summed over instances; non-numeric `le` ignored; the `+Inf` bin is dropped when always 0/null and, without a `+Inf` series, there is no overflow bin. Heatmap: category axes (UTC time labels × bucket labels), `visualMap` over `theme.sequential`, ≤ 500 columns (consecutive groups of ceil(n/500) merged: cell = mean of the non-null values, label = first timestamp of the group; page notice `<total> timestamps averaged into <columns> columns of up to <group>`, D-188); `encoding.y.scale` is ignored by the heatmap, honoured by the histogram (bin mean ≤ 0 → null); histogram/boxplot are not time-axis charts; the heatmap is not an `xAxis.type = 'time'` chart but still joins the synced-zoom group (D-167, D-169, §6 `timeAxis`). Boxplot: one box per series, whiskers = min and max of the non-null points (no outliers), quartiles type-7; one ECharts series (`s0`, name `box`) holding every box |
 | `boxplot` | one box per series (min, q1, median, q3, max of non-null points; linear interpolation) |
 | `stat` | one tile per series: last non-null value with the unit |
 | `gauge` | one gauge per series: last non-null value. Range [0,100] for `percent`, [0,1] for `ratio`, else [0, `niceCeil(max)`] |
@@ -648,7 +651,7 @@ export type Transform =
 | `filter` | metric → metric, log → log | Metric: series labels. Log: entry labels plus pseudo-label `level` (normalized). `=~`/`!~` are compiled by `compileFilterRegex` (core) as `new RegExp('^(?:' + value + ')$', 'l')`, V8's linear-time engine (D-18), so no pattern can backtrack exponentially (≤ 256 chars). A pattern the linear engine refuses also → `E_SCHEMA`. A compile error, a backreference (`\1`…, `\k<…>`), a lookaround, or a nested quantifier (a quantified group containing a quantifier, e.g. `(a+)+`) → `E_SCHEMA`. Matched text is the label value cut to 1024 chars, which bounds the work on untrusted data. A missing label is treated as `""` |
 | `window` | metric, log, trace → same | Keeps points / entries / spans with `start ≤ t < end` (spans by `startNs`) |
 | `resample` | metric → metric | Epoch-aligned buckets of `step`; ts = bucket start; value = average of non-null values; empty bucket → no point |
-| `count_over_time` | log → metric | Counts entries per epoch-aligned bucket (`step` default `autoStep(range, 100)`); one series per distinct `by` values (default one series `{}`); `level` in `by` uses the normalized level. `type` `gauge`, `unit` `count`. Empty buckets between the first and last entry bucket are zero-filled only when buckets ≤ 11 000 and groups × buckets ≤ 5 500 000; otherwise emits sparse (unfilled) buckets; no truncation flag (D-39) |
+| `count_over_time` | log → metric | Counts entries per epoch-aligned bucket (`step` default `autoStep(range, 100)`); one series per distinct `by` values (default one series `{}`); `level` in `by` uses the normalized level. `type` `gauge`, `unit` `count`. Empty buckets between the first and last entry bucket are zero-filled only when buckets ≤ 11 000 and groups × buckets ≤ 5 500 000; otherwise emits sparse (unfilled) buckets; no truncation flag; when filling is skipped and a bucket is empty, the panel notice `<op>: too many buckets to zero-fill; empty buckets are not shown as 0` (D-188) |
 | `group_by_level` | log → metric | Same as `count_over_time` with `by: ["level"]` |
 | `bucketize` | metric → metric(histogram) | Bounds from the global min/max of non-null values (log scale needs min > 0, else linear). Per timestamp, counts values ≤ each upper bound (cumulative, Prometheus convention). One series per bucket `{ le: "<bound>" }` plus `{ le: "+Inf" }`. Bounds are printed with 12 significant digits (§11); values are compared with the larger of the raw bound and the printed one, so a value equal to the printed bound is counted and no linear result shrinks (D-89). NaN and ±Infinity values are skipped like nulls; a log scale with min ≤ 0 falls back to linear; bounds whose text is equal are deduplicated keeping the last (min = max → one bound plus `+Inf`). `type` `histogram`, `unit` `count` |
 | `self_time` / `total_time` | profile → metric | One series per frame name `{ frame: "<name>" }` with one point `[0, value]`: self = sum of sample values where the frame is the leaf; total = sum of sample values whose stack contains the frame (counted once per stack). `type` `gauge`; unit `nanoseconds` / `bytes` / `count` from `cpu-ns` / `bytes` / `count` |
@@ -1221,6 +1224,7 @@ export type TransformOp = Transform['op'];
 export interface TransformContext {
   entries: Readonly<Record<string, Dataset>>;      // every loaded entry of the spec (for diff.baseline)
   range?: { fromMs: number; toMs: number };        // for auto steps; default = the data's extent
+  notice?: (text: string) => void;                 // set by applyTransforms; transforms report render-time reductions (D-188)
 }
 export interface TransformDef<T extends Transform = Transform> {
   readonly op: T['op'];
@@ -1242,7 +1246,7 @@ export interface DatasetShape {
   truncation: Truncation;
 }
 export type TransformOutcome =
-  | { ok: true; output: PanelDataset; steps: DatasetShape[] }       // steps[0] = input; steps[i+1] = after op i
+  | { ok: true; output: PanelDataset; steps: DatasetShape[]; notices?: string[] }   // steps[0] = input; steps[i+1] = after op i; notices: unique, in call order; absent when none (D-188)
   | { ok: false; error: Diagnostic; steps: DatasetShape[] };        // E_TRANSFORM_KIND only; pointer "/<opIndex>/op" relative to the transform array
 export declare function applyTransforms(input: Dataset, ops: Transform[], ctx: TransformContext): TransformOutcome;
 export declare function shapeOf(d: PanelDataset): DatasetShape;
@@ -1367,6 +1371,7 @@ export interface EChartsPanelInput {
   theme: ThemeTokens;
   target: 'html' | 'svg';
   size: { width: number; height: number };                 // px
+  notice?: (text: string) => void;                         // render-time reductions → panel notices; heatmap past HEATMAP_MAX_COLUMNS (500) reports heatmapColumnsNotice (D-188)
 }
 export declare const ECHARTS_CHARTS: readonly Chart[];      // every chart except table, waterfall, flamegraph
 export declare function buildOption(input: EChartsPanelInput): EChartsOptionJson;   // pure, deterministic
@@ -1941,7 +1946,7 @@ export interface PageData { v: 1; panels: Record<string, PanelData> }
 export interface PanelData {
   truncation: Truncation;                  // union over the panel's inputs
   range: { fromMs: number; toMs: number } | null;
-  notices: string[];                       // plain text shown on the panel, e.g. "showing 10,000 of 100,000 lines", "trace 1 of 7"
+  notices: string[];                       // plain text shown on the panel, e.g. "showing 10,000 of 100,000 lines", "trace 1 of 7"; also render-time reductions (heatmap averaging, count_over_time fill, D-188); order: truncation, transform, chart; deduped
   warnings: Diagnostic[];                  // W_TRUNCATED and other W_* for this panel
   seriesData?: JsonValue[][];              // widget 'echarts': seriesData[i] === original option.series[i].data
   widget?: FlameWidgetData | WaterfallData | TableData;   // the other widgets
@@ -1972,7 +1977,7 @@ export interface WaterfallSpan {
   durationUs: number;                      // 3 decimals
   status: SpanStatus;                      // `ok` is shown as `unset`: legacy Jaeger JSON cannot express it (D-114)
   critical: boolean;
-  attrs: Array<[string, string]>;          // ≤ 32, keys sorted, values stringified and cut to 256 chars
+  attrs: Array<[string, string]>;          // ≤ 32, keys sorted, values stringified and cut to 256 UTF-16 units including a trailing `…` (D-188)
 }
 export interface WaterfallData {
   traceId: string;
@@ -2019,9 +2024,9 @@ Table columns:
 - log (`logTableData`): `ts` time; `level` level (normalized, `dict` column); `message` text; `labels` text
   (`k=v` pairs, sorted, space-separated, `dict` column, so each distinct label set is stored once).
   - Snapshot: ≤ `SNAPSHOT_LOG_TABLE_MAX_ROWS` (10 000) newest rows, messages cut to `SNAPSHOT_LOG_MESSAGE_MAX` (500)
-    chars (D-11). LG5 asserts that the 100k-line fixture renders to HTML < 3 MB, with the volume computed over all
+    chars, ending in `…` within the cap (D-11, D-188). LG5 asserts that the 100k-line fixture renders to HTML < 3 MB, with the volume computed over all
     lines and the table capped at 10k.
-  - Live: messages cut to 2000 chars, rows added newest first while the canonical JSON of the `TableData` stays
+  - Live: messages cut to 2000 chars (ending in `…` within the cap, D-188), rows added newest first while the canonical JSON of the `TableData` stays
     ≤ `LIVE_LOG_TABLE_MAX_BYTES` (16 MiB), so a response stays under the 32 MiB cap.
   - When capped, the notice is `showing <rows> of <total> lines` (numbers with `,` thousands separators), plus ` (fetch hit a limit)`
     when the LogData itself was truncated; text from core `logTableNotice` only (D-76). Snapshot rows: newest 10 000 and ≤ 2.5 MB (D-75).
@@ -2365,7 +2370,7 @@ export declare function fnv1a32(s: string): number;
   terminal output or a live error body. In order: (1) remove ANSI/ESC sequences (`ESC [ … final byte`, `ESC ] … BEL|ST`,
   and any other `ESC x`); (2) remove C0 controls except tab/newline, DEL, and C1 controls (U+0080–U+009F);
   (3) remove bidi controls U+202A–U+202E and U+2066–U+2069, zero-width/directional marks U+200B–U+200F, U+2060, U+061C and Unicode tag characters U+E0000–U+E007F (D-80); (4) collapse runs of whitespace (including tab/newline) to
-  one space and trim; (5) cut to `max` UTF-16 units with "…". The page and SVG do not use it; they rely on escaping.
+  one space and trim; (5) cut to `max` UTF-16 units with "…" (implemented by `cutText`, D-188). The page and SVG do not use it; they rely on escaping.
 - Live mode and `fetch` are not deterministic. Rendering a saved snapshot is.
 - Golden tests compare bytes and update only through `pnpm golden:update`.
 

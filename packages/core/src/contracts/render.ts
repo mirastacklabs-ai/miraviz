@@ -15,6 +15,8 @@ export interface EChartsPanelInput {
   theme: ThemeTokens;
   target: "html" | "svg";
   size: { width: number; height: number };
+  /** Render-time reductions, shown as panel notices (D-188). */
+  notice?: (text: string) => void;
 }
 
 // ---------- §5.7 ----------
