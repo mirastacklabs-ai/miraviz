@@ -67763,7 +67763,7 @@ function countOverTime(op, d, by, stepText, ctx) {
   const buckets = lo <= hi ? (last - first) / stepMs + 1 : 0;
   const limit = DEFAULT_LIMITS.maxPointsPerSeries;
   const fill = lo <= hi && Number.isSafeInteger(first) && Number.isSafeInteger(last) && buckets <= limit && groups.size * buckets <= MAX_FILL_CELLS;
-  if (lo <= hi && !fill) {
+  if (lo <= hi && !fill && Number.isSafeInteger(first) && Number.isSafeInteger(last)) {
     let cells = 0;
     for (const g of groups.values()) cells += g.counts.size;
     if (cells < groups.size * buckets) ctx.notice?.(countFillNotice(op));
