@@ -51,6 +51,21 @@ The backend rejected the query and its message is shown. Fix the query; see the 
 
 A source entry has no snapshot, or the snapshot came from a different query or source. Run `miraviz fetch <spec>` (add `--data <id>` for one entry).
 
+## `E_PARSE`: unsupported snapshot format version
+
+A snapshot (`.miraviz/snapshots/...` or a committed `*.snapshot.json`) was written by a newer miraviz than the one
+reading it. The error suggests "upgrade miraviz, or re-fetch the snapshot with this version". Older versions cannot read:
+
+| Snapshot | Written by | Readable from |
+| --- | --- | --- |
+| Profiles (stacks stored once, `miravizSnapshot: 2`) | 0.3.0 and later | 0.3.0 |
+| Zipkin traces where spans without a timestamp were skipped | 0.4.0 and later | 0.4.0 |
+
+Metric, log and other trace snapshots keep format 1 and stay readable by every version; newer versions read all older
+snapshots. Upgrade miraviz (`npm install -g @mirastacklabs/miraviz`, or update the plugin) or run `miraviz fetch <spec>`
+with the version you have. A different message, `miravizSnapshot must be the integer 1 or 2`, means the file is damaged:
+fetch it again.
+
 ## `E_COUNTER_NO_RATE`, `E_TOO_MANY_SERIES`, `E_INTENT_CHART_MISMATCH`
 
 Validation caught a misleading chart. Apply the suggestion in the diagnostic and see [error codes](errors.md).
