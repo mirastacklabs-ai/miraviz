@@ -104,7 +104,7 @@ Status legend: ⬜ todo · 🟡 in progress · 🔍 in review · ✅ done · ⛔
 | F1 | M11 | Page honesty: heatmap averaging notice (D-90), "…" on cut log/trace text (D-66/D-75), `count_over_time` fill-cap notice (D-39) (D-187) | sonnet | 3 | — | — | Thu 10 Dec | ✅ | [#70](https://github.com/mirastacklabs-ai/miraviz/pull/70) |
 | F2 | M11 | Inputs and hints: Zipkin span without timestamp skipped + flagged (D-24), exact `sources discover` names (D-172), no `W_LOG_SCALE` for values ≤ 0 (D-73), upgrade hint for a newer snapshot as a `file` entry (D-187) | sonnet | 2.5 | — | — | Thu 10 Dec | ✅ | [#71](https://github.com/mirastacklabs-ai/miraviz/pull/71) |
 | F3 | M11 | DECISIONS.md housekeeping: D-74 marked amended by D-139, D-70 duplicate sentence, D-71/D-72 table columns, D-31/D-38 stale stub notes (no decision changes) | opus | 0.3 | — | — | Thu 10 Dec | ✅ | main (no PR, docs only) |
-| F4 | M11 | Release 0.4.0 (**user approves publish**) | sonnet | 1 | F1, F2 | — | Fri 11 Dec | 🟡 | [#72](https://github.com/mirastacklabs-ai/miraviz/pull/72) (version PR); publish pending user approval |
+| F4 | M11 | Release 0.4.0 (**user approves publish**) | sonnet | 1 | F1, F2 | — | Fri 11 Dec | ✅ | [#72](https://github.com/mirastacklabs-ai/miraviz/pull/72); npm 0.4.0; tag `v0.4.0` |
 
 Bold ETA = milestone complete. Milestone acceptance criteria are in [plan.md §13](plan.md#13-milestones-each--prs-with-green-ci-acceptance-criteria-in-bold).
 
@@ -123,25 +123,26 @@ Bold ETA = milestone complete. Milestone acceptance criteria are in [plan.md §1
 | M8 | Docs, eval, release | Wed 16 Dec | ✅ (verified 08 Dec: `@mirastacklabs/miraviz@0.1.0` on npm with verified provenance, wiki 11 pages, marketplace bundle on main; C6 #58 fresh install: first file chart ~2 s, first live chart ~4 s scripted incl. source setup; skill eval C2 #51) |
 | M9 | Day-0 skills (D-167, D-168) | Wed 09 Dec | ✅ (verified 2026-12-09: every skill present and usable right after npm or marketplace install, incl. live discovery; verified headless) |
 | M10 | Follow-ups (D-183): 0.1.0 tag, profile snapshot dedup, large speedscope | Thu 10 Dec | ✅ (verified 2026-12-10: npm `latest` 0.3.0 with verified signature + attestation; clean-container install → `--version` 0.3.0, skills installed 0.3.0; `--network none` render of `error-rate` (716,065 B HTML, same as 0.2.0) and of the v1-snapshot `pyroscope-cpu` example; `claude plugin validate .` passes) |
-| M11 | Decision-review fixes (D-187) | Fri 11 Dec | 🟡 |
+| M11 | Decision-review fixes (D-187) | Fri 11 Dec | ✅ (verified 2026-12-11: npm `latest` 0.4.0 with verified signature + attestation; clean-container install → `--version` 0.4.0, skills installed 0.4.0; `--network none` render of `error-rate` and `pyroscope-cpu`; `claude plugin validate .` passes; wiki updated) |
 
-## Session handoff (2026-12-10, orchestrator session 7: M10 complete)
+## Session handoff (2026-12-11, orchestrator session 7: M11 complete)
 
-**State:** every task and every milestone M0–M10 is ✅. 0.3.0 is released and verified: `@mirastacklabs/miraviz@0.3.0` is npm
-`latest` with provenance, the wiki is updated, the marketplace bundle is on main, tags `v0.1.0`..`v0.3.0` exist and
-`v0.2.0`/`v0.3.0` have GitHub releases. Workspace clean: no worktrees, no open PRs, no containers.
+**State:** every task and every milestone M0–M11 is ✅. 0.4.0 is released and verified: `@mirastacklabs/miraviz@0.4.0` is npm
+`latest` with provenance, the wiki is updated, the marketplace bundle is on main, tags `v0.1.0`..`v0.4.0` exist and
+`v0.2.0`..`v0.4.0` have GitHub releases. All orchestrator decisions up to D-185 were reviewed by the user (D-167, D-187).
+Workspace clean: no worktrees, no open PRs, no containers.
 
 **Release setup:** `release` environment (main only, user is required reviewer for both the `publish` and `wiki` jobs);
 npm trusted publisher (stage-only, 2FA, tokens disallowed; missing one gives `ENEEDAUTH`, D-182); publish job on Node 24 +
 npm 12.2.2 (D-181). Steps: docs/release.md.
 
 **Open for the user (no blocker):**
-- Decision review done (D-187, 2026-12-10); its changes are milestone M11 (F1–F4).
-- Follow-ups noted, not scheduled: a snapshot version error read as a `file` entry still suggests "re-export" instead of
-  "upgrade miraviz" (`parse.ts`; E2 review Q03 fixed only `readSnapshot`); E3 accepted costs: a value-cap error on a non-profile
-  member retries once (Q03), hostile huge speedscope files parse each element twice (Q04), pass 2 may hold two ≤128 MiB
-  values (Q06); C2 l01 "current queue depth" ranking (case kept strict); Q08 cpuprofile id hashing (D-180 keeps it); PRs that
-  change bundled code must rebuild and re-commit `plugin/bin` + `plugin/examples` (D-162, CI `check-generated`).
+- Review the orchestrator decisions made since: D-188, D-189 (with its review amendments).
+- Follow-ups noted, not scheduled: E3 accepted costs (Q03 one extra retry on a non-profile value-cap error, Q04 hostile huge
+  speedscope files parse elements twice, Q06 two ≤128 MiB values held in pass 2); visible confusables (e.g. Cyrillic letters)
+  in `sources discover` names print bare (out of D-189 scope); C2 l01 "current queue depth" ranking (case kept strict); Q08
+  cpuprofile id hashing (D-180 keeps it); PRs that change bundled code must rebuild and re-commit `plugin/bin` +
+  `plugin/examples` (D-162, CI `check-generated`).
 
 ## Handoff notes (cross-task)
 
@@ -177,6 +178,7 @@ Things a task must pick up from earlier work. Repeat the relevant lines in each 
 
 | Date | Change |
 |---|---|
+| 2026-12-11 | F4 ✅, M11 ✅. User approved the deployments and the staged 0.4.0; npm `latest` 0.4.0. Post-release checks passed (see M11 row); skills unchanged since 0.3.0, so the marketplace skill test still holds. Tag `v0.4.0` on 6b970fb + GitHub release (latest). |
 | 2026-12-11 | M11: F1 (#70), F2 (#71), F3 merged; F4 version PR #72 merged. User approved the 0.4.0 publish (D-190). Main CI green on 6b970fb; release run 48696107625: build ✅, publish waiting for the `release` environment approval. **Resume:** user approves publish + wiki deployments and the staged npm version (2FA); then post-release checks, `v0.4.0` tag + GitHub release, F4 and M11 ✅. |
 | 2026-12-10 | User reviewed every outstanding orchestrator decision (D-187): all kept except 7 fixes, now milestone M11 (F1 page honesty, F2 inputs and hints, F3 DECISIONS.md housekeeping, F4 release 0.4.0). ETA Fri 11 Dec (publish needs user approval). |
 | 2026-12-10 | E4 ✅, M10 ✅. User approved the staged 0.3.0 and the wiki deployment; npm `latest` 0.3.0. Post-release checks passed (see M10 row). Skills unchanged since 0.2.0 (only version strings), so the 0.2.0 marketplace skill test (no permission denial) still holds; not re-run. Tag `v0.3.0` on d1072cf + GitHub release (latest). |
