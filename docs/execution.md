@@ -177,6 +177,7 @@ Things a task must pick up from earlier work. Repeat the relevant lines in each 
 
 | Date | Change |
 |---|---|
+| 2026-12-11 | M11: F1 (#70), F2 (#71), F3 merged; F4 version PR #72 merged. User approved the 0.4.0 publish (D-190). Main CI green on 6b970fb; release run 48696107625: build ✅, publish waiting for the `release` environment approval. **Resume:** user approves publish + wiki deployments and the staged npm version (2FA); then post-release checks, `v0.4.0` tag + GitHub release, F4 and M11 ✅. |
 | 2026-12-10 | User reviewed every outstanding orchestrator decision (D-187): all kept except 7 fixes, now milestone M11 (F1 page honesty, F2 inputs and hints, F3 DECISIONS.md housekeeping, F4 release 0.4.0). ETA Fri 11 Dec (publish needs user approval). |
 | 2026-12-10 | E4 ✅, M10 ✅. User approved the staged 0.3.0 and the wiki deployment; npm `latest` 0.3.0. Post-release checks passed (see M10 row). Skills unchanged since 0.2.0 (only version strings), so the 0.2.0 marketplace skill test (no permission denial) still holds; not re-run. Tag `v0.3.0` on d1072cf + GitHub release (latest). |
 | 2026-12-10 | 0.3.0 **staged** on npm (run 48320660347: build ✅, publish ✅; npm status *Validating*); wiki job waits for the `release` environment approval. **Resume:** user approves the staged version (2FA) and the wiki deployment; then docs/release.md step 8–9 checks, `v0.3.0` tag + GitHub release, E4 and M10 ✅. |
