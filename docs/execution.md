@@ -177,6 +177,7 @@ Things a task must pick up from earlier work. Repeat the relevant lines in each 
 
 | Date | Change |
 |---|---|
+| 2026-12-11 | Docs-only update (user asked: no release): troubleshooting + error reference explain snapshot format compatibility between versions (#73). Wiki synced by hand from main 35eb865 with `scripts/wiki-sync.sh --build` + the release job's mirror step (wiki commit b465ca4); no npm publish. |
 | 2026-12-11 | User reviewed D-188 and D-189 (D-191): all kept; E3 accepted costs and discover confusables stay accepted. No decisions await review. |
 | 2026-12-11 | F4 ✅, M11 ✅. User approved the deployments and the staged 0.4.0; npm `latest` 0.4.0. Post-release checks passed (see M11 row); skills unchanged since 0.3.0, so the marketplace skill test still holds. Tag `v0.4.0` on 6b970fb + GitHub release (latest). |
 | 2026-12-11 | M11: F1 (#70), F2 (#71), F3 merged; F4 version PR #72 merged. User approved the 0.4.0 publish (D-190). Main CI green on 6b970fb; release run 48696107625: build ✅, publish waiting for the `release` environment approval. **Resume:** user approves publish + wiki deployments and the staged npm version (2FA); then post-release checks, `v0.4.0` tag + GitHub release, F4 and M11 ✅. |
