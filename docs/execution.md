@@ -129,7 +129,7 @@ Bold ETA = milestone complete. Milestone acceptance criteria are in [plan.md §1
 
 **State:** every task and every milestone M0–M11 is ✅. 0.4.0 is released and verified: `@mirastacklabs/miraviz@0.4.0` is npm
 `latest` with provenance, the wiki is updated, the marketplace bundle is on main, tags `v0.1.0`..`v0.4.0` exist and
-`v0.2.0`..`v0.4.0` have GitHub releases. All orchestrator decisions up to D-185 were reviewed by the user (D-167, D-187).
+`v0.2.0`..`v0.4.0` have GitHub releases. All orchestrator decisions through D-189 were reviewed by the user (D-167, D-187, D-191).
 Workspace clean: no worktrees, no open PRs, no containers.
 
 **Release setup:** `release` environment (main only, user is required reviewer for both the `publish` and `wiki` jobs);
@@ -137,10 +137,9 @@ npm trusted publisher (stage-only, 2FA, tokens disallowed; missing one gives `EN
 npm 12.2.2 (D-181). Steps: docs/release.md.
 
 **Open for the user (no blocker):**
-- Review the orchestrator decisions made since: D-188, D-189 (with its review amendments).
-- Follow-ups noted, not scheduled: E3 accepted costs (Q03 one extra retry on a non-profile value-cap error, Q04 hostile huge
-  speedscope files parse elements twice, Q06 two ≤128 MiB values held in pass 2); visible confusables (e.g. Cyrillic letters)
-  in `sources discover` names print bare (out of D-189 scope); C2 l01 "current queue depth" ranking (case kept strict); Q08
+- No decisions await review: the user reviewed every orchestrator decision through D-189 (D-167, D-187, D-191).
+- Accepted by the user (D-191), not to be scheduled: E3 costs (D-185 review Q03, Q04, Q06); visible confusables in
+  `sources discover` names. Still noted: C2 l01 "current queue depth" ranking (case kept strict); Q08
   cpuprofile id hashing (D-180 keeps it); PRs that change bundled code must rebuild and re-commit `plugin/bin` +
   `plugin/examples` (D-162, CI `check-generated`).
 
@@ -178,6 +177,7 @@ Things a task must pick up from earlier work. Repeat the relevant lines in each 
 
 | Date | Change |
 |---|---|
+| 2026-12-11 | User reviewed D-188 and D-189 (D-191): all kept; E3 accepted costs and discover confusables stay accepted. No decisions await review. |
 | 2026-12-11 | F4 ✅, M11 ✅. User approved the deployments and the staged 0.4.0; npm `latest` 0.4.0. Post-release checks passed (see M11 row); skills unchanged since 0.3.0, so the marketplace skill test still holds. Tag `v0.4.0` on 6b970fb + GitHub release (latest). |
 | 2026-12-11 | M11: F1 (#70), F2 (#71), F3 merged; F4 version PR #72 merged. User approved the 0.4.0 publish (D-190). Main CI green on 6b970fb; release run 48696107625: build ✅, publish waiting for the `release` environment approval. **Resume:** user approves publish + wiki deployments and the staged npm version (2FA); then post-release checks, `v0.4.0` tag + GitHub release, F4 and M11 ✅. |
 | 2026-12-10 | User reviewed every outstanding orchestrator decision (D-187): all kept except 7 fixes, now milestone M11 (F1 page honesty, F2 inputs and hints, F3 DECISIONS.md housekeeping, F4 release 0.4.0). ETA Fri 11 Dec (publish needs user approval). |
